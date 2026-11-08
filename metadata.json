@@ -1,0 +1,6 @@
+{
+  "name": "Rainbow Pools",
+  "description": "Rainbow Pools CRM & Route Service Platform: complete customer management, customer portal, on-route water chemistry reports, GPS route optimization, and Stripe payment processing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
