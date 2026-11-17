@@ -35,6 +35,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Configure App Check before UI or Firebase operations
+        com.example.util.configureAppCheck(this, intent)
         enableEdgeToEdge()
 
         requestRequiredPermissions()

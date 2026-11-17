@@ -22,6 +22,7 @@ data class Customer(
     val monthlyRate: Double = 165.0,
     val serviceDayOfWeek: String = "Monday", // Monday, Tuesday, Wednesday, Thursday, Friday, Saturday
     val stopOrder: Int = 1,
+    val assignedTechnician: String = "Robert Offenbacker",
     val isActive: Boolean = true,
     val syncStatus: SyncStatus = SyncStatus.SYNCED,
     val lastModified: Long = System.currentTimeMillis()

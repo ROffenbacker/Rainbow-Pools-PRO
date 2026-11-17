@@ -6,12 +6,16 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.room.migration.Migration
+import com.example.data.model.ChemicalEntity
 import com.example.data.model.Customer
 import com.example.data.model.Invoice
 import com.example.data.model.RouteStop
 import com.example.data.model.ServiceReport
 import com.example.data.model.StripeConfig
 import com.example.data.model.SyncStatus
+import com.example.data.model.Technician
+import com.example.data.model.WaterChemistryReadingEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -22,9 +26,12 @@ import kotlinx.coroutines.launch
         RouteStop::class,
         ServiceReport::class,
         Invoice::class,
-        StripeConfig::class
+        StripeConfig::class,
+        Technician::class,
+        ChemicalEntity::class,
+        WaterChemistryReadingEntity::class
     ],
-    version = 1,
+    version = 5,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -35,10 +42,41 @@ abstract class PoolDatabase : RoomDatabase() {
     abstract fun serviceReportDao(): ServiceReportDao
     abstract fun invoiceDao(): InvoiceDao
     abstract fun stripeConfigDao(): StripeConfigDao
+    abstract fun technicianDao(): TechnicianDao
+    abstract fun chemicalDao(): ChemicalDao
+    abstract fun waterChemistryDao(): WaterChemistryDao
 
     companion object {
         @Volatile
         private var INSTANCE: PoolDatabase? = null
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `water_chemistry_readings` (
+                        `id` TEXT NOT NULL,
+                        `userId` TEXT NOT NULL,
+                        `customerId` TEXT NOT NULL,
+                        `customerName` TEXT NOT NULL,
+                        `poolGallons` INTEGER NOT NULL,
+                        `poolType` TEXT NOT NULL,
+                        `ph` REAL NOT NULL,
+                        `freeChlorine` REAL NOT NULL,
+                        `totalAlkalinity` INTEGER NOT NULL,
+                        `technicianName` TEXT NOT NULL,
+                        `notes` TEXT NOT NULL,
+                        `statusSummary` TEXT NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL,
+                        `updatedAtMillis` INTEGER NOT NULL,
+                        `syncStatus` TEXT NOT NULL,
+                        `lastModified` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
 
         fun getInstance(context: Context): PoolDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -47,6 +85,8 @@ abstract class PoolDatabase : RoomDatabase() {
                     PoolDatabase::class.java,
                     "pool_pro_crm.db"
                 )
+                    .addMigrations(MIGRATION_4_5)
+                    .fallbackToDestructiveMigrationOnDowngrade()
                     .addCallback(DatabaseCallback())
                     .build()
                 INSTANCE = instance
@@ -57,50 +97,127 @@ abstract class PoolDatabase : RoomDatabase() {
         private class DatabaseCallback : RoomDatabase.Callback() {
             override fun onCreate(db: SupportSQLiteDatabase) {
                 super.onCreate(db)
-                INSTANCE?.let { database ->
-                    CoroutineScope(Dispatchers.IO).launch {
-                        seedDatabase(database)
-                    }
+                CoroutineScope(Dispatchers.IO).launch {
+                    INSTANCE?.let { seedDatabase(it, forceOverwrite = false) }
+                }
+            }
+
+            override fun onDestructiveMigration(db: SupportSQLiteDatabase) {
+                super.onDestructiveMigration(db)
+                CoroutineScope(Dispatchers.IO).launch {
+                    INSTANCE?.let { seedDatabase(it, forceOverwrite = false) }
                 }
             }
         }
 
-        suspend fun seedDatabase(db: PoolDatabase) {
+        suspend fun seedDatabase(db: PoolDatabase, forceOverwrite: Boolean = false) {
             val customerDao = db.customerDao()
             val routeStopDao = db.routeStopDao()
             val invoiceDao = db.invoiceDao()
             val serviceReportDao = db.serviceReportDao()
             val stripeConfigDao = db.stripeConfigDao()
+            val technicianDao = db.technicianDao()
+            val chemicalDao = db.chemicalDao()
 
-            stripeConfigDao.insertConfig(
-                StripeConfig(
-                    id = 1,
-                    stripeAccountId = "acct_1N9PoolPro789",
-                    publishableKey = "pk_test_51MzPoolCleaningLiveSec99",
-                    secretKey = "sk_test_51MzPoolCleaningSecretKey",
-                    isConnected = true,
-                    isLiveMode = false,
-                    autoInvoicingEnabled = true,
-                    sendReceiptOnPayment = true,
-                    biometricLockEnabled = false,
-                    masterPin = "1234",
-                    companyName = "Rainbow Pools",
-                    companyEmail = "service@rainbowpools.com",
-                    companyPhone = "(555) 438-7665",
-                    syncStatus = SyncStatus.SYNCED
+            if (forceOverwrite || chemicalDao.getAllChemicalsList().isEmpty()) {
+                val defaultChemicals = listOf(
+                    ChemicalEntity("chem_1", "10.5% Liquid Chlorine", "Sanitizer", 14.0, "Gallons", 4.0),
+                    ChemicalEntity("chem_2", "31.45% Muriatic Acid", "pH Balancer", 8.0, "Gallons", 2.0),
+                    ChemicalEntity("chem_3", "3\" Trichlor Tablets", "Sanitizer", 120.0, "Tabs", 30.0),
+                    ChemicalEntity("chem_4", "Cal-Hypo 73% Shock", "Shock", 25.0, "Lbs", 5.0),
+                    ChemicalEntity("chem_5", "Sodium Bicarbonate", "Alkalinity", 40.0, "Lbs", 10.0),
+                    ChemicalEntity("chem_6", "Pure Pool Solar Salt", "Salt", 8.0, "Bags (40lb)", 2.0),
+                    ChemicalEntity("chem_7", "60% Poly Algaecide", "Specialty", 6.0, "Quarts", 2.0),
+                    ChemicalEntity("chem_8", "Soda Ash (pH Up)", "pH Balancer", 15.0, "Lbs", 5.0)
                 )
-            )
+                chemicalDao.insertChemicals(defaultChemicals)
+            }
+
+            if (forceOverwrite || technicianDao.getAllTechniciansDirect().isEmpty()) {
+                val defaultTechs = listOf(
+                    Technician(
+                        id = "tech_001",
+                        name = "Robert Offenbacker",
+                        pin = "1234",
+                        phone = "(813) 701-4485",
+                        email = "Robert.Offenbacker@gmail.com",
+                        truckNumber = "Truck #1",
+                        assignedDays = "Monday,Wednesday,Friday",
+                        isActive = true,
+                        isLead = true
+                    ),
+                    Technician(
+                        id = "tech_002",
+                        name = "Alex Martinez",
+                        pin = "2244",
+                        phone = "(813) 555-0192",
+                        email = "alex.martinez@rainbowpools.com",
+                        truckNumber = "Truck #2",
+                        assignedDays = "Monday,Thursday",
+                        isActive = true,
+                        isLead = false
+                    ),
+                    Technician(
+                        id = "tech_003",
+                        name = "Jordan Taylor",
+                        pin = "3355",
+                        phone = "(813) 555-0148",
+                        email = "jordan.taylor@rainbowpools.com",
+                        truckNumber = "Truck #3",
+                        assignedDays = "Tuesday,Thursday",
+                        isActive = true,
+                        isLead = false
+                    ),
+                    Technician(
+                        id = "tech_004",
+                        name = "Sam Rivera",
+                        pin = "4466",
+                        phone = "(813) 555-0177",
+                        email = "sam.rivera@rainbowpools.com",
+                        truckNumber = "Truck #4",
+                        assignedDays = "Saturday",
+                        isActive = true,
+                        isLead = false
+                    )
+                )
+                technicianDao.insertTechnicians(defaultTechs)
+            }
+
+            if (forceOverwrite || stripeConfigDao.getConfigDirect() == null) {
+                stripeConfigDao.insertConfig(
+                    StripeConfig(
+                        id = 1,
+                        stripeAccountId = "acct_1N9PoolPro789",
+                        publishableKey = "pk_test_51MzPoolCleaningLiveSec99",
+                        secretKey = "sk_test_51MzPoolCleaningSecretKey",
+                        isConnected = true,
+                        isLiveMode = false,
+                        autoInvoicingEnabled = true,
+                        sendReceiptOnPayment = true,
+                        biometricLockEnabled = false,
+                        masterPin = "1234",
+                        companyName = "Rainbow Pools",
+                        companyEmail = "service@rainbowpools.com",
+                        companyPhone = "(555) 438-7665",
+                        syncStatus = SyncStatus.SYNCED
+                    )
+                )
+            }
+
+            if (!forceOverwrite && customerDao.getCustomerCount() > 0) {
+                return
+            }
 
             // Seed sample customers with genuine route locations and pool specs
             val sampleCustomers = listOf(
                 Customer(
                     id = "cust_001",
                     name = "Marcus & Elena Vance",
-                    phone = "(555) 234-5678",
+                    phone = "(813) 234-5678",
                     email = "elena.vance@example.com",
-                    address = "1420 Blue Lagoon Dr, Phoenix, AZ",
-                    latitude = 33.4510,
-                    longitude = -112.0720,
+                    address = "1420 Bloomingdale Ave, Valrico, FL",
+                    latitude = 27.9384,
+                    longitude = -82.2480,
                     gateCode = "#4412",
                     petWarning = "Golden Retriever inside yard (friendly)",
                     poolGallons = 18000,
@@ -114,11 +231,11 @@ abstract class PoolDatabase : RoomDatabase() {
                 Customer(
                     id = "cust_002",
                     name = "Sarah Jenkins",
-                    phone = "(555) 345-6789",
+                    phone = "(813) 345-6789",
                     email = "s.jenkins@example.com",
-                    address = "2855 Palm Canyon Way, Phoenix, AZ",
-                    latitude = 33.4680,
-                    longitude = -112.0610,
+                    address = "2855 Providence Lakes Blvd, Brandon, FL",
+                    latitude = 27.9212,
+                    longitude = -82.2995,
                     gateCode = "Side latch unlock (no code)",
                     petWarning = "No pets",
                     poolGallons = 14500,
@@ -132,11 +249,11 @@ abstract class PoolDatabase : RoomDatabase() {
                 Customer(
                     id = "cust_003",
                     name = "David & Karen Miller",
-                    phone = "(555) 456-7890",
+                    phone = "(813) 456-7890",
                     email = "karen.m@example.com",
-                    address = "3910 Saguaro Crest Ct, Scottsdale, AZ",
-                    latitude = 33.4890,
-                    longitude = -112.0450,
+                    address = "494 Crystal Dr, Madeira Beach, FL",
+                    latitude = 27.9718,
+                    longitude = -82.2642,
                     gateCode = "#7821",
                     petWarning = "German Shepherd in house, gate must remain latched",
                     poolGallons = 24000,
@@ -150,11 +267,11 @@ abstract class PoolDatabase : RoomDatabase() {
                 Customer(
                     id = "cust_004",
                     name = "Robert Sterling",
-                    phone = "(555) 567-8901",
+                    phone = "(813) 567-8901",
                     email = "rsterling@example.com",
-                    address = "4205 Whispering Palms Blvd, Scottsdale, AZ",
-                    latitude = 33.5120,
-                    longitude = -112.0280,
+                    address = "4205 Parsons Ave, Seffner, FL",
+                    latitude = 27.9942,
+                    longitude = -82.2715,
                     gateCode = "Key in lockbox: 9901",
                     petWarning = "Two small poodles (bark loudly, safe)",
                     poolGallons = 16000,
@@ -168,11 +285,11 @@ abstract class PoolDatabase : RoomDatabase() {
                 Customer(
                     id = "cust_005",
                     name = "Amanda & Chris Taylor",
-                    phone = "(555) 678-9012",
+                    phone = "(813) 678-9012",
                     email = "amanda.taylor@example.com",
-                    address = "5112 Desert Oasis Ln, Paradise Valley, AZ",
-                    latitude = 33.5350,
-                    longitude = -112.0150,
+                    address = "5112 Lithia Pinecrest Rd, Valrico, FL",
+                    latitude = 27.9056,
+                    longitude = -82.2385,
                     gateCode = "Electric Gate: #1055",
                     petWarning = "No pets",
                     poolGallons = 30000,
@@ -181,16 +298,17 @@ abstract class PoolDatabase : RoomDatabase() {
                     equipmentNotes = "Pentair MasterTemp 400 Heater, Dual VS Pumps, Sand Filter",
                     monthlyRate = 260.0,
                     serviceDayOfWeek = "Tuesday",
-                    stopOrder = 1
+                    stopOrder = 1,
+                    assignedTechnician = "Alex Martinez"
                 ),
                 Customer(
                     id = "cust_006",
                     name = "Brian O'Connor",
-                    phone = "(555) 789-0123",
+                    phone = "(813) 789-0123",
                     email = "brian.oc@example.com",
-                    address = "6024 Camelback Vista, Phoenix, AZ",
-                    latitude = 33.5150,
-                    longitude = -112.0520,
+                    address = "6024 Mango Rd, Seffner, FL",
+                    latitude = 28.0065,
+                    longitude = -82.2912,
                     gateCode = "#3309",
                     petWarning = "No pets",
                     poolGallons = 12000,
@@ -199,7 +317,8 @@ abstract class PoolDatabase : RoomDatabase() {
                     equipmentNotes = "Pentair SuperFlo 1HP, Cartridge Clean & Clear 150",
                     monthlyRate = 145.0,
                     serviceDayOfWeek = "Tuesday",
-                    stopOrder = 2
+                    stopOrder = 2,
+                    assignedTechnician = "Jordan Taylor"
                 )
             )
 

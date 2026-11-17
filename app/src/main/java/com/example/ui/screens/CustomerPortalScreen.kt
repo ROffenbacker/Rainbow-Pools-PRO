@@ -4,12 +4,14 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -68,11 +70,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -96,10 +100,14 @@ fun CustomerPortalScreen(
     val activeCustomer by viewModel.activePortalCustomer.collectAsState()
     val allReports by viewModel.allReports.collectAsState()
     val allInvoices by viewModel.allInvoices.collectAsState()
+    val companyParams by viewModel.companyParameters.collectAsState()
+    val emailConfig by viewModel.emailConfig.collectAsState()
+    val hasAdminAccess by viewModel.hasAdminAccess.collectAsState()
 
     var customerDropdownExpanded by remember { mutableStateOf(false) }
     var selectedPortalTab by remember { mutableStateOf(0) } // 0: Pool & Visits, 1: Billing & Stripe, 2: Special Requests
     var requestMessage by remember { mutableStateOf("") }
+    var pendingShareReport by remember { mutableStateOf<ServiceReport?>(null) }
 
     val customer = activeCustomer ?: allCustomers.firstOrNull()
 
@@ -121,24 +129,31 @@ fun CustomerPortalScreen(
     val dateFormat = SimpleDateFormat("EEEE, MMM d, yyyy", Locale.getDefault())
 
     LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Spacer(modifier = Modifier.height(8.dp))
-
             // Rainbow Pools Branding Header
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = Color(0xFF084A86),
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xFF0B1F4D),
+                shadowElevation = 4.dp,
                 modifier = Modifier.fillMaxWidth().testTag("rainbow_portal_hero")
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFF0B1F4D), Color(0xFF084A86), Color(0xFF0284C7))
+                            )
+                        )
                 ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
                     // Logo Icon Representation
                     Box(
                         modifier = Modifier
@@ -217,6 +232,7 @@ fun CustomerPortalScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -316,17 +332,17 @@ fun CustomerPortalScreen(
                 Tab(
                     selected = selectedPortalTab == 0,
                     onClick = { selectedPortalTab = 0 },
-                    text = { Text("Service Visits (${customerReports.size})") }
+                    text = { Text("Visits (${customerReports.size})", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
                 )
                 Tab(
                     selected = selectedPortalTab == 1,
                     onClick = { selectedPortalTab = 1 },
-                    text = { Text("Billing ($${pendingTotal.toInt()})") }
+                    text = { Text("Billing ($${pendingTotal.toInt()})", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
                 )
                 Tab(
                     selected = selectedPortalTab == 2,
                     onClick = { selectedPortalTab = 2 },
-                    text = { Text("Requests") }
+                    text = { Text("Requests", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
                 )
             }
         }
@@ -356,7 +372,17 @@ fun CustomerPortalScreen(
                     items(customerReports, key = { it.id }) { report ->
                         PortalServiceReportCard(
                             report = report,
-                            onShare = { ReportShareHelper.shareReport(context, report, "Rainbow Pools") },
+                            onShare = {
+                                viewModel.dispatchServiceReportEmail(
+                                    context = context,
+                                    report = report,
+                                    customerEmail = activeCustomer?.email ?: "",
+                                    onNeedsCredentials = {
+                                        pendingShareReport = report
+                                    }
+                                )
+                            },
+                            companyParams = companyParams,
                             modifier = Modifier.testTag("portal_report_card_${report.id}")
                         )
                     }
@@ -422,6 +448,7 @@ fun CustomerPortalScreen(
                     Card(
                         shape = RoundedCornerShape(12.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -524,23 +551,27 @@ fun CustomerPortalScreen(
                                         val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:(555) 438-7665"))
                                         context.startActivity(intent)
                                     },
-                                    modifier = Modifier.weight(1f)
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f).height(42.dp)
                                 ) {
                                     Icon(Icons.Default.Phone, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Call Office")
+                                    Text("Call Office", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
                                 }
 
                                 OutlinedButton(
                                     onClick = {
-                                        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:service@rainbowpools.com"))
+                                        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${emailConfig.senderEmail}"))
                                         context.startActivity(intent)
                                     },
-                                    modifier = Modifier.weight(1f)
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f).height(42.dp)
                                 ) {
                                     Icon(Icons.Default.Email, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Email Us")
+                                    Text("Email Us", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -548,10 +579,29 @@ fun CustomerPortalScreen(
                 }
             }
         }
+    }
 
-        item {
-            Spacer(modifier = Modifier.height(88.dp))
-        }
+    pendingShareReport?.let { fallbackReport ->
+        DirectEmailSetupPromptDialog(
+            senderEmail = emailConfig.senderEmail,
+            hasAdminAccess = hasAdminAccess,
+            onDismiss = { pendingShareReport = null },
+            onOpenSettings = {
+                pendingShareReport = null
+                viewModel.navigateTo(com.example.ui.NavigationDestination.SETTINGS)
+            },
+            onUseShareChooser = {
+                pendingShareReport = null
+                ReportShareHelper.shareReport(
+                    context = context,
+                    report = fallbackReport,
+                    companyName = emailConfig.senderName,
+                    customerEmail = customer.email,
+                    parameters = companyParams,
+                    senderEmail = emailConfig.senderEmail
+                )
+            }
+        )
     }
 }
 
@@ -572,6 +622,7 @@ fun PortalStat(
 fun PortalServiceReportCard(
     report: ServiceReport,
     onShare: () -> Unit,
+    companyParams: com.example.data.model.CompanyChemicalParameters = com.example.data.model.CompanyChemicalParameters(),
     modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -580,6 +631,7 @@ fun PortalServiceReportCard(
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = modifier.fillMaxWidth()
     ) {
@@ -655,10 +707,12 @@ fun PortalServiceReportCard(
                         style = MaterialTheme.typography.labelMedium
                     )
                     val chems = mutableListOf<String>()
-                    if (report.liquidChlorineOz > 0) chems.add("${report.liquidChlorineOz.toInt()} oz Liquid Chlorine")
-                    if (report.muriaticAcidOz > 0) chems.add("${report.muriaticAcidOz.toInt()} oz Muriatic Acid")
+                    if (report.liquidChlorineOz > 0) chems.add("${companyParams.formatLiquidChlorine(report.liquidChlorineOz)} Liquid Chlorine")
+                    if (report.muriaticAcidOz > 0) chems.add("${companyParams.formatMuriaticAcid(report.muriaticAcidOz)} Muriatic Acid")
                     if (report.trichlorTabsCount > 0) chems.add("${report.trichlorTabsCount} Trichlor Tabs")
-                    if (report.shockLbs > 0) chems.add("${report.shockLbs} lbs Cal-Hypo Shock")
+                    if (report.shockLbs > 0) chems.add("${companyParams.formatShock(report.shockLbs)} Cal-Hypo Shock")
+                    if (report.bakingSodaLbs > 0) chems.add("${companyParams.formatBakingSoda(report.bakingSodaLbs)} Sodium Bicarbonate")
+                    if (report.saltLbs > 0) chems.add("${companyParams.formatSalt(report.saltLbs)} Solar Pool Salt")
                     if (chems.isEmpty()) chems.add("Water in balance - routine sanitation only")
 
                     chems.forEach {
@@ -672,11 +726,28 @@ fun PortalServiceReportCard(
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.labelMedium
                     )
-                    Text("✓ Skimmer baskets emptied", style = MaterialTheme.typography.bodySmall)
-                    Text("✓ Pump strainer basket cleared", style = MaterialTheme.typography.bodySmall)
-                    Text("✓ Pool surface netted & walls brushed", style = MaterialTheme.typography.bodySmall)
-                    Text("✓ Equipment inspected for leaks", style = MaterialTheme.typography.bodySmall)
-                    Text("✓ Yard gate securely latched & locked", style = MaterialTheme.typography.bodySmall)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    listOf(
+                        "Skimmer baskets emptied",
+                        "Pump strainer basket cleared",
+                        "Pool surface netted & walls brushed",
+                        "Equipment inspected for leaks",
+                        "Yard gate securely latched & locked"
+                    ).forEach { checkLabel ->
+                        Row(
+                            modifier = Modifier.padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = Color(0xFF16A34A),
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(checkLabel, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 }
             }
 

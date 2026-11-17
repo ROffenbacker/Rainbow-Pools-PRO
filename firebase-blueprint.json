@@ -1,0 +1,178 @@
+{
+  "entities": {
+    "Customer": {
+      "title": "Customer",
+      "description": "Pool service customer profile and pool specifications managed via Firestore",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "address": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "gateCode": { "type": "string" },
+        "petWarning": { "type": "string" },
+        "poolGallons": { "type": "integer" },
+        "poolType": { "type": "string" },
+        "surfaceType": { "type": "string" },
+        "equipmentNotes": { "type": "string" },
+        "notes": { "type": "string" },
+        "monthlyRate": { "type": "number" },
+        "serviceDayOfWeek": { "type": "string" },
+        "stopOrder": { "type": "integer" },
+        "assignedTechnician": { "type": "string" },
+        "isActive": { "type": "boolean" },
+        "lastModified": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "address"]
+    },
+    "ServiceReport": {
+      "title": "ServiceReport",
+      "description": "Field pool maintenance service visit log",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "address": { "type": "string" },
+        "serviceTimestamp": { "type": "integer" },
+        "technicianName": { "type": "string" },
+        "freeChlorine": { "type": "number" },
+        "totalChlorine": { "type": "number" },
+        "pH": { "type": "number" },
+        "totalAlkalinity": { "type": "integer" },
+        "calciumHardness": { "type": "integer" },
+        "cyanuricAcid": { "type": "integer" },
+        "saltPpm": { "type": "integer" },
+        "waterClarity": { "type": "string" },
+        "liquidChlorineOz": { "type": "number" },
+        "muriaticAcidOz": { "type": "number" },
+        "trichlorTabsCount": { "type": "integer" },
+        "shockLbs": { "type": "number" },
+        "bakingSodaLbs": { "type": "number" },
+        "saltLbs": { "type": "number" },
+        "skimmerBasketsEmptied": { "type": "boolean" },
+        "pumpBasketEmptied": { "type": "boolean" },
+        "surfaceSkimmed": { "type": "boolean" },
+        "wallsBrushed": { "type": "boolean" },
+        "vacuumedOrRoboticChecked": { "type": "boolean" },
+        "filterBackwashed": { "type": "boolean" },
+        "filterPressurePsi": { "type": "integer" },
+        "equipmentInspected": { "type": "boolean" },
+        "gateLockedOnDeparture": { "type": "boolean" },
+        "technicianNotes": { "type": "string" },
+        "photoUri": { "type": "string" }
+      },
+      "required": ["id", "userId", "customerId", "customerName", "serviceTimestamp"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Customer monthly pool service invoice and Stripe payment record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerEmail": { "type": "string" },
+        "amount": { "type": "number" },
+        "description": { "type": "string" },
+        "issuedTimestamp": { "type": "integer" },
+        "dueDateTimestamp": { "type": "integer" },
+        "status": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "paidTimestamp": { "type": "integer" },
+        "stripeChargeId": { "type": "string" }
+      },
+      "required": ["id", "userId", "customerId", "customerName", "amount", "status"]
+    },
+    "ChemicalInventoryItem": {
+      "title": "ChemicalInventoryItem",
+      "description": "Stock inventory on truck or depot",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string" },
+        "reorderThreshold": { "type": "number" },
+        "location": { "type": "string" },
+        "lastRestocked": { "type": "integer" }
+      },
+      "required": ["id", "userId", "name", "quantity", "unit"]
+    },
+    "Technician": {
+      "title": "Technician",
+      "description": "Technician credential profile and truck info",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "pin": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "truckNumber": { "type": "string" },
+        "assignedDays": { "type": "string" },
+        "isActive": { "type": "boolean" },
+        "isLead": { "type": "boolean" }
+      },
+      "required": ["id", "userId", "name", "pin"]
+    },
+    "WaterChemistryReading": {
+      "title": "WaterChemistryReading",
+      "description": "Standalone pool water chemistry test log (pH, free chlorine, total alkalinity) recorded for a customer",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated technician/owner Firebase UID" },
+        "customerId": { "type": "string", "description": "Target customer ID" },
+        "customerName": { "type": "string", "description": "Customer display name" },
+        "poolGallons": { "type": "integer", "description": "Pool volume in gallons" },
+        "poolType": { "type": "string", "description": "Sanitizer system (e.g. Chlorine, Saltwater)" },
+        "ph": { "type": "number", "description": "Water pH reading (0.0 to 14.0)" },
+        "freeChlorine": { "type": "number", "description": "Free chlorine in ppm (0.0 to 50.0)" },
+        "totalAlkalinity": { "type": "integer", "description": "Total alkalinity in ppm (0 to 500)" },
+        "technicianName": { "type": "string", "description": "Recording technician name" },
+        "notes": { "type": "string", "description": "Optional field notes or observations" },
+        "statusSummary": { "type": "string", "description": "Computed balance summary" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "customerId", "customerName", "ph", "freeChlorine", "totalAlkalinity", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Customer accounts belonging to user"
+    },
+    "/users/{userId}/service_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ServiceReport" },
+      "description": "Service visit reports for user"
+    },
+    "/users/{userId}/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Billing invoices for user"
+    },
+    "/users/{userId}/chemicals/{chemId}": {
+      "schema": { "$ref": "#/entities/ChemicalInventoryItem" },
+      "description": "Chemical stock records for user"
+    },
+    "/users/{userId}/technicians/{techId}": {
+      "schema": { "$ref": "#/entities/Technician" },
+      "description": "Technician records for user"
+    },
+    "/users/{userId}/water_chemistry_readings/{readingId}": {
+      "schema": { "$ref": "#/entities/WaterChemistryReading" },
+      "description": "Water chemistry readings (pH, chlorine, alkalinity) per customer belonging to user"
+    }
+  }
+}

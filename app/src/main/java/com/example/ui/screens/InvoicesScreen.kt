@@ -4,10 +4,13 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -24,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Launch
 import androidx.compose.material.icons.filled.Paid
 import androidx.compose.material.icons.filled.QrCode
@@ -46,6 +51,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,12 +63,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.model.Invoice
 import com.example.ui.MainViewModel
 import java.text.SimpleDateFormat
@@ -98,124 +107,161 @@ fun InvoicesScreen(
     val totalPending = allInvoices.filter { !it.status.equals("PAID", ignoreCase = true) }.sumOf { it.amount }
 
     LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Spacer(modifier = Modifier.height(8.dp))
-
             // Stripe Integration Header Card
-            ElevatedCard(
-                colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth().testTag("stripe_integration_card")
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.CreditCard,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp)
+                Column {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color(0xFF0B1F4D), Color(0xFF4F46E5))
+                                )
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Stripe Billing & Payments",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = if (stripeConfig?.isConnected == true) Color(0xFFE8F5E9) else Color(0xFFFFEBEE)
-                        ) {
-                            Text(
-                                text = if (stripeConfig?.isConnected == true) "Stripe Connected" else "Not Linked",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (stripeConfig?.isConnected == true) Color(0xFF2E7D32) else Color(0xFFC62828),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Text(
-                        text = "Account: ${stripeConfig?.stripeAccountId ?: "acct_1N9PoolPro789"} (${if (stripeConfig?.isLiveMode == true) "Live Mode" else "Test Sandbox"})",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Revenue metrics
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .padding(14.dp)
                     ) {
                         Column {
-                            Text(
-                                text = "$%,.2f".format(totalCollected),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF2E7D32)
-                            )
-                            Text(
-                                text = "Total Collected",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(
+                                        imageVector = Icons.Default.CreditCard,
+                                        contentDescription = null,
+                                        tint = Color(0xFF38BDF8),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Stripe Billing & Payments",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
 
-                        Column(horizontalAlignment = Alignment.End) {
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (stripeConfig?.isConnected == true) Color(0xFF10B981) else Color(0xFFEF4444)
+                                ) {
+                                    Text(
+                                        text = if (stripeConfig?.isConnected == true) "CONNECTED" else "NOT LINKED",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Black,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
                             Text(
-                                text = "$%,.2f".format(totalPending),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFE65100)
-                            )
-                            Text(
-                                text = "Receivables Due",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "Account: ${stripeConfig?.stripeAccountId ?: "acct_1N9PoolPro789"} (${if (stripeConfig?.isLiveMode == true) "Live Mode" else "Test Sandbox"})",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.85f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = { showCreateInvoiceDialog = true },
-                            modifier = Modifier.weight(1f).height(44.dp).testTag("create_new_invoice_button")
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        // Revenue metrics tiles
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("New Invoice")
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFFF0FDF4),
+                                border = BorderStroke(1.dp, Color(0xFFBBF7D0)),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(
+                                        text = "Total Collected",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF166534)
+                                    )
+                                    Text(
+                                        text = "$%,.2f".format(totalCollected),
+                                        style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color(0xFF15803D)
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFFFFF7ED),
+                                border = BorderStroke(1.dp, Color(0xFFFED7AA)),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(
+                                        text = "Receivables Due",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF9A3412)
+                                    )
+                                    Text(
+                                        text = "$%,.2f".format(totalPending),
+                                        style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color(0xFFC2410C)
+                                    )
+                                }
+                            }
                         }
 
-                        OutlinedButton(
-                            onClick = {
-                                val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://dashboard.stripe.com/"))
-                                context.startActivity(browserIntent)
-                            },
-                            modifier = Modifier.weight(1f).height(44.dp).testTag("launch_stripe_dashboard_button")
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Default.Launch, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Stripe Hub")
+                            Button(
+                                onClick = { showCreateInvoiceDialog = true },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f).height(44.dp).testTag("create_new_invoice_button")
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("New Invoice", maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold)
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://dashboard.stripe.com/"))
+                                    context.startActivity(browserIntent)
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f).height(44.dp).testTag("launch_stripe_dashboard_button")
+                            ) {
+                                Icon(Icons.Default.Launch, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Stripe Hub", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }
@@ -224,15 +270,15 @@ fun InvoicesScreen(
 
         // Filter Chips
         item {
-            Row(
+            LazyRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf("ALL", "PENDING", "PAID", "OVERDUE").forEach { filter ->
+                items(listOf("ALL", "PENDING", "PAID", "OVERDUE")) { filter ->
                     FilterChip(
                         selected = selectedFilter == filter,
                         onClick = { selectedFilter = filter },
-                        label = { Text(filter) },
+                        label = { Text(filter, maxLines = 1, softWrap = false) },
                         modifier = Modifier.testTag("filter_chip_$filter")
                     )
                 }
@@ -270,6 +316,18 @@ fun InvoicesScreen(
             items(filteredInvoices, key = { it.id }) { invoice ->
                 InvoiceCard(
                     invoice = invoice,
+                    onEmailGraphicInvoice = {
+                        viewModel.dispatchInvoiceEmail(
+                            context = context,
+                            invoice = invoice,
+                            onNeedsCredentials = {
+                                viewModel.notifyCustomerManagementMessage(
+                                    "Add your App Password in Settings to send graphic invoices directly.",
+                                    isError = true
+                                )
+                            }
+                        )
+                    },
                     onSharePaymentLink = {
                         val shareIntent = Intent().apply {
                             action = Intent.ACTION_SEND
@@ -286,10 +344,6 @@ fun InvoicesScreen(
                     modifier = Modifier.testTag("invoice_card_${invoice.id}")
                 )
             }
-        }
-
-        item {
-            Spacer(modifier = Modifier.height(88.dp))
         }
     }
 
@@ -381,11 +435,15 @@ fun InvoicesScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { paymentMethod = method }
-                                .padding(vertical = 8.dp),
+                                .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            RadioButton(
+                                selected = paymentMethod == method,
+                                onClick = { paymentMethod = method }
+                            )
                             Text(
-                                text = if (paymentMethod == method) "● $method" else "○ $method",
+                                text = method,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = if (paymentMethod == method) FontWeight.Bold else FontWeight.Normal,
                                 color = if (paymentMethod == method) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
@@ -416,6 +474,7 @@ fun InvoicesScreen(
 @Composable
 fun InvoiceCard(
     invoice: Invoice,
+    onEmailGraphicInvoice: () -> Unit,
     onSharePaymentLink: () -> Unit,
     onShowQr: () -> Unit,
     onMarkPaid: () -> Unit,
@@ -427,6 +486,7 @@ fun InvoiceCard(
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = modifier.fillMaxWidth()
     ) {
@@ -506,34 +566,51 @@ fun InvoiceCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 OutlinedButton(
+                    onClick = onEmailGraphicInvoice,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("email_invoice_${invoice.id}")
+                ) {
+                    Icon(Icons.Default.Email, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Email", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                }
+
+                OutlinedButton(
                     onClick = onSharePaymentLink,
-                    modifier = Modifier.weight(1f).height(40.dp).testTag("share_stripe_link_${invoice.id}")
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("share_stripe_link_${invoice.id}")
                 ) {
                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Link", style = MaterialTheme.typography.labelSmall)
+                    Text("Link", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
 
                 OutlinedButton(
                     onClick = onShowQr,
-                    modifier = Modifier.weight(1f).height(40.dp).testTag("qr_invoice_${invoice.id}")
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("qr_invoice_${invoice.id}")
                 ) {
                     Icon(Icons.Default.QrCode, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Scan", style = MaterialTheme.typography.labelSmall)
+                    Text("Scan", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
 
                 if (!invoice.status.equals("PAID", ignoreCase = true)) {
                     Button(
                         onClick = onMarkPaid,
-                        modifier = Modifier.weight(1.2f).height(40.dp).testTag("mark_paid_button_${invoice.id}")
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1.1f).height(48.dp).testTag("mark_paid_button_${invoice.id}")
                     ) {
                         Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Paid", style = MaterialTheme.typography.labelSmall)
+                        Text("Paid", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
             }

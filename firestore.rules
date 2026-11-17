@@ -1,0 +1,194 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidCustomer(data, userId) {
+      return data.userId is string && data.userId == userId
+        && (!('id' in data) || (data.id is string && data.id.size() >= 1 && data.id.size() <= 128))
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.address is string && data.address.size() >= 1 && data.address.size() <= 250
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && (!('latitude' in data) || ((data.latitude is int || data.latitude is float) && data.latitude >= -90.0 && data.latitude <= 90.0))
+        && (!('longitude' in data) || ((data.longitude is int || data.longitude is float) && data.longitude >= -180.0 && data.longitude <= 180.0))
+        && (!('gateCode' in data) || (data.gateCode is string && data.gateCode.size() <= 60))
+        && (!('petWarning' in data) || (data.petWarning is string && data.petWarning.size() <= 160))
+        && (!('poolGallons' in data) || (data.poolGallons is int && data.poolGallons >= 0 && data.poolGallons <= 500000))
+        && (!('poolType' in data) || (data.poolType is string && data.poolType.size() <= 40))
+        && (!('surfaceType' in data) || (data.surfaceType is string && data.surfaceType.size() <= 40))
+        && (!('equipmentNotes' in data) || (data.equipmentNotes is string && data.equipmentNotes.size() <= 500))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+        && (!('monthlyRate' in data) || ((data.monthlyRate is int || data.monthlyRate is float) && data.monthlyRate >= 0.0 && data.monthlyRate <= 100000.0))
+        && (!('serviceDayOfWeek' in data) || (data.serviceDayOfWeek is string && data.serviceDayOfWeek.size() <= 30))
+        && (!('stopOrder' in data) || (data.stopOrder is int && data.stopOrder >= 0 && data.stopOrder <= 500))
+        && (!('assignedTechnician' in data) || (data.assignedTechnician is string && data.assignedTechnician.size() <= 100))
+        && (!('isActive' in data) || data.isActive is bool)
+        && (!('lastModified' in data) || (data.lastModified is int && data.lastModified >= 0))
+        && (!('createdAt' in data) || (data.createdAt is timestamp && data.createdAt <= request.time))
+        && (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidReport(data, userId) {
+      return data.userId == userId
+        && data.id is string
+        && data.customerId is string
+        && data.customerName is string;
+    }
+
+    function isValidInvoice(data, userId) {
+      return data.userId == userId
+        && data.id is string
+        && data.customerId is string
+        && (data.amount is int || data.amount is float);
+    }
+
+    function isValidChemical(data, userId) {
+      return data.userId == userId
+        && data.id is string
+        && data.name is string;
+    }
+
+    function isValidTech(data, userId) {
+      return data.userId == userId
+        && data.id is string
+        && data.name is string
+        && data.pin is string;
+    }
+
+    function isValidWaterChemistryReading(data, userId) {
+      return data.userId is string && data.userId == userId
+        && data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && (!('poolGallons' in data) || (data.poolGallons is int && data.poolGallons >= 0 && data.poolGallons <= 500000))
+        && (!('poolType' in data) || (data.poolType is string && data.poolType.size() <= 40))
+        && (data.ph is int || data.ph is float) && data.ph >= 0.0 && data.ph <= 14.0
+        && (data.freeChlorine is int || data.freeChlorine is float) && data.freeChlorine >= 0.0 && data.freeChlorine <= 50.0
+        && data.totalAlkalinity is int && data.totalAlkalinity >= 0 && data.totalAlkalinity <= 500
+        && (!('technicianName' in data) || (data.technicianName is string && data.technicianName.size() <= 100))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+        && (!('statusSummary' in data) || (data.statusSummary is string && data.statusSummary.size() <= 60))
+        && data.createdAt is timestamp && data.createdAt <= request.time
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow read, write: if isOwner(userId);
+
+      match /customers/{customerId} {
+        allow get: if isOwner(userId) && isValidId(customerId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(customerId)
+          && incoming().keys().hasAll(['userId', 'name', 'address'])
+          && incoming().keys().hasOnly([
+            'id', 'userId', 'name', 'phone', 'email', 'address',
+            'latitude', 'longitude', 'gateCode', 'petWarning',
+            'poolGallons', 'poolType', 'surfaceType', 'equipmentNotes',
+            'notes', 'monthlyRate', 'serviceDayOfWeek', 'stopOrder',
+            'assignedTechnician', 'isActive', 'lastModified',
+            'createdAt', 'updatedAt'
+          ])
+          && isValidCustomer(incoming(), userId);
+        allow update: if isOwner(userId)
+          && isValidId(customerId)
+          && isValidCustomer(incoming(), userId)
+          && incoming().userId == existing().userId
+          && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'id', 'name', 'phone', 'email', 'address',
+            'latitude', 'longitude', 'gateCode', 'petWarning',
+            'poolGallons', 'poolType', 'surfaceType', 'equipmentNotes',
+            'notes', 'monthlyRate', 'serviceDayOfWeek', 'stopOrder',
+            'assignedTechnician', 'isActive', 'lastModified', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(customerId);
+      }
+
+      match /service_reports/{reportId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidReport(request.resource.data, userId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /invoices/{invoiceId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidInvoice(request.resource.data, userId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /chemicals/{chemId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidChemical(request.resource.data, userId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /technicians/{techId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidTech(request.resource.data, userId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /route_stops/{stopId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /stripe_config/{docId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /backups/{backupDoc} {
+        allow read, write: if isOwner(userId);
+
+        match /{subCollection}/{itemId} {
+          allow read, write: if isOwner(userId);
+        }
+      }
+
+      match /water_chemistry_readings/{readingId} {
+        allow get: if isOwner(userId) && isValidId(readingId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(readingId)
+          && incoming().keys().hasAll(['userId', 'customerId', 'customerName', 'ph', 'freeChlorine', 'totalAlkalinity', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['userId', 'customerId', 'customerName', 'poolGallons', 'poolType', 'ph', 'freeChlorine', 'totalAlkalinity', 'technicianName', 'notes', 'statusSummary', 'createdAt', 'updatedAt'])
+          && isValidWaterChemistryReading(incoming(), userId);
+        allow update: if isOwner(userId)
+          && isValidId(readingId)
+          && isValidWaterChemistryReading(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().customerId == existing().customerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['customerName', 'poolGallons', 'poolType', 'ph', 'freeChlorine', 'totalAlkalinity', 'technicianName', 'notes', 'statusSummary', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(readingId);
+      }
+    }
+
+    match /company_settings/{settingId} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -46,6 +46,7 @@ data class ServiceReport(
     // Notes & Proof
     val technicianNotes: String = "",
     val photoProofLabel: String = "Water clear & gate secured",
+    val photoUri: String = "",
     val sentToCustomerTimestamp: Long? = null,
     val syncStatus: SyncStatus = SyncStatus.SYNCED,
     val lastModified: Long = System.currentTimeMillis()

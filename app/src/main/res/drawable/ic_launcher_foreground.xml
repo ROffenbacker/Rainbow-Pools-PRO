@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/rainbow_pools_logo_1794140095096"
+        android:drawable="@drawable/rainbow_pools_brand_logo_1794217019344"
         android:gravity="center" />
 </layer-list>

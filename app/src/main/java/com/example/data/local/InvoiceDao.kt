@@ -19,6 +19,9 @@ interface InvoiceDao {
     @Query("SELECT * FROM invoices WHERE id = :id LIMIT 1")
     suspend fun getInvoiceById(id: String): Invoice?
 
+    @Query("SELECT * FROM invoices")
+    suspend fun getAllInvoicesDirect(): List<Invoice>
+
     @Query("SELECT * FROM invoices WHERE status = :status ORDER BY issueDate DESC")
     fun getInvoicesByStatus(status: String): Flow<List<Invoice>>
 
@@ -34,6 +37,13 @@ interface InvoiceDao {
     @Update
     suspend fun updateInvoice(invoice: Invoice)
 
-    @Query("UPDATE invoices SET status = :status, paidDate = :paidDate, paymentMethod = :method WHERE id = :invoiceId")
-    suspend fun markInvoicePaid(invoiceId: String, status: String = "PAID", paidDate: Long = System.currentTimeMillis(), method: String = "Stripe Card")
+    @Query("UPDATE invoices SET status = :status, paidDate = :paidDate, paymentMethod = :method, syncStatus = :syncStatus, lastModified = :lastModified WHERE id = :invoiceId")
+    suspend fun markInvoicePaid(
+        invoiceId: String,
+        status: String = "PAID",
+        paidDate: Long = System.currentTimeMillis(),
+        method: String = "Stripe Card",
+        syncStatus: com.example.data.model.SyncStatus = com.example.data.model.SyncStatus.PENDING_SYNC,
+        lastModified: Long = System.currentTimeMillis()
+    )
 }

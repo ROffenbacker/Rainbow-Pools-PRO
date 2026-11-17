@@ -82,4 +82,49 @@ class ExampleUnitTest {
         assertEquals(ChemLevelStatus.BALANCED, ChemicalCalculator.getPhStatus(7.4))
         assertEquals(ChemLevelStatus.HIGH, ChemicalCalculator.getPhStatus(8.0))
     }
+
+    @Test
+    fun testProfessionalEmailReportFormatting() {
+        val report = com.example.data.model.ServiceReport(
+            id = "rep_test_01",
+            customerId = "cust_001",
+            customerName = "Marcus Vance",
+            address = "1420 Blue Lagoon Dr, Phoenix, AZ",
+            serviceTimestamp = 1731144000000L,
+            technicianName = "Robert Offenbacker",
+            freeChlorine = 3.0,
+            totalChlorine = 3.0,
+            pH = 7.4,
+            totalAlkalinity = 100,
+            calciumHardness = 250,
+            cyanuricAcid = 40,
+            saltPpm = 3100,
+            liquidChlorineOz = 32.0,
+            muriaticAcidOz = 16.0
+        )
+
+        val html = com.example.util.ReportShareHelper.formatHtmlReport(report)
+        assertTrue(html.contains("Your Pool Is Now Sparkling Clean!"))
+        assertTrue(html.contains("ROBERT OFFENBACKER"))
+        assertTrue(html.contains("Rainbow Pools Unlimited LLC"))
+        assertTrue(html.contains("(813) 701-4485"))
+        assertTrue(html.contains("POOL SERVICE INFO"))
+        assertTrue(html.contains("<style>"))
+        assertTrue(html.contains("chem-card"))
+        assertTrue(html.contains("status-pill"))
+        assertTrue(html.contains("cta-btn"))
+        assertTrue(html.contains("IDEAL"))
+        assertTrue(html.contains("Don&#39;t forget to give us a Review on Google!") || html.contains("Don't forget to give us a Review on Google!"))
+
+        val text = com.example.util.ReportShareHelper.formatReportText(report)
+        assertTrue(text.contains("YOUR POOL IS NOW SPARKLING CLEAN!"))
+        assertTrue(text.contains("ROBERT OFFENBACKER"))
+        assertTrue(text.contains("(813) 701-4485"))
+    }
+
+    @Test
+    fun testCurrentDayOfWeekDefault() {
+        val today = com.example.ui.MainViewModel.getTodayDayOfWeek()
+        assertTrue(listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday").contains(today))
+    }
 }

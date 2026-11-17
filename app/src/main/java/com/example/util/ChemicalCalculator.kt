@@ -1,5 +1,7 @@
 package com.example.util
 
+import com.example.data.model.CompanyChemicalParameters
+
 data class ChemicalDosagePlan(
     val summary: String,
     val chlorineAdvice: String,
@@ -17,40 +19,49 @@ enum class ChemLevelStatus {
 
 object ChemicalCalculator {
 
-    fun getChlorineStatus(freeChlorine: Double): ChemLevelStatus {
+    fun getChlorineStatus(freeChlorine: Double, target: Double = 3.0): ChemLevelStatus {
+        val min = maxOf(1.5, target - 1.0)
+        val max = target + 1.5
         return when {
-            freeChlorine < 2.0 -> ChemLevelStatus.LOW
-            freeChlorine > 4.5 -> ChemLevelStatus.HIGH
+            freeChlorine < min -> ChemLevelStatus.LOW
+            freeChlorine > max -> ChemLevelStatus.HIGH
             else -> ChemLevelStatus.BALANCED
         }
     }
 
-    fun getPhStatus(pH: Double): ChemLevelStatus {
+    fun getPhStatus(pH: Double, target: Double = 7.4): ChemLevelStatus {
+        val min = maxOf(7.0, target - 0.2)
+        val max = target + 0.25
         return when {
-            pH < 7.2 -> ChemLevelStatus.LOW
-            pH > 7.6 -> ChemLevelStatus.HIGH
+            pH < min -> ChemLevelStatus.LOW
+            pH > max -> ChemLevelStatus.HIGH
             else -> ChemLevelStatus.BALANCED
         }
     }
 
-    fun getAlkalinityStatus(alkalinity: Int): ChemLevelStatus {
+    fun getAlkalinityStatus(alkalinity: Int, target: Int = 100): ChemLevelStatus {
+        val min = maxOf(70, target - 20)
+        val max = target + 25
         return when {
-            alkalinity < 80 -> ChemLevelStatus.LOW
-            alkalinity > 120 -> ChemLevelStatus.HIGH
+            alkalinity < min -> ChemLevelStatus.LOW
+            alkalinity > max -> ChemLevelStatus.HIGH
             else -> ChemLevelStatus.BALANCED
         }
     }
 
-    fun getSaltStatus(saltPpm: Int): ChemLevelStatus {
+    fun getSaltStatus(saltPpm: Int, target: Int = 3200): ChemLevelStatus {
+        val min = maxOf(2500, target - 400)
+        val max = target + 400
         return when {
-            saltPpm < 2700 -> ChemLevelStatus.LOW
-            saltPpm > 3600 -> ChemLevelStatus.HIGH
+            saltPpm < min -> ChemLevelStatus.LOW
+            saltPpm > max -> ChemLevelStatus.HIGH
             else -> ChemLevelStatus.BALANCED
         }
     }
 
     /**
-     * Calculates recommended chemical additions based on pool gallons and current readings.
+     * Calculates recommended chemical additions based on pool gallons and current readings,
+     * fully respecting company-wide parameters and units (e.g. Gallons vs Ounces).
      */
     fun calculateDosage(
         gallons: Int,
@@ -58,70 +69,81 @@ object ChemicalCalculator {
         pH: Double,
         alkalinity: Int,
         saltPpm: Int,
-        isSaltwater: Boolean
+        isSaltwater: Boolean,
+        parameters: CompanyChemicalParameters = CompanyChemicalParameters(),
+        targetChlorine: Double = parameters.targetChlorine,
+        targetPh: Double = parameters.targetPh,
+        targetAlk: Int = parameters.targetAlkalinity,
+        targetSalt: Int = parameters.targetSalt
     ): ChemicalDosagePlan {
-        val targetChlorine = 3.0
-        val targetPh = 7.4
-        val targetAlk = 100
-        val targetSalt = 3200
 
         // 1. Chlorine dosage (10-12% Liquid Sodium Hypochlorite)
         // Rule of thumb: ~10.7 fl oz of 10% bleach raises 10,000 gal by 1 ppm
         val chlorineDelta = targetChlorine - freeChlorine
         val chlorineAdvice = if (chlorineDelta > 0.3) {
-            val ozNeeded = (chlorineDelta * (gallons / 10000.0) * 10.7).toInt()
-            "Add $ozNeeded fl oz of 10% Liquid Chlorine to reach ${targetChlorine} ppm"
-        } else if (freeChlorine > 5.0) {
+            val ozNeeded = (chlorineDelta * (gallons / 10000.0) * 10.7)
+            val formatted = parameters.formatLiquidChlorine(ozNeeded)
+            val detail = if (!parameters.liquidChlorineUnit.equals("oz", ignoreCase = true)) {
+                " (${ozNeeded.toInt()} oz)"
+            } else ""
+            "Add $formatted$detail of 10% Liquid Chlorine to reach ${targetChlorine} ppm"
+        } else if (freeChlorine > targetChlorine + 1.8) {
             "Chlorine elevated (${freeChlorine} ppm). Hold off chlorine additions."
         } else {
-            "Chlorine is optimal at ${freeChlorine} ppm."
+            "Chlorine is optimal at ${freeChlorine} ppm (target ${targetChlorine} ppm)."
         }
 
         // 2. Muriatic Acid dosage (31.45% 20° Baume)
         // Rule of thumb: to drop pH by 0.2 in 10,000 gal requires ~10-12 fl oz acid
-        val phAdvice = if (pH > 7.6) {
+        val phAdvice = if (pH > targetPh + 0.15) {
             val dropNeeded = pH - targetPh
-            val ozAcid = (dropNeeded * 5.0 * (gallons / 10000.0) * 12.0).toInt()
-            "Add $ozAcid fl oz of 31.45% Muriatic Acid (around deep end perimeter) to reduce to 7.4 pH"
-        } else if (pH < 7.2) {
+            val ozAcid = (dropNeeded * 5.0 * (gallons / 10000.0) * 12.0)
+            val formatted = parameters.formatMuriaticAcid(ozAcid)
+            val detail = if (!parameters.muriaticAcidUnit.equals("oz", ignoreCase = true)) {
+                " (${ozAcid.toInt()} oz)"
+            } else ""
+            "Add $formatted$detail of 31.45% Muriatic Acid (around deep end perimeter) to reduce to $targetPh pH"
+        } else if (pH < targetPh - 0.2) {
             val riseNeeded = targetPh - pH
             val ozSodaAsh = (riseNeeded * 5.0 * (gallons / 10000.0) * 6.0).toInt()
-            "Add $ozSodaAsh oz Soda Ash (Sodium Carbonate) to raise pH to 7.4"
+            "Add $ozSodaAsh oz Soda Ash (Sodium Carbonate) to raise pH to $targetPh"
         } else {
-            "pH is balanced at $pH (target 7.2 - 7.6)"
+            "pH is balanced at $pH (target ${targetPh})"
         }
 
         // 3. Total Alkalinity (Sodium Bicarbonate / Baking soda)
         // 1.5 lbs of Baking Soda raises 10,000 gal by 10 ppm
-        val alkAdvice = if (alkalinity < 80) {
+        val alkAdvice = if (alkalinity < targetAlk - 15) {
             val rise = targetAlk - alkalinity
-            val lbsBicarb = String.format("%.1f", (rise / 10.0) * 1.5 * (gallons / 10000.0))
-            "Add $lbsBicarb lbs Sodium Bicarbonate to raise Alkalinity to 100 ppm"
-        } else if (alkalinity > 130) {
+            val lbsBicarb = (rise / 10.0) * 1.5 * (gallons / 10000.0)
+            val formatted = parameters.formatBakingSoda(lbsBicarb)
+            "Add $formatted Sodium Bicarbonate to raise Alkalinity to $targetAlk ppm"
+        } else if (alkalinity > targetAlk + 25) {
             "Alkalinity slightly high at ${alkalinity} ppm. Acid additions will gradually buffer this down."
         } else {
-            "Total Alkalinity is balanced at ${alkalinity} ppm"
+            "Total Alkalinity is balanced at ${alkalinity} ppm (target $targetAlk)"
         }
 
         // 4. Salt (if saltwater)
         // 30 lbs of pool salt raises 10,000 gal by ~360 ppm
         val saltAdvice = if (isSaltwater) {
-            if (saltPpm < 2800) {
+            if (saltPpm < targetSalt - 300) {
                 val delta = targetSalt - saltPpm
-                val bagsNeeded = ((delta / 360.0) * 30.0 * (gallons / 10000.0) / 40.0).toInt() + 1
-                "Add $bagsNeeded x 40lb bags of pool salt around shallow shelf"
-            } else if (saltPpm > 3600) {
-                "Salt high at ${saltPpm} ppm. Check sensor calibration before adding water."
+                val lbsSalt = (delta / 360.0) * 30.0 * (gallons / 10000.0)
+                val formatted = parameters.formatSalt(lbsSalt)
+                "Add $formatted of pool salt around shallow shelf to reach $targetSalt ppm"
+            } else if (saltPpm > targetSalt + 500) {
+                "Salt high at ${saltPpm} ppm. Check sensor calibration before adding fresh water."
             } else {
-                "Salt generator operating normally at ${saltPpm} ppm"
+                "Salt generator operating normally at ${saltPpm} ppm (target $targetSalt)"
             }
         } else {
             "Standard Chlorine Pool (Salt check not required)"
         }
 
-        val isBalanced = (getChlorineStatus(freeChlorine) == ChemLevelStatus.BALANCED) &&
-                (getPhStatus(pH) == ChemLevelStatus.BALANCED) &&
-                (getAlkalinityStatus(alkalinity) == ChemLevelStatus.BALANCED)
+        val isBalanced = (getChlorineStatus(freeChlorine, targetChlorine) == ChemLevelStatus.BALANCED) &&
+                (getPhStatus(pH, targetPh) == ChemLevelStatus.BALANCED) &&
+                (getAlkalinityStatus(alkalinity, targetAlk) == ChemLevelStatus.BALANCED)
 
         val summary = if (isBalanced) {
             "Water is balanced and swimmer-ready."

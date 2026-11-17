@@ -1,0 +1,2529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Rainbow Pools — Desktop Admin Console</title>
+  <meta name="theme-color" content="#0b162b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Rainbow Pools" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <style>
+    :root {
+      --navy-950: #06101f;
+      --navy-900: #0b162b;
+      --navy-800: #132340;
+      --navy-700: #1e355d;
+      --cyan-500: #06b6d4;
+      --cyan-400: #22d3ee;
+      --cyan-100: #cffafe;
+      --gold-500: #f59e0b;
+      --emerald-600: #059669;
+      --emerald-100: #d1fae5;
+      --rose-600: #e11d48;
+      --rose-100: #ffe4e6;
+      --amber-600: #d97706;
+      --amber-100: #fef3c7;
+      --slate-50: #f8fafc;
+      --slate-100: #f1f5f9;
+      --slate-200: #e2e8f0;
+      --slate-300: #cbd5e1;
+      --slate-500: #64748b;
+      --slate-700: #334155;
+      --slate-900: #0f172a;
+      --radius: 12px;
+      --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
+      --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--slate-50);
+      color: var(--slate-900);
+      min-height: 100vh;
+      display: flex;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      width: 264px;
+      background: linear-gradient(180deg, var(--navy-950) 0%, var(--navy-900) 60%, var(--navy-800) 100%);
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      border-right: 1px solid rgba(255,255,255,0.08);
+    }
+    .brand {
+      padding: 20px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-logo {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #06b6d4, #2563eb);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 18px;
+      box-shadow: 0 6px 18px rgba(6, 182, 212, 0.35);
+    }
+    .brand h1 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+    .brand p { margin: 2px 0 0; font-size: 12px; color: var(--cyan-400); font-weight: 600; }
+
+    .nav {
+      padding: 14px 12px;
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .nav-btn {
+      width: 100%;
+      border: 0;
+      background: transparent;
+      color: #cbd5e1;
+      padding: 11px 14px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      transition: all 0.15s ease;
+      text-align: left;
+    }
+    .nav-btn:hover { background: rgba(255,255,255,0.07); color: #fff; }
+    .nav-btn.active {
+      background: linear-gradient(90deg, rgba(6,182,212,0.22), rgba(37,99,235,0.18));
+      color: #fff;
+      border: 1px solid rgba(34,211,238,0.35);
+    }
+    .nav-btn .left { display: flex; align-items: center; gap: 10px; }
+    .nav-count {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.12);
+      color: #e2e8f0;
+    }
+
+    .sidebar-footer {
+      padding: 14px;
+      border-top: 1px solid rgba(255,255,255,0.08);
+      font-size: 12px;
+      color: #94a3b8;
+    }
+
+    /* Main Layout */
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .topbar {
+      background: #fff;
+      border-bottom: 1px solid var(--slate-200);
+      padding: 14px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+    .status-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .badge-online { background: var(--emerald-100); color: var(--emerald-600); }
+    .badge-local { background: var(--cyan-100); color: #0e7490; }
+    .badge-warn { background: var(--amber-100); color: var(--amber-600); }
+    .badge-danger { background: var(--rose-100); color: var(--rose-600); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+
+    .actions-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .content { padding: 24px; max-width: 1440px; width: 100%; margin: 0 auto; }
+
+    /* Buttons & Inputs */
+    .btn {
+      border: 1px solid var(--slate-300);
+      background: #fff;
+      color: var(--slate-900);
+      padding: 8px 14px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+    .btn:hover { background: var(--slate-100); }
+    .btn-primary {
+      background: #0284c7;
+      border-color: #0284c7;
+      color: #fff;
+    }
+    .btn-primary:hover { background: #0369a1; }
+    .btn-cyan {
+      background: var(--cyan-500);
+      border-color: var(--cyan-500);
+      color: #06283d;
+    }
+    .btn-cyan:hover { background: var(--cyan-400); }
+    .btn-danger {
+      background: var(--rose-600);
+      border-color: var(--rose-600);
+      color: #fff;
+    }
+    .btn-danger:hover { background: #be123c; }
+    .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 7px; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    input, select, textarea {
+      width: 100%;
+      padding: 9px 11px;
+      border: 1px solid var(--slate-300);
+      border-radius: 8px;
+      font-size: 13.5px;
+      font-family: inherit;
+      background: #fff;
+      color: var(--slate-900);
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--cyan-500);
+      box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.16);
+    }
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--slate-700);
+      margin-bottom: 5px;
+    }
+
+    /* Cards & Grids */
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 18px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 14px;
+    }
+    .card {
+      background: #fff;
+      border: 1px solid var(--slate-200);
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: var(--shadow-sm);
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .card-title { margin: 0; font-size: 16px; font-weight: 700; }
+    .kpi-value { font-size: 28px; font-weight: 800; margin: 6px 0 4px; letter-spacing: -0.02em; }
+    .kpi-sub { font-size: 12.5px; color: var(--slate-500); }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th {
+      text-align: left;
+      padding: 10px 12px;
+      background: var(--slate-100);
+      color: var(--slate-700);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      border-bottom: 1px solid var(--slate-200);
+      white-space: nowrap;
+    }
+    td {
+      padding: 11px 12px;
+      border-bottom: 1px solid var(--slate-200);
+      vertical-align: middle;
+    }
+    tr:hover td { background: #f8fafc; }
+
+    /* Route Map & Tabs */
+    .day-pills { display: flex; gap: 8px; flex-wrap: wrap; }
+    .pill {
+      padding: 7px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--slate-300);
+      background: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .pill.active {
+      background: var(--navy-900);
+      border-color: var(--navy-900);
+      color: #fff;
+    }
+    #route-map-container {
+      height: 410px;
+      width: 100%;
+      border-radius: 12px;
+      border: 1px solid var(--slate-200);
+      background: #0b162b;
+      position: relative;
+      overflow: hidden;
+    }
+    .route-layout {
+      display: grid;
+      grid-template-columns: 1.1fr 1fr;
+      gap: 18px;
+      margin-top: 14px;
+    }
+    .stop-card {
+      border: 1px solid var(--slate-200);
+      border-radius: 10px;
+      padding: 12px;
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      background: #fff;
+    }
+    .stop-num {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: #0284c7;
+      color: #fff;
+      font-weight: 800;
+      display: grid;
+      place-items: center;
+      font-size: 13px;
+      flex-shrink: 0;
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(6, 16, 31, 0.65);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 100;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: #fff;
+      border-radius: 14px;
+      width: 100%;
+      max-width: 720px;
+      max-height: 90vh;
+      overflow-y: auto;
+      padding: 22px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+    }
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--slate-200);
+    }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+    }
+    .full-span { grid-column: 1 / -1; }
+
+    /* Toast */
+    .toast-container {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 200;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .toast {
+      background: var(--navy-900);
+      color: #fff;
+      padding: 12px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: var(--shadow-md);
+      border-left: 4px solid var(--cyan-400);
+      max-width: 380px;
+    }
+    .toast.error { border-left-color: var(--rose-600); }
+
+    .banner {
+      background: linear-gradient(90deg, #0b162b, #132c54);
+      color: #fff;
+      border-radius: 12px;
+      padding: 14px 18px;
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .banner small { color: #cbd5e1; display: block; margin-top: 2px; }
+    .hidden { display: none !important; }
+
+    @media (max-width: 960px) {
+      body { flex-direction: column; }
+      .sidebar { width: 100%; height: auto; position: static; }
+      .nav { flex-direction: row; flex-wrap: wrap; }
+      .nav-btn { width: auto; }
+      .route-layout { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-logo">RP</div>
+      <div>
+        <h1 id="brand-company-name">Rainbow Pools</h1>
+        <p>Desktop Web Admin</p>
+      </div>
+    </div>
+
+    <nav class="nav" id="sidebar-nav">
+      <button class="nav-btn active" data-tab="dashboard"><span class="left">Overview Dashboard</span></button>
+      <button class="nav-btn" data-tab="customers"><span class="left">Customers &amp; Pools</span><span class="nav-count" id="count-customers">0</span></button>
+      <button class="nav-btn" data-tab="routes"><span class="left">Routes &amp; Optimizer</span><span class="nav-count" id="count-routes">0</span></button>
+      <button class="nav-btn" data-tab="technicians"><span class="left">Technicians &amp; PINs</span><span class="nav-count" id="count-techs">0</span></button>
+      <button class="nav-btn" data-tab="chemicals"><span class="left">Chemicals &amp; Targets</span><span class="nav-count" id="count-chems">0</span></button>
+      <button class="nav-btn" data-tab="reports"><span class="left">Reports &amp; Chemistry</span><span class="nav-count" id="count-reports">0</span></button>
+      <button class="nav-btn" data-tab="invoices"><span class="left">Invoices &amp; Billing</span><span class="nav-count" id="count-invoices">0</span></button>
+      <button class="nav-btn" data-tab="settings"><span class="left">Business &amp; Sync</span></button>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div><strong>Zero-Cost Hosting</strong> • Firebase Spark / Local JSON</div>
+      <div style="margin-top:4px;">DB: <code>ai-studio-android-rainbowp</code></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="status-row">
+        <span id="sync-badge" class="badge badge-local"><span class="dot"></span><span id="sync-badge-text">Offline / Local Draft Mode</span></span>
+        <span id="user-email-label" style="font-size:13px;color:var(--slate-500);font-weight:600;">Not signed in with Google</span>
+      </div>
+
+      <div class="actions-row">
+        <input type="file" id="json-file-input" accept=".json,application/json" class="hidden" />
+        <button class="btn" id="btn-import-json" title="Load backup JSON exported from your Android app">Import Android JSON</button>
+        <button class="btn" id="btn-export-json" title="Download backup JSON to import into Android Settings">Download Sync JSON</button>
+        <button class="btn hidden" id="btn-push-cloud" title="Push all loaded local data into your signed-in Firebase account">Push Draft to Cloud</button>
+        <button class="btn hidden" id="btn-pull-backup" title="Import latest snapshot from Firebase /backups/latest">Pull Cloud Backup</button>
+        <button class="btn btn-primary" id="btn-google-auth">Sign in with Google</button>
+      </div>
+    </header>
+
+    <div class="content">
+      <div id="mode-banner" class="banner">
+        <div>
+          <strong id="banner-title">Welcome to the Rainbow Pools Desktop Admin Console</strong>
+          <small id="banner-desc">Sign in with the same Google Account used in your Android app for real-time 2-way Cloud Sync, OR use Export/Import JSON to edit everything offline for free without any Google account.</small>
+        </div>
+        <div class="actions-row">
+          <button class="btn btn-cyan btn-sm" id="btn-load-sample">Load Sample Dataset</button>
+        </div>
+      </div>
+
+      <!-- TAB: DASHBOARD -->
+      <section id="tab-dashboard" class="tab-panel">
+        <div class="grid-4" id="dashboard-kpis"></div>
+        <div class="grid-2" style="margin-top:18px;">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Weekly Route Distribution</h2>
+              <button class="btn btn-sm" onclick="switchTab('routes')">Open Route Optimizer</button>
+            </div>
+            <div id="dashboard-weekdays"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Low Stock &amp; Action Alerts</h2>
+              <button class="btn btn-sm" onclick="switchTab('chemicals')">Manage Chemicals</button>
+            </div>
+            <div id="dashboard-alerts"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: CUSTOMERS -->
+      <section id="tab-customers" class="tab-panel hidden">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Customer Accounts &amp; Pool Profiles</h2>
+              <small style="color:var(--slate-500);">Edit gate codes, monthly billing rates, pool gallons, equipment notes, and assigned routes.</small>
+            </div>
+            <button class="btn btn-primary" id="btn-add-customer">+ Add Customer</button>
+          </div>
+
+          <div class="form-grid" style="margin-bottom:14px;">
+            <input type="text" id="cust-search" placeholder="Search customer, address, phone, gate code, tech..." />
+            <select id="cust-day-filter">
+              <option value="ALL">All Service Days</option>
+              <option value="Monday">Monday</option>
+              <option value="Tuesday">Tuesday</option>
+              <option value="Wednesday">Wednesday</option>
+              <option value="Thursday">Thursday</option>
+              <option value="Friday">Friday</option>
+              <option value="Saturday">Saturday</option>
+            </select>
+            <select id="cust-status-filter">
+              <option value="ACTIVE">Active Accounts Only</option>
+              <option value="ALL">All Accounts (incl. Inactive)</option>
+              <option value="INACTIVE">Inactive Only</option>
+            </select>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Stop</th>
+                  <th>Customer</th>
+                  <th>Address &amp; Access</th>
+                  <th>Pool Specs</th>
+                  <th>Route Day &amp; Tech</th>
+                  <th>Monthly Rate</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="customers-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: ROUTES & OPTIMIZER -->
+      <section id="tab-routes" class="tab-panel hidden">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Daily Route Scheduler &amp; Map Optimizer</h2>
+              <small style="color:var(--slate-500);">Optimize stop sequence with Nearest-Neighbor + 2-Opt TSP math and reassign technicians across weekdays.</small>
+            </div>
+            <div class="actions-row">
+              <select id="route-bulk-tech" style="width:auto;min-width:170px;"></select>
+              <button class="btn btn-sm" id="btn-assign-day-tech">Assign Day to Tech</button>
+              <button class="btn btn-sm" id="btn-preview-optimize">Preview Optimal Order</button>
+              <button class="btn btn-cyan btn-sm" id="btn-apply-optimize">Apply Optimized Route</button>
+            </div>
+          </div>
+
+          <div class="day-pills" id="route-day-pills"></div>
+
+          <div id="route-metrics-bar" style="margin-top:12px;display:flex;gap:12px;flex-wrap:wrap;align-items:center;"></div>
+
+          <div class="route-layout">
+            <div>
+              <div id="route-map-container"></div>
+              <small style="display:block;margin-top:6px;color:var(--slate-500);">Blue line: current scheduled stop order • Gold dashed line: optimized TSP order</small>
+            </div>
+            <div>
+              <h3 style="margin:0 0 10px;font-size:15px;">Scheduled Stops</h3>
+              <div id="route-stops-list" style="max-height:420px;overflow-y:auto;padding-right:4px;"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: TECHNICIANS -->
+      <section id="tab-technicians" class="tab-panel hidden">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Technicians, Trucks &amp; Access PINs</h2>
+              <small style="color:var(--slate-500);">Control which field techs can log in, their 4-digit PINs, assigned trucks, and Lead Admin privileges.</small>
+            </div>
+            <button class="btn btn-primary" id="btn-add-tech">+ Add Technician</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>PIN</th>
+                  <th>Role</th>
+                  <th>Truck</th>
+                  <th>Assigned Days</th>
+                  <th>Contact</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="techs-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: CHEMICALS & TARGETS -->
+      <section id="tab-chemicals" class="tab-panel hidden">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Chemical Inventory &amp; Truck Stock</h2>
+              <button class="btn btn-primary btn-sm" id="btn-add-chem">+ Add Chemical</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Chemical</th>
+                    <th>Stock</th>
+                    <th>Reorder At</th>
+                    <th>Location</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="chems-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Company Dosing Units &amp; Chemistry Targets</h2>
+                <small style="color:var(--slate-500);">Synced to <code>company_settings/chemical_parameters</code> across all technician phones.</small>
+              </div>
+              <button class="btn btn-primary btn-sm" id="btn-save-params">Save Parameters</button>
+            </div>
+            <form id="params-form" class="form-grid">
+              <div>
+                <label>Liquid Chlorine Unit</label>
+                <select name="liquidChlorineUnit">
+                  <option value="gal">Gallons (gal)</option>
+                  <option value="qt">Quarts (qt)</option>
+                  <option value="oz">Fluid Ounces (oz)</option>
+                </select>
+              </div>
+              <div>
+                <label>Muriatic Acid Unit</label>
+                <select name="muriaticAcidUnit">
+                  <option value="gal">Gallons (gal)</option>
+                  <option value="qt">Quarts (qt)</option>
+                  <option value="oz">Fluid Ounces (oz)</option>
+                </select>
+              </div>
+              <div>
+                <label>Shock Unit</label>
+                <select name="shockUnit">
+                  <option value="lbs">Pounds (lbs)</option>
+                  <option value="bags">1-lb Bags</option>
+                </select>
+              </div>
+              <div>
+                <label>Salt Unit</label>
+                <select name="saltUnit">
+                  <option value="bags">40-lb Bags</option>
+                  <option value="lbs">Pounds (lbs)</option>
+                </select>
+              </div>
+              <div>
+                <label>Chlorine Step (gal)</label>
+                <input type="number" step="0.25" name="chlorineStepGal" />
+              </div>
+              <div>
+                <label>Acid Step (gal)</label>
+                <input type="number" step="0.25" name="acidStepGal" />
+              </div>
+              <div>
+                <label>Target Free Chlorine (ppm)</label>
+                <input type="number" step="0.1" name="targetChlorine" />
+              </div>
+              <div>
+                <label>Target pH</label>
+                <input type="number" step="0.1" name="targetPh" />
+              </div>
+              <div>
+                <label>Target Total Alkalinity (ppm)</label>
+                <input type="number" step="5" name="targetAlkalinity" />
+              </div>
+              <div>
+                <label>Target Salt (ppm)</label>
+                <input type="number" step="100" name="targetSalt" />
+              </div>
+              <div>
+                <label>Target CYA / Stabilizer (ppm)</label>
+                <input type="number" step="5" name="targetCya" />
+              </div>
+              <div>
+                <label>Updated By</label>
+                <input type="text" name="updatedBy" />
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: SERVICE REPORTS & WATER CHEMISTRY -->
+      <section id="tab-reports" class="tab-panel hidden">
+        <div class="card" style="margin-bottom:18px;">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Completed Service Reports</h2>
+              <small style="color:var(--slate-500);">Review field chemistry logs, chemical dosages, and preview printable graphic reports.</small>
+            </div>
+            <div class="actions-row">
+              <input type="text" id="report-search" placeholder="Filter by customer or tech..." style="width:240px;" />
+              <button class="btn btn-primary btn-sm" id="btn-add-report">+ Log Service Report</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Customer</th>
+                  <th>Tech</th>
+                  <th>FC / pH / TA</th>
+                  <th>Dosage Summary</th>
+                  <th>Notes</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="reports-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Water Chemistry Lab Readings</h2>
+            <button class="btn btn-sm btn-primary" id="btn-add-water">+ Log Water Reading</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Customer</th>
+                  <th>pH</th>
+                  <th>Free Cl</th>
+                  <th>Alkalinity</th>
+                  <th>Status</th>
+                  <th>Tech</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="water-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: INVOICES -->
+      <section id="tab-invoices" class="tab-panel hidden">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Invoices &amp; Stripe Billing Ledger</h2>
+              <small style="color:var(--slate-500);">Create invoices, track balances, and mark payments settled.</small>
+            </div>
+            <div class="actions-row">
+              <select id="invoice-status-filter" style="width:auto;">
+                <option value="ALL">All Statuses</option>
+                <option value="PENDING">Pending Only</option>
+                <option value="PAID">Paid Only</option>
+              </select>
+              <button class="btn btn-primary" id="btn-add-invoice">+ Create Invoice</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Invoice #</th>
+                  <th>Customer</th>
+                  <th>Description</th>
+                  <th>Amount</th>
+                  <th>Status</th>
+                  <th>Issued</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="invoices-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: BUSINESS, STRIPE & HOSTING SETUP -->
+      <section id="tab-settings" class="tab-panel hidden">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Business Profile, Security &amp; Stripe Config</h2>
+              <button class="btn btn-primary btn-sm" id="btn-save-business">Save Settings</button>
+            </div>
+            <form id="business-form" class="form-grid">
+              <div>
+                <label>Company Name</label>
+                <input type="text" name="companyName" />
+              </div>
+              <div>
+                <label>Company Email</label>
+                <input type="email" name="companyEmail" />
+              </div>
+              <div>
+                <label>Company Phone</label>
+                <input type="text" name="companyPhone" />
+              </div>
+              <div>
+                <label>Master Admin PIN</label>
+                <input type="text" name="masterPin" maxlength="8" />
+              </div>
+              <div>
+                <label>Stripe Account ID</label>
+                <input type="text" name="stripeAccountId" />
+              </div>
+              <div>
+                <label>Stripe Publishable Key</label>
+                <input type="text" name="publishableKey" />
+              </div>
+              <div class="full-span">
+                <label>Stripe Restricted / Secret Key</label>
+                <input type="password" name="secretKey" />
+              </div>
+              <div>
+                <label><input type="checkbox" name="isConnected" style="width:auto;margin-right:6px;" /> Stripe Connected</label>
+              </div>
+              <div>
+                <label><input type="checkbox" name="isLiveMode" style="width:auto;margin-right:6px;" /> Stripe Production Live Mode</label>
+              </div>
+              <div>
+                <label><input type="checkbox" name="autoInvoicingEnabled" style="width:auto;margin-right:6px;" /> Auto-Invoice on Service Report</label>
+              </div>
+              <div>
+                <label><input type="checkbox" name="sendReceiptOnPayment" style="width:auto;margin-right:6px;" /> Email Receipt on Payment</label>
+              </div>
+              <div>
+                <label><input type="checkbox" name="biometricLockEnabled" style="width:auto;margin-right:6px;" /> Biometric App Lock Enabled</label>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Free Desktop Website &amp; Sync Guide</h2>
+            </div>
+            <div style="font-size:13.5px;line-height:1.6;color:var(--slate-700);">
+              <p><strong>1. Free Hosted URL (Firebase Spark Plan — $0/mo):</strong><br />
+                <code>https://gen-lang-client-0208933751.web.app</code></p>
+              <p><strong>2. Option A — Real-Time 2-Way Cloud Sync:</strong><br />
+                Sign in with the same Google Account in your Android app (Account icon &rarr; Connect Google) and here in your browser. Every edit pushes directly to Firestore database <code>ai-studio-android-rainbowp-cd82fdab-716b-4ff8-94ec-47e17248eef4</code>.</p>
+              <p><strong>3. Option B — Zero-Account Free JSON Sync:</strong><br />
+                In the Android app go to <strong>Settings &rarr; Export JSON</strong>, open it using <strong>Import Android JSON</strong> above, make any edits on desktop, click <strong>Download Sync JSON</strong>, and load it back in Android via <strong>Settings &rarr; Import JSON</strong>.</p>
+              <p><strong>4. Free Deployment Options:</strong><br />
+                This portal is a zero-build static site inside <code>public/index.html</code>. You can deploy it free with <code>firebase deploy --only hosting</code>, or drag-and-drop the <code>public</code> folder to Cloudflare Pages, Netlify Drop, or GitHub Pages.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- GENERIC MODAL -->
+  <div id="modal-backdrop" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="modal-title" style="margin:0;font-size:17px;">Edit</h3>
+        <button class="btn btn-sm" id="modal-close">Close</button>
+      </div>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toast-container"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+    import {
+      getFirestore, collection, doc, setDoc, deleteDoc, getDocs, getDoc,
+      onSnapshot, serverTimestamp
+    } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+    // =========================================================================
+    // Firebase Setup (matches Android google-services.json & firebase_applet_config.xml)
+    // =========================================================================
+    const FIRESTORE_DB_ID = "ai-studio-android-rainbowp-cd82fdab-716b-4ff8-94ec-47e17248eef4";
+    const firebaseConfig = {
+      apiKey: "AIzaSyA02xCPtMg-Wp1fCp3QidDFeoDoGDKE8uk",
+      authDomain: "gen-lang-client-0208933751.firebaseapp.com",
+      projectId: "gen-lang-client-0208933751",
+      storageBucket: "gen-lang-client-0208933751.firebasestorage.app",
+      messagingSenderId: "642451143254",
+      appId: "1:642451143254:web:rainbowpools"
+    };
+
+    let app = null, auth = null, db = null;
+    try {
+      app = initializeApp(firebaseConfig);
+      auth = getAuth(app);
+      db = getFirestore(app, FIRESTORE_DB_ID);
+    } catch (e) {
+      console.warn("Firebase offline fallback:", e);
+    }
+
+    const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const STORAGE_KEY = "rainbow_pools_web_admin_state_v1";
+
+    const defaultParams = () => ({
+      liquidChlorineUnit: "gal",
+      muriaticAcidUnit: "gal",
+      shockUnit: "lbs",
+      saltUnit: "bags",
+      bakingSodaUnit: "lbs",
+      algaecideUnit: "oz",
+      chlorineStepGal: 0.25,
+      chlorineStepOz: 16.0,
+      acidStepGal: 0.25,
+      acidStepOz: 8.0,
+      shockStepLbs: 1.0,
+      saltStepBags: 1.0,
+      bakingSodaStepLbs: 1.0,
+      targetChlorine: 3.0,
+      targetPh: 7.4,
+      targetAlkalinity: 100,
+      targetSalt: 3200,
+      targetCya: 50,
+      saltBagWeightLbs: 40,
+      updatedBy: "Robert Offenbacker",
+      lastUpdatedTimestamp: Date.now()
+    });
+
+    const defaultStripe = () => ({
+      id: 1,
+      stripeAccountId: "acct_1N9PoolPro789",
+      publishableKey: "",
+      secretKey: "",
+      isConnected: true,
+      isLiveMode: false,
+      autoInvoicingEnabled: true,
+      sendReceiptOnPayment: true,
+      biometricLockEnabled: false,
+      masterPin: "1234",
+      companyName: "Rainbow Pools",
+      companyEmail: "service@rainbowpools.com",
+      companyPhone: "(555) 438-7665"
+    });
+
+    const state = {
+      user: null,
+      activeTab: "dashboard",
+      selectedDay: "Monday",
+      previewOptimized: false,
+      customers: [],
+      technicians: [],
+      chemicals: [],
+      invoices: [],
+      reports: [],
+      routeStops: [],
+      waterReadings: [],
+      stripeConfig: defaultStripe(),
+      companyParameters: defaultParams(),
+      unsubs: [],
+      leafletMap: null
+    };
+
+    // =========================================================================
+    // Utilities & Persistence
+    // =========================================================================
+    function esc(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function uidSafe(prefix) {
+      return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`.replace(/[^a-zA-Z0-9_-]/g, "");
+    }
+
+    function toast(msg, isError = false) {
+      const box = document.getElementById("toast-container");
+      const el = document.createElement("div");
+      el.className = `toast ${isError ? "error" : ""}`;
+      el.textContent = msg;
+      box.appendChild(el);
+      setTimeout(() => el.remove(), 4200);
+    }
+
+    function saveDraftToLocal() {
+      try {
+        const snapshot = {
+          customers: state.customers,
+          technicians: state.technicians,
+          chemicals: state.chemicals,
+          invoices: state.invoices,
+          reports: state.reports,
+          route_stops: state.routeStops,
+          water_chemistry_readings: state.waterReadings,
+          stripe_config: state.stripeConfig,
+          company_parameters: state.companyParameters
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+      } catch (e) {
+        console.warn("localStorage save skipped:", e);
+      }
+    }
+
+    function loadDraftFromLocal() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return false;
+        applyBackupJson(JSON.parse(raw), false);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    function fmtMoney(n) {
+      return `$${(Number(n) || 0).toFixed(2)}`;
+    }
+
+    function fmtDate(ts) {
+      if (!ts) return "—";
+      try { return new Date(Number(ts)).toLocaleDateString(); } catch { return "—"; }
+    }
+
+    // =========================================================================
+    // Route Optimizer (Matches Android RouteOptimizer.kt: Nearest Neighbor + 2-Opt)
+    // =========================================================================
+    function haversineMiles(a, b) {
+      const R = 3958.8;
+      const dLat = (b.latitude - a.latitude) * Math.PI / 180;
+      const dLon = (b.longitude - a.longitude) * Math.PI / 180;
+      const lat1 = a.latitude * Math.PI / 180;
+      const lat2 = b.latitude * Math.PI / 180;
+      const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+      return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+    }
+
+    function totalRouteMiles(list) {
+      let sum = 0;
+      for (let i = 0; i < list.length - 1; i++) sum += haversineMiles(list[i], list[i + 1]);
+      return sum;
+    }
+
+    function optimizeStopsTSP(list) {
+      if (list.length <= 2) return [...list];
+      const remaining = [...list];
+      const ordered = [remaining.shift()];
+      while (remaining.length) {
+        const last = ordered[ordered.length - 1];
+        let bestIdx = 0, bestDist = Infinity;
+        for (let i = 0; i < remaining.length; i++) {
+          const d = haversineMiles(last, remaining[i]);
+          if (d < bestDist) { bestDist = d; bestIdx = i; }
+        }
+        ordered.push(remaining.splice(bestIdx, 1)[0]);
+      }
+      // 2-opt refinement
+      let improved = true;
+      while (improved) {
+        improved = false;
+        for (let i = 1; i < ordered.length - 2; i++) {
+          for (let j = i + 1; j < ordered.length - 1; j++) {
+            const before = haversineMiles(ordered[i - 1], ordered[i]) + haversineMiles(ordered[j], ordered[j + 1]);
+            const after = haversineMiles(ordered[i - 1], ordered[j]) + haversineMiles(ordered[i], ordered[j + 1]);
+            if (after + 0.001 < before) {
+              const rev = ordered.slice(i, j + 1).reverse();
+              ordered.splice(i, j - i + 1, ...rev);
+              improved = true;
+            }
+          }
+        }
+      }
+      return ordered;
+    }
+
+    // =========================================================================
+    // Firestore 2-Way Sync Helpers (Strict firestore.rules compliance)
+    // =========================================================================
+    function buildCustomerPayload(c, uid, isCreate) {
+      const payload = {
+        id: String(c.id),
+        userId: uid,
+        name: String(c.name || "Unnamed Pool").slice(0, 120),
+        phone: String(c.phone || "").slice(0, 40),
+        email: String(c.email || "").slice(0, 160),
+        address: String(c.address || "Address Required").slice(0, 250),
+        latitude: Number.isFinite(Number(c.latitude)) ? Number(c.latitude) : 27.9506,
+        longitude: Number.isFinite(Number(c.longitude)) ? Number(c.longitude) : -82.4572,
+        gateCode: String(c.gateCode || "").slice(0, 60),
+        petWarning: String(c.petWarning || "").slice(0, 160),
+        poolGallons: Math.max(0, Math.min(500000, parseInt(c.poolGallons ?? 15000, 10) || 15000)),
+        poolType: String(c.poolType || "Chlorine").slice(0, 40),
+        surfaceType: String(c.surfaceType || "Plaster").slice(0, 40),
+        equipmentNotes: String(c.equipmentNotes || "").slice(0, 500),
+        notes: String(c.notes || "").slice(0, 1000),
+        monthlyRate: Math.max(0, Number(c.monthlyRate ?? 165) || 0),
+        serviceDayOfWeek: String(c.serviceDayOfWeek || "Monday").slice(0, 30),
+        stopOrder: Math.max(0, Math.min(500, parseInt(c.stopOrder ?? 1, 10) || 1)),
+        assignedTechnician: String(c.assignedTechnician || "Robert Offenbacker").slice(0, 100),
+        isActive: Boolean(c.isActive !== false),
+        lastModified: Math.max(0, parseInt(c.lastModified || Date.now(), 10)),
+        updatedAt: serverTimestamp()
+      };
+      if (isCreate) {
+        payload.createdAt = serverTimestamp();
+      }
+      return payload;
+    }
+
+    async function cloudSaveCustomer(c, knownExisting = false) {
+      if (!state.user || !db) return;
+      const uid = state.user.uid;
+      const ref = doc(db, "users", uid, "customers", c.id);
+      let exists = knownExisting;
+      if (!exists) {
+        const snap = await getDoc(ref);
+        exists = snap.exists();
+      }
+      const data = buildCustomerPayload(c, uid, !exists);
+      await setDoc(ref, data, { merge: true });
+    }
+
+    async function cloudDelete(colName, id) {
+      if (!state.user || !db) return;
+      await deleteDoc(doc(db, "users", state.user.uid, colName, id));
+    }
+
+    async function cloudSaveTech(t) {
+      if (!state.user || !db) return;
+      const uid = state.user.uid;
+      await setDoc(doc(db, "users", uid, "technicians", t.id), { ...t, userId: uid });
+    }
+
+    async function cloudSaveChem(ch) {
+      if (!state.user || !db) return;
+      const uid = state.user.uid;
+      await setDoc(doc(db, "users", uid, "chemicals", ch.id), { ...ch, userId: uid });
+    }
+
+    async function cloudSaveInvoice(inv) {
+      if (!state.user || !db) return;
+      const uid = state.user.uid;
+      await setDoc(doc(db, "users", uid, "invoices", inv.id), {
+        id: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        userId: uid,
+        customerId: inv.customerId,
+        customerName: inv.customerName,
+        customerEmail: inv.customerEmail || "",
+        amount: Number(inv.amount) || 0,
+        description: inv.description || "Regular Pool Service",
+        issuedTimestamp: parseInt(inv.issueDate || Date.now(), 10),
+        dueDateTimestamp: parseInt(inv.dueDate || Date.now(), 10),
+        status: inv.status || "PENDING",
+        stripeCheckoutUrl: inv.stripeCheckoutUrl || "",
+        paymentMethod: inv.paymentMethod || "",
+        paidTimestamp: parseInt(inv.paidDate || 0, 10),
+        stripeChargeId: inv.stripePaymentIntentId || "",
+        lastModified: parseInt(inv.lastModified || Date.now(), 10)
+      });
+    }
+
+    async function cloudSaveReport(r) {
+      if (!state.user || !db) return;
+      const uid = state.user.uid;
+      await setDoc(doc(db, "users", uid, "service_reports", r.id), {
+        ...r,
+        userId: uid,
+        sentToCustomerTimestamp: parseInt(r.sentToCustomerTimestamp || 0, 10)
+      });
+    }
+
+    async function cloudSaveRouteStop(s) {
+      if (!state.user || !db) return;
+      const uid = state.user.uid;
+      await setDoc(doc(db, "users", uid, "route_stops", s.id), {
+        id: s.id,
+        userId: uid,
+        customerId: s.customerId,
+        dayOfWeek: s.dayOfWeek,
+        stopOrder: parseInt(s.stopOrder || 1, 10),
+        isCompleted: Boolean(s.isCompleted),
+        completedAt: parseInt(s.completedAt || 0, 10),
+        notes: s.notes || "",
+        lastModified: parseInt(s.lastModified || Date.now(), 10)
+      });
+    }
+
+    async function cloudSaveWaterReading(w) {
+      if (!state.user || !db) return;
+      const uid = state.user.uid;
+      const ref = doc(db, "users", uid, "water_chemistry_readings", w.id);
+      const snap = await getDoc(ref);
+      const base = {
+        customerName: String(w.customerName || "Pool Customer").slice(0, 120),
+        poolGallons: Math.max(0, Math.min(500000, parseInt(w.poolGallons ?? 15000, 10))),
+        poolType: String(w.poolType || "Chlorine").slice(0, 40),
+        ph: Math.max(0, Math.min(14, Number(w.ph ?? 7.4))),
+        freeChlorine: Math.max(0, Math.min(50, Number(w.freeChlorine ?? 3.0))),
+        totalAlkalinity: Math.max(0, Math.min(500, parseInt(w.totalAlkalinity ?? 100, 10))),
+        technicianName: String(w.technicianName || "").slice(0, 100),
+        notes: String(w.notes || "").slice(0, 1000),
+        statusSummary: String(w.statusSummary || "Balanced").slice(0, 60),
+        updatedAt: serverTimestamp()
+      };
+      if (!snap.exists()) {
+        base.userId = uid;
+        base.customerId = String(w.customerId || "general").slice(0, 128);
+        base.createdAt = serverTimestamp();
+        await setDoc(ref, base);
+      } else {
+        await setDoc(ref, base, { merge: true });
+      }
+    }
+
+    function detachCloudListeners() {
+      state.unsubs.forEach(u => { try { u(); } catch {} });
+      state.unsubs = [];
+    }
+
+    function attachCloudListeners(user) {
+      detachCloudListeners();
+      if (!user || !db) return;
+      const uid = user.uid;
+
+      const listenCol = (colPath, mapper, targetKey) => {
+        const ref = collection(db, ...colPath);
+        const unsub = onSnapshot(ref, snap => {
+          state[targetKey] = snap.docs.map(d => mapper(d.id, d.data()));
+          saveDraftToLocal();
+          renderAll();
+        }, err => console.warn(`Listener ${colPath.join("/")}:`, err.message));
+        state.unsubs.push(unsub);
+      };
+
+      listenCol(["users", uid, "customers"], (id, d) => ({
+        id: d.id || id,
+        name: d.name || "",
+        phone: d.phone || "",
+        email: d.email || "",
+        address: d.address || "",
+        latitude: Number(d.latitude ?? 27.9506),
+        longitude: Number(d.longitude ?? -82.4572),
+        gateCode: d.gateCode || "",
+        petWarning: d.petWarning || "",
+        poolGallons: parseInt(d.poolGallons ?? 15000, 10),
+        poolType: d.poolType || "Chlorine",
+        surfaceType: d.surfaceType || "Plaster",
+        equipmentNotes: d.equipmentNotes || "",
+        notes: d.notes || "",
+        monthlyRate: Number(d.monthlyRate ?? 165),
+        serviceDayOfWeek: d.serviceDayOfWeek || "Monday",
+        stopOrder: parseInt(d.stopOrder ?? 1, 10),
+        assignedTechnician: d.assignedTechnician || "Robert Offenbacker",
+        isActive: d.isActive !== false,
+        lastModified: Number(d.lastModified || Date.now())
+      }), "customers");
+
+      listenCol(["users", uid, "technicians"], (id, d) => ({
+        id: d.id || id,
+        name: d.name || "Technician",
+        pin: d.pin || "1234",
+        phone: d.phone || "",
+        email: d.email || "",
+        truckNumber: d.truckNumber || "Truck #1",
+        assignedDays: d.assignedDays || "Monday",
+        isActive: d.isActive !== false,
+        isLead: Boolean(d.isLead)
+      }), "technicians");
+
+      listenCol(["users", uid, "chemicals"], (id, d) => ({
+        id: d.id || id,
+        name: d.name || "Chemical",
+        category: d.category || "General",
+        quantity: Number(d.quantity ?? 0),
+        unit: d.unit || "Gallons",
+        reorderThreshold: Number(d.reorderThreshold ?? 2),
+        location: d.location || "Truck #1",
+        lastRestocked: Number(d.lastRestocked || Date.now())
+      }), "chemicals");
+
+      listenCol(["users", uid, "invoices"], (id, d) => ({
+        id: d.id || id,
+        invoiceNumber: d.invoiceNumber || `INV-${id.slice(-6)}`,
+        customerId: d.customerId || "",
+        customerName: d.customerName || "",
+        customerEmail: d.customerEmail || "",
+        amount: Number(d.amount ?? 160),
+        description: d.description || "Regular Pool Service",
+        issueDate: Number(d.issuedTimestamp || d.issueDate || Date.now()),
+        dueDate: Number(d.dueDateTimestamp || d.dueDate || Date.now()),
+        status: d.status || "PENDING",
+        stripeCheckoutUrl: d.stripeCheckoutUrl || "",
+        stripePaymentIntentId: d.stripeChargeId || d.stripePaymentIntentId || "",
+        paymentMethod: d.paymentMethod || "",
+        paidDate: (d.paidTimestamp || d.paidDate) > 0 ? Number(d.paidTimestamp || d.paidDate) : null,
+        lastModified: Number(d.lastModified || Date.now())
+      }), "invoices");
+
+      listenCol(["users", uid, "service_reports"], (id, d) => ({
+        ...d,
+        id: d.id || id,
+        serviceTimestamp: Number(d.serviceTimestamp || Date.now()),
+        lastModified: Number(d.lastModified || Date.now())
+      }), "reports");
+
+      listenCol(["users", uid, "route_stops"], (id, d) => ({
+        id: d.id || id,
+        customerId: d.customerId || "",
+        dayOfWeek: d.dayOfWeek || "Monday",
+        stopOrder: parseInt(d.stopOrder ?? 1, 10),
+        isCompleted: Boolean(d.isCompleted),
+        completedAt: d.completedAt > 0 ? Number(d.completedAt) : null,
+        notes: d.notes || "",
+        lastModified: Number(d.lastModified || Date.now())
+      }), "routeStops");
+
+      listenCol(["users", uid, "water_chemistry_readings"], (id, d) => ({
+        id,
+        userId: d.userId || uid,
+        customerId: d.customerId || "",
+        customerName: d.customerName || "",
+        poolGallons: parseInt(d.poolGallons ?? 15000, 10),
+        poolType: d.poolType || "Chlorine",
+        ph: Number(d.ph ?? 7.4),
+        freeChlorine: Number(d.freeChlorine ?? 3.0),
+        totalAlkalinity: parseInt(d.totalAlkalinity ?? 100, 10),
+        technicianName: d.technicianName || "",
+        notes: d.notes || "",
+        statusSummary: d.statusSummary || "Balanced",
+        createdAtMillis: d.createdAt?.toMillis ? d.createdAt.toMillis() : Date.now(),
+        updatedAtMillis: d.updatedAt?.toMillis ? d.updatedAt.toMillis() : Date.now()
+      }), "waterReadings");
+
+      state.unsubs.push(onSnapshot(doc(db, "users", uid, "stripe_config", "1"), snap => {
+        if (snap.exists()) {
+          state.stripeConfig = { ...defaultStripe(), ...snap.data(), id: 1 };
+          saveDraftToLocal();
+          renderSettingsForms();
+        }
+      }));
+
+      state.unsubs.push(onSnapshot(doc(db, "company_settings", "chemical_parameters"), snap => {
+        if (snap.exists()) {
+          state.companyParameters = { ...defaultParams(), ...snap.data() };
+          saveDraftToLocal();
+          renderSettingsForms();
+        }
+      }));
+    }
+
+    // =========================================================================
+    // Backup JSON Import / Export (100% Compatible with Android BackupManager v2)
+    // =========================================================================
+    function applyBackupJson(json, notify = true) {
+      if (Array.isArray(json.customers)) state.customers = json.customers;
+      if (Array.isArray(json.reports)) state.reports = json.reports;
+      if (Array.isArray(json.invoices)) state.invoices = json.invoices;
+      if (Array.isArray(json.chemicals)) state.chemicals = json.chemicals;
+      if (Array.isArray(json.technicians)) state.technicians = json.technicians;
+      if (Array.isArray(json.route_stops)) state.routeStops = json.route_stops;
+      if (Array.isArray(json.water_chemistry_readings)) state.waterReadings = json.water_chemistry_readings;
+      if (json.stripe_config && typeof json.stripe_config === "object") {
+        state.stripeConfig = { ...defaultStripe(), ...json.stripe_config, id: 1 };
+      }
+      if (json.company_parameters && typeof json.company_parameters === "object") {
+        state.companyParameters = { ...defaultParams(), ...json.company_parameters };
+      }
+      saveDraftToLocal();
+      renderAll();
+      if (notify) toast(`Loaded ${state.customers.length} customers, ${state.technicians.length} techs & ${state.invoices.length} invoices!`);
+    }
+
+    function downloadExportJson() {
+      const payload = {
+        version: 2,
+        timestamp: Date.now(),
+        appName: state.stripeConfig.companyName || "Rainbow Pools",
+        customers: state.customers,
+        reports: state.reports.map(r => ({ ...r, sentToCustomerTimestamp: r.sentToCustomerTimestamp || 0 })),
+        invoices: state.invoices.map(i => ({ ...i, paidDate: i.paidDate || 0 })),
+        chemicals: state.chemicals,
+        technicians: state.technicians,
+        route_stops: state.routeStops.map(s => ({ ...s, completedAt: s.completedAt || 0 })),
+        stripe_config: state.stripeConfig,
+        company_parameters: state.companyParameters,
+        water_chemistry_readings: state.waterReadings
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `rainbow_pools_desktop_sync_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast("Downloaded JSON sync file! Import it on Android via Settings -> Import JSON.");
+    }
+
+    function loadSampleDataset() {
+      applyBackupJson({
+        customers: [
+          { id: "cust_1", name: "Miller Family Pool", phone: "(813) 555-0142", email: "miller@example.com", address: "412 Harbor View Dr, Tampa, FL", latitude: 27.9506, longitude: -82.4572, gateCode: "4482#", petWarning: "Friendly Golden Retriever", poolGallons: 16500, poolType: "Saltwater", surfaceType: "Pebble", equipmentNotes: "Pentair IntelliFlo VSF, IC40 Salt Cell", notes: "Extra attention to spa spillway", monthlyRate: 185, serviceDayOfWeek: "Monday", stopOrder: 1, assignedTechnician: "Robert Offenbacker", isActive: true, lastModified: Date.now() },
+          { id: "cust_2", name: "Garcia Residence", phone: "(813) 555-0198", email: "garcia@example.com", address: "889 Bayshore Blvd, Tampa, FL", latitude: 27.9344, longitude: -82.4785, gateCode: "1105", petWarning: "", poolGallons: 14000, poolType: "Chlorine", surfaceType: "Plaster", equipmentNotes: "Hayward Super Pump, Cartridge Filter", notes: "Side oak trees drop leaves", monthlyRate: 165, serviceDayOfWeek: "Monday", stopOrder: 2, assignedTechnician: "Robert Offenbacker", isActive: true, lastModified: Date.now() },
+          { id: "cust_3", name: "Thompson Oasis", phone: "(813) 555-0166", email: "thompson@example.com", address: "1205 Davis Blvd, Tampa, FL", latitude: 27.9212, longitude: -82.4559, gateCode: "Key Lockbox 902", petWarning: "Keep west gate latched", poolGallons: 22000, poolType: "Saltwater", surfaceType: "Pebble", equipmentNotes: "Jandy Pro Series Heater + DE Filter", notes: "Test salinity weekly", monthlyRate: 210, serviceDayOfWeek: "Monday", stopOrder: 3, assignedTechnician: "Robert Offenbacker", isActive: true, lastModified: Date.now() },
+          { id: "cust_4", name: "Benson Courtyard", phone: "(813) 555-0174", email: "benson@example.com", address: "214 Howard Ave, Tampa, FL", latitude: 27.9438, longitude: -82.4834, gateCode: "Open", petWarning: "", poolGallons: 12000, poolType: "Chlorine", surfaceType: "Fiberglass", equipmentNotes: "Hayward Variable Speed + Sand", notes: "", monthlyRate: 155, serviceDayOfWeek: "Tuesday", stopOrder: 1, assignedTechnician: "Robert Offenbacker", isActive: true, lastModified: Date.now() }
+        ],
+        technicians: [
+          { id: "tech_robert", name: "Robert Offenbacker", pin: "1234", phone: "(813) 555-0100", email: "Robert.Offenbacker@gmail.com", truckNumber: "Truck #1", assignedDays: "Monday,Tuesday,Wednesday,Thursday,Friday", isActive: true, isLead: true },
+          { id: "tech_2", name: "Alex Rivera", pin: "4321", phone: "(813) 555-0109", email: "alex@rainbowpools.com", truckNumber: "Truck #2", assignedDays: "Monday,Wednesday,Friday", isActive: true, isLead: false }
+        ],
+        chemicals: [
+          { id: "chem_1", name: "Liquid Chlorine (12.5%)", category: "Sanitizer", quantity: 35, unit: "Gallons", reorderThreshold: 10, location: "Truck #1", lastRestocked: Date.now() },
+          { id: "chem_2", name: "Muriatic Acid", category: "pH Balancer", quantity: 8, unit: "Gallons", reorderThreshold: 4, location: "Truck #1", lastRestocked: Date.now() },
+          { id: "chem_3", name: "Pool Salt (40 lb bags)", category: "Saltwater", quantity: 6, unit: "Bags", reorderThreshold: 5, location: "Warehouse", lastRestocked: Date.now() }
+        ],
+        invoices: [
+          { id: "inv_1", invoiceNumber: "INV-202601", customerId: "cust_1", customerName: "Miller Family Pool", customerEmail: "miller@example.com", amount: 185, description: "Monthly Weekly Full Service - Miller", issueDate: Date.now() - 86400000 * 5, dueDate: Date.now() + 86400000 * 9, status: "PAID", paidDate: Date.now() - 86400000 * 2, paymentMethod: "Stripe Card", lastModified: Date.now() },
+          { id: "inv_2", invoiceNumber: "INV-202602", customerId: "cust_2", customerName: "Garcia Residence", customerEmail: "garcia@example.com", amount: 165, description: "Monthly Weekly Full Service - Garcia", issueDate: Date.now() - 86400000 * 2, dueDate: Date.now() + 86400000 * 12, status: "PENDING", paymentMethod: "Stripe Checkout", lastModified: Date.now() }
+        ],
+        reports: [
+          { id: "rep_1", customerId: "cust_1", customerName: "Miller Family Pool", address: "412 Harbor View Dr, Tampa, FL", serviceTimestamp: Date.now() - 86400000, technicianName: "Robert Offenbacker", freeChlorine: 3.2, totalChlorine: 3.4, pH: 7.4, totalAlkalinity: 100, calciumHardness: 280, cyanuricAcid: 50, saltPpm: 3200, waterTempF: 81, waterClarity: "Crystal Clear", liquidChlorineOz: 64, muriaticAcidOz: 16, trichlorTabsCount: 0, shockLbs: 0, bakingSodaLbs: 0, saltLbs: 0, algaecideOz: 0, skimmerBasketsEmptied: true, pumpBasketEmptied: true, surfaceSkimmed: true, wallsBrushed: true, vacuumedOrRoboticChecked: true, filterBackwashed: false, filterPressurePsi: 15, equipmentInspected: true, gateLockedOnDeparture: true, technicianNotes: "Water sparkling, salt cell clean.", photoProofLabel: "Water clear & gate secured", lastModified: Date.now() }
+        ],
+        water_chemistry_readings: [],
+        route_stops: [],
+        stripe_config: defaultStripe(),
+        company_parameters: defaultParams()
+      });
+    }
+
+    // =========================================================================
+    // Rendering Engine
+    // =========================================================================
+    function updateCountsAndHeader() {
+      document.getElementById("count-customers").textContent = state.customers.length;
+      document.getElementById("count-routes").textContent = state.customers.filter(c => c.isActive !== false).length;
+      document.getElementById("count-techs").textContent = state.technicians.length;
+      document.getElementById("count-chems").textContent = state.chemicals.length;
+      document.getElementById("count-reports").textContent = state.reports.length + state.waterReadings.length;
+      document.getElementById("count-invoices").textContent = state.invoices.length;
+      document.getElementById("brand-company-name").textContent = state.stripeConfig.companyName || "Rainbow Pools";
+
+      const badge = document.getElementById("sync-badge");
+      const badgeText = document.getElementById("sync-badge-text");
+      const userLabel = document.getElementById("user-email-label");
+      const authBtn = document.getElementById("btn-google-auth");
+      const pushBtn = document.getElementById("btn-push-cloud");
+      const pullBackupBtn = document.getElementById("btn-pull-backup");
+
+      if (state.user) {
+        badge.className = "badge badge-online";
+        badgeText.textContent = "Live 2-Way Firestore Sync";
+        userLabel.textContent = state.user.email || state.user.displayName || "Connected Account";
+        authBtn.textContent = "Sign Out";
+        pushBtn.classList.remove("hidden");
+        pullBackupBtn.classList.remove("hidden");
+      } else {
+        badge.className = "badge badge-local";
+        badgeText.textContent = "Offline / Local JSON Mode";
+        userLabel.textContent = "Not signed in (local browser draft active)";
+        authBtn.textContent = "Sign in with Google";
+        pushBtn.classList.add("hidden");
+        pullBackupBtn.classList.add("hidden");
+      }
+    }
+
+    function renderDashboard() {
+      const activeCusts = state.customers.filter(c => c.isActive !== false);
+      const mrr = activeCusts.reduce((s, c) => s + (Number(c.monthlyRate) || 0), 0);
+      const pendingInvs = state.invoices.filter(i => i.status !== "PAID");
+      const pendingTotal = pendingInvs.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+      const lowStock = state.chemicals.filter(ch => Number(ch.quantity) <= Number(ch.reorderThreshold));
+
+      document.getElementById("dashboard-kpis").innerHTML = `
+        <div class="card"><div class="kpi-sub">Active Pool Accounts</div><div class="kpi-value">${activeCusts.length}</div><div class="kpi-sub">${state.customers.length} total accounts</div></div>
+        <div class="card"><div class="kpi-sub">Monthly Recurring Revenue</div><div class="kpi-value">${fmtMoney(mrr)}</div><div class="kpi-sub">Active recurring pool plans</div></div>
+        <div class="card"><div class="kpi-sub">Pending Invoices</div><div class="kpi-value">${fmtMoney(pendingTotal)}</div><div class="kpi-sub">${pendingInvs.length} unpaid invoice(s)</div></div>
+        <div class="card"><div class="kpi-sub">Service Logs &amp; Alerts</div><div class="kpi-value">${state.reports.length}</div><div class="kpi-sub">${lowStock.length} chemical(s) near reorder</div></div>
+      `;
+
+      document.getElementById("dashboard-weekdays").innerHTML = DAYS.map(day => {
+        const list = activeCusts.filter(c => (c.serviceDayOfWeek || "Monday").toLowerCase() === day.toLowerCase());
+        const pct = activeCusts.length ? Math.round((list.length / activeCusts.length) * 100) : 0;
+        return `
+          <div style="margin-bottom:10px;">
+            <div style="display:flex;justify-content:space-between;font-size:13px;font-weight:600;margin-bottom:4px;">
+              <span>${day}</span><span>${list.length} stops</span>
+            </div>
+            <div style="height:8px;background:var(--slate-100);border-radius:99px;overflow:hidden;">
+              <div style="height:100%;width:${Math.max(4, pct)}%;background:linear-gradient(90deg,#0284c7,#06b6d4);"></div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      const alertsHtml = [];
+      lowStock.forEach(ch => {
+        alertsHtml.push(`<div class="stop-card" style="border-left:4px solid var(--amber-600);"><div><strong>${esc(ch.name)}</strong><div class="kpi-sub">${ch.quantity} ${esc(ch.unit)} left (reorder at ${ch.reorderThreshold}) • ${esc(ch.location)}</div></div><span class="badge badge-warn">LOW STOCK</span></div>`);
+      });
+      pendingInvs.slice(0, 4).forEach(inv => {
+        alertsHtml.push(`<div class="stop-card" style="border-left:4px solid #0284c7;"><div><strong>${esc(inv.invoiceNumber)} • ${esc(inv.customerName)}</strong><div class="kpi-sub">${fmtMoney(inv.amount)} awaiting payment</div></div><button class="btn btn-sm" onclick="window.__markInvoicePaid('${esc(inv.id)}')">Mark Paid</button></div>`);
+      });
+      document.getElementById("dashboard-alerts").innerHTML = alertsHtml.length
+        ? alertsHtml.join("")
+        : `<p class="kpi-sub">All chemical stock levels and invoice balances look great.</p>`;
+    }
+
+    function renderCustomers() {
+      const q = (document.getElementById("cust-search").value || "").toLowerCase().trim();
+      const dayF = document.getElementById("cust-day-filter").value;
+      const stF = document.getElementById("cust-status-filter").value;
+
+      const list = state.customers.filter(c => {
+        if (stF === "ACTIVE" && c.isActive === false) return false;
+        if (stF === "INACTIVE" && c.isActive !== false) return false;
+        if (dayF !== "ALL" && (c.serviceDayOfWeek || "Monday") !== dayF) return false;
+        if (!q) return true;
+        return [c.name, c.address, c.phone, c.email, c.assignedTechnician, c.gateCode]
+          .some(v => String(v || "").toLowerCase().includes(q));
+      }).sort((a, b) => (a.serviceDayOfWeek || "").localeCompare(b.serviceDayOfWeek || "") || (a.stopOrder || 0) - (b.stopOrder || 0));
+
+      document.getElementById("customers-tbody").innerHTML = list.length ? list.map(c => `
+        <tr>
+          <td><span class="badge badge-local">#${esc(c.stopOrder)}</span></td>
+          <td>
+            <strong>${esc(c.name)}</strong> ${c.isActive === false ? '<span class="badge badge-danger">Inactive</span>' : ''}
+            <div class="kpi-sub">${esc(c.phone)} • ${esc(c.email)}</div>
+          </td>
+          <td>
+            <div>${esc(c.address)}</div>
+            <div class="kpi-sub">Gate: ${esc(c.gateCode || "None")} ${c.petWarning ? `• Pet: ${esc(c.petWarning)}` : ""}</div>
+          </td>
+          <td>
+            <div>${Number(c.poolGallons || 0).toLocaleString()} gal • ${esc(c.poolType)}</div>
+            <div class="kpi-sub">${esc(c.surfaceType)}</div>
+          </td>
+          <td>
+            <div><strong>${esc(c.serviceDayOfWeek)}</strong></div>
+            <div class="kpi-sub">${esc(c.assignedTechnician)}</div>
+          </td>
+          <td><strong>${fmtMoney(c.monthlyRate)}</strong></td>
+          <td>
+            <div class="actions-row">
+              <button class="btn btn-sm" onclick="window.__editCustomer('${esc(c.id)}')">Edit</button>
+              <button class="btn btn-sm btn-danger" onclick="window.__deleteCustomer('${esc(c.id)}')">Delete</button>
+            </div>
+          </td>
+        </tr>
+      `).join("") : `<tr><td colspan="7" style="text-align:center;color:var(--slate-500);padding:26px;">No matching customer accounts. Click "+ Add Customer" or "Import Android JSON".</td></tr>`;
+    }
+
+    function renderRoutes() {
+      const bulkSel = document.getElementById("route-bulk-tech");
+      const techOpts = state.technicians.filter(t => t.isActive !== false);
+      bulkSel.innerHTML = techOpts.length
+        ? techOpts.map(t => `<option value="${esc(t.name)}">${esc(t.name)} (${esc(t.truckNumber)})</option>`).join("")
+        : `<option value="Robert Offenbacker">Robert Offenbacker</option>`;
+
+      document.getElementById("route-day-pills").innerHTML = DAYS.map(day => {
+        const count = state.customers.filter(c => c.isActive !== false && (c.serviceDayOfWeek || "Monday") === day).length;
+        return `<button class="pill ${state.selectedDay === day ? "active" : ""}" onclick="window.__selectRouteDay('${day}')">${day} (${count})</button>`;
+      }).join("");
+
+      const stops = state.customers
+        .filter(c => c.isActive !== false && (c.serviceDayOfWeek || "Monday") === state.selectedDay)
+        .sort((a, b) => (a.stopOrder || 1) - (b.stopOrder || 1) || (a.name || "").localeCompare(b.name || ""));
+
+      const optimized = optimizeStopsTSP(stops);
+      const currentMiles = totalRouteMiles(stops);
+      const optimalMiles = totalRouteMiles(optimized);
+      const savedMiles = Math.max(0, currentMiles - optimalMiles);
+
+      document.getElementById("route-metrics-bar").innerHTML = `
+        <span class="badge badge-local">${stops.length} Active Stops (${state.selectedDay})</span>
+        <span class="badge badge-online">Current Route: ${currentMiles.toFixed(1)} mi</span>
+        <span class="badge ${savedMiles > 0.25 ? "badge-warn" : "badge-online"}">Optimal TSP Route: ${optimalMiles.toFixed(1)} mi ${savedMiles > 0.25 ? `(Saves ${savedMiles.toFixed(1)} mi)` : "(Optimal)"}</span>
+        ${state.previewOptimized ? `<span class="badge badge-warn">Previewing Gold Optimal Path</span>` : ""}
+      `;
+
+      const displayList = state.previewOptimized ? optimized : stops;
+      document.getElementById("route-stops-list").innerHTML = displayList.length ? displayList.map((c, idx) => {
+        const rs = state.routeStops.find(s => s.customerId === c.id && s.dayOfWeek === state.selectedDay);
+        const done = Boolean(rs?.isCompleted);
+        return `
+          <div class="stop-card">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+              <div class="stop-num">${idx + 1}</div>
+              <div style="min-width:0;">
+                <div style="font-weight:700;">${esc(c.name)} ${done ? '<span class="badge badge-online">DONE</span>' : ''}</div>
+                <div class="kpi-sub">${esc(c.address)}</div>
+                <div class="kpi-sub">Tech: ${esc(c.assignedTechnician)} • Gate: ${esc(c.gateCode || "Open")}</div>
+              </div>
+            </div>
+            <div class="actions-row">
+              <button class="btn btn-sm" title="Move Earlier" ${idx === 0 ? "disabled" : ""} onclick="window.__moveStop('${esc(c.id)}', -1)">&#8593;</button>
+              <button class="btn btn-sm" title="Move Later" ${idx === displayList.length - 1 ? "disabled" : ""} onclick="window.__moveStop('${esc(c.id)}', 1)">&#8595;</button>
+              <select class="btn-sm" style="width:auto;padding:4px 6px;" onchange="window.__changeStopDay('${esc(c.id)}', this.value)">
+                ${DAYS.map(d => `<option value="${d}" ${d === c.serviceDayOfWeek ? "selected" : ""}>${d.slice(0, 3)}</option>`).join("")}
+              </select>
+              <button class="btn btn-sm" onclick="window.__toggleStopDone('${esc(c.id)}')">${done ? "Undo" : "Done"}</button>
+            </div>
+          </div>
+        `;
+      }).join("") : `<p class="kpi-sub">No active stops scheduled on ${state.selectedDay}. Move customers to ${state.selectedDay} or add new customers.</p>`;
+
+      renderRouteMap(stops, optimized);
+    }
+
+    function renderRouteMap(stops, optimized) {
+      const container = document.getElementById("route-map-container");
+      if (state.leafletMap) {
+        try { state.leafletMap.remove(); } catch {}
+        state.leafletMap = null;
+      }
+      if (typeof window.L !== "undefined" && stops.length > 0) {
+        try {
+          container.innerHTML = "";
+          const map = window.L.map(container);
+          state.leafletMap = map;
+          window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            maxZoom: 18,
+            attribution: "&copy; OpenStreetMap"
+          }).addTo(map);
+
+          const pts = stops.map(c => [Number(c.latitude) || 27.9506, Number(c.longitude) || -82.4572]);
+          window.L.polyline(pts, { color: "#0284c7", weight: 4, opacity: 0.9 }).addTo(map);
+
+          if (optimized.length > 1) {
+            const optPts = optimized.map(c => [Number(c.latitude) || 27.9506, Number(c.longitude) || -82.4572]);
+            window.L.polyline(optPts, { color: "#f59e0b", weight: 3, dashArray: "8 8", opacity: 0.9 }).addTo(map);
+          }
+
+          stops.forEach((c, idx) => {
+            const icon = window.L.divIcon({
+              className: "",
+              html: `<div style="width:26px;height:26px;border-radius:50%;background:#0284c7;border:2px solid #fff;color:#fff;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.4);">${idx + 1}</div>`,
+              iconSize: [26, 26],
+              iconAnchor: [13, 13]
+            });
+            window.L.marker([c.latitude, c.longitude], { icon })
+              .bindPopup(`<strong>#${idx + 1} ${esc(c.name)}</strong><br/>${esc(c.address)}<br/>Tech: ${esc(c.assignedTechnician)}`)
+              .addTo(map);
+          });
+
+          map.fitBounds(pts, { padding: [36, 36] });
+          return;
+        } catch (err) {
+          console.warn("Leaflet fallback to SVG canvas:", err);
+        }
+      }
+
+      // Offline-safe Interactive SVG Route Canvas Fallback
+      if (!stops.length) {
+        container.innerHTML = `<div style="height:100%;display:grid;place-items:center;color:#94a3b8;font-size:14px;">No stops on ${state.selectedDay} to plot.</div>`;
+        return;
+      }
+      const lats = stops.map(s => Number(s.latitude) || 27.95);
+      const lons = stops.map(s => Number(s.longitude) || -82.45);
+      const minLat = Math.min(...lats), maxLat = Math.max(...lats);
+      const minLon = Math.min(...lons), maxLon = Math.max(...lons);
+      const spanLat = Math.max(0.01, maxLat - minLat);
+      const spanLon = Math.max(0.01, maxLon - minLon);
+      const proj = s => ({
+        x: 60 + ((Number(s.longitude) - minLon) / spanLon) * 520,
+        y: 350 - ((Number(s.latitude) - minLat) / spanLat) * 290
+      });
+      const ptsStr = stops.map(proj).map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+      const optStr = optimized.map(proj).map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+      container.innerHTML = `
+        <svg viewBox="0 0 640 410" style="width:100%;height:100%;display:block;">
+          <polyline points="${optStr}" fill="none" stroke="#f59e0b" stroke-width="3" stroke-dasharray="8 6" opacity="0.85" />
+          <polyline points="${ptsStr}" fill="none" stroke="#22d3ee" stroke-width="4" opacity="0.95" />
+          ${stops.map((s, i) => {
+            const p = proj(s);
+            return `<g><circle cx="${p.x}" cy="${p.y}" r="14" fill="#0284c7" stroke="#fff" stroke-width="2.5"></circle>
+              <text x="${p.x}" y="${p.y + 4}" text-anchor="middle" fill="#fff" font-size="12" font-weight="800">${i + 1}</text>
+              <text x="${p.x + 18}" y="${p.y + 4}" fill="#e2e8f0" font-size="11" font-weight="600">${esc(s.name)}</text></g>`;
+          }).join("")}
+        </svg>
+      `;
+    }
+
+    function renderTechnicians() {
+      document.getElementById("techs-tbody").innerHTML = state.technicians.length ? state.technicians.map(t => `
+        <tr>
+          <td><strong>${esc(t.name)}</strong></td>
+          <td><code>${esc(t.pin)}</code></td>
+          <td>${t.isLead ? '<span class="badge badge-online">Lead Admin</span>' : '<span class="badge badge-local">Field Tech</span>'}</td>
+          <td>${esc(t.truckNumber)}</td>
+          <td>${esc(t.assignedDays)}</td>
+          <td><div class="kpi-sub">${esc(t.phone)}<br/>${esc(t.email)}</div></td>
+          <td>${t.isActive !== false ? '<span class="badge badge-online">Active</span>' : '<span class="badge badge-danger">Inactive</span>'}</td>
+          <td>
+            <div class="actions-row">
+              <button class="btn btn-sm" onclick="window.__editTech('${esc(t.id)}')">Edit</button>
+              <button class="btn btn-sm btn-danger" onclick="window.__deleteTech('${esc(t.id)}')">Delete</button>
+            </div>
+          </td>
+        </tr>
+      `).join("") : `<tr><td colspan="8" style="text-align:center;color:var(--slate-500);padding:24px;">No technicians configured yet.</td></tr>`;
+    }
+
+    function renderChemicals() {
+      document.getElementById("chems-tbody").innerHTML = state.chemicals.length ? state.chemicals.map(ch => {
+        const low = Number(ch.quantity) <= Number(ch.reorderThreshold);
+        return `
+          <tr>
+            <td><strong>${esc(ch.name)}</strong><div class="kpi-sub">${esc(ch.category)}</div></td>
+            <td><strong>${ch.quantity}</strong> ${esc(ch.unit)} ${low ? '<span class="badge badge-warn">Low</span>' : ''}</td>
+            <td>${ch.reorderThreshold} ${esc(ch.unit)}</td>
+            <td>${esc(ch.location)}</td>
+            <td>
+              <div class="actions-row">
+                <button class="btn btn-sm" onclick="window.__adjustChem('${esc(ch.id)}', 1)">+1</button>
+                <button class="btn btn-sm" onclick="window.__adjustChem('${esc(ch.id)}', -1)">-1</button>
+                <button class="btn btn-sm" onclick="window.__editChem('${esc(ch.id)}')">Edit</button>
+                <button class="btn btn-sm btn-danger" onclick="window.__deleteChem('${esc(ch.id)}')">Del</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join("") : `<tr><td colspan="5" style="text-align:center;color:var(--slate-500);padding:24px;">No chemicals in inventory.</td></tr>`;
+    }
+
+    function renderReports() {
+      const q = (document.getElementById("report-search").value || "").toLowerCase().trim();
+      const reps = state.reports.filter(r => !q || `${r.customerName} ${r.technicianName} ${r.technicianNotes}`.toLowerCase().includes(q))
+        .sort((a, b) => (b.serviceTimestamp || 0) - (a.serviceTimestamp || 0));
+
+      document.getElementById("reports-tbody").innerHTML = reps.length ? reps.map(r => `
+        <tr>
+          <td>${fmtDate(r.serviceTimestamp)}</td>
+          <td><strong>${esc(r.customerName)}</strong><div class="kpi-sub">${esc(r.address)}</div></td>
+          <td>${esc(r.technicianName)}</td>
+          <td>FC ${r.freeChlorine ?? "-"} • pH ${r.pH ?? "-"} • TA ${r.totalAlkalinity ?? "-"}</td>
+          <td class="kpi-sub">Cl: ${r.liquidChlorineOz || 0}oz • Acid: ${r.muriaticAcidOz || 0}oz • Shock: ${r.shockLbs || 0}lb</td>
+          <td class="kpi-sub">${esc((r.technicianNotes || "").slice(0, 60))}</td>
+          <td>
+            <div class="actions-row">
+              <button class="btn btn-sm" onclick="window.__previewReport('${esc(r.id)}')">Graphic Preview</button>
+              <button class="btn btn-sm btn-danger" onclick="window.__deleteReport('${esc(r.id)}')">Delete</button>
+            </div>
+          </td>
+        </tr>
+      `).join("") : `<tr><td colspan="7" style="text-align:center;color:var(--slate-500);padding:24px;">No service reports recorded yet.</td></tr>`;
+
+      document.getElementById("water-tbody").innerHTML = state.waterReadings.length ? state.waterReadings.map(w => `
+        <tr>
+          <td><strong>${esc(w.customerName)}</strong><div class="kpi-sub">${Number(w.poolGallons || 0).toLocaleString()} gal • ${esc(w.poolType)}</div></td>
+          <td>${w.ph}</td>
+          <td>${w.freeChlorine} ppm</td>
+          <td>${w.totalAlkalinity} ppm</td>
+          <td><span class="badge badge-local">${esc(w.statusSummary || "Balanced")}</span></td>
+          <td>${esc(w.technicianName || "—")}</td>
+          <td><button class="btn btn-sm btn-danger" onclick="window.__deleteWater('${esc(w.id)}')">Delete</button></td>
+        </tr>
+      `).join("") : `<tr><td colspan="7" style="text-align:center;color:var(--slate-500);padding:20px;">No standalone water chemistry readings yet.</td></tr>`;
+    }
+
+    function renderInvoices() {
+      const f = document.getElementById("invoice-status-filter").value;
+      const list = state.invoices.filter(i => f === "ALL" || i.status === f)
+        .sort((a, b) => (b.issueDate || 0) - (a.issueDate || 0));
+
+      document.getElementById("invoices-tbody").innerHTML = list.length ? list.map(i => `
+        <tr>
+          <td><strong>${esc(i.invoiceNumber)}</strong></td>
+          <td><strong>${esc(i.customerName)}</strong><div class="kpi-sub">${esc(i.customerEmail)}</div></td>
+          <td>${esc(i.description)}</td>
+          <td><strong>${fmtMoney(i.amount)}</strong></td>
+          <td><span class="badge ${i.status === "PAID" ? "badge-online" : "badge-warn"}">${esc(i.status)}</span></td>
+          <td>${fmtDate(i.issueDate)}</td>
+          <td>
+            <div class="actions-row">
+              ${i.status !== "PAID"
+                ? `<button class="btn btn-sm btn-primary" onclick="window.__markInvoicePaid('${esc(i.id)}')">Mark Paid</button>`
+                : `<button class="btn btn-sm" onclick="window.__reopenInvoice('${esc(i.id)}')">Reopen</button>`}
+              <button class="btn btn-sm btn-danger" onclick="window.__deleteInvoice('${esc(i.id)}')">Delete</button>
+            </div>
+          </td>
+        </tr>
+      `).join("") : `<tr><td colspan="7" style="text-align:center;color:var(--slate-500);padding:24px;">No invoices match this filter.</td></tr>`;
+    }
+
+    function renderSettingsForms() {
+      const pf = document.getElementById("params-form");
+      const p = state.companyParameters;
+      Object.keys(p).forEach(k => {
+        if (pf.elements[k]) pf.elements[k].value = p[k];
+      });
+
+      const bf = document.getElementById("business-form");
+      const s = state.stripeConfig;
+      Object.keys(s).forEach(k => {
+        const el = bf.elements[k];
+        if (!el) return;
+        if (el.type === "checkbox") el.checked = Boolean(s[k]);
+        else el.value = s[k] ?? "";
+      });
+    }
+
+    function renderAll() {
+      updateCountsAndHeader();
+      renderDashboard();
+      renderCustomers();
+      renderRoutes();
+      renderTechnicians();
+      renderChemicals();
+      renderReports();
+      renderInvoices();
+      renderSettingsForms();
+    }
+
+    // =========================================================================
+    // Tab Switching & Modals
+    // =========================================================================
+    window.switchTab = function(tab) {
+      state.activeTab = tab;
+      document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("hidden", p.id !== `tab-${tab}`));
+      if (tab === "routes") renderRoutes();
+    };
+    document.querySelectorAll(".nav-btn").forEach(b => b.addEventListener("click", () => window.switchTab(b.dataset.tab)));
+
+    function openModal(title, html, onSubmit) {
+      document.getElementById("modal-title").textContent = title;
+      const body = document.getElementById("modal-body");
+      body.innerHTML = html;
+      document.getElementById("modal-backdrop").classList.add("open");
+      const form = body.querySelector("form");
+      if (form && onSubmit) {
+        form.addEventListener("submit", async e => {
+          e.preventDefault();
+          await onSubmit(new FormData(form), form);
+        });
+      }
+    }
+    function closeModal() {
+      document.getElementById("modal-backdrop").classList.remove("open");
+    }
+    document.getElementById("modal-close").addEventListener("click", closeModal);
+
+    // =========================================================================
+    // CRUD Actions
+    // =========================================================================
+    function openCustomerModal(c = null) {
+      const isEdit = Boolean(c);
+      const cur = c || {
+        id: uidSafe("cust"),
+        name: "", phone: "", email: "", address: "",
+        latitude: 27.9506, longitude: -82.4572,
+        gateCode: "", petWarning: "", poolGallons: 15000,
+        poolType: "Chlorine", surfaceType: "Plaster",
+        equipmentNotes: "", notes: "", monthlyRate: 165,
+        serviceDayOfWeek: "Monday", stopOrder: state.customers.length + 1,
+        assignedTechnician: state.technicians[0]?.name || "Robert Offenbacker",
+        isActive: true
+      };
+      const techOpts = [...new Set([cur.assignedTechnician, ...state.technicians.map(t => t.name)].filter(Boolean))];
+      openModal(isEdit ? "Edit Customer Profile" : "Add New Customer", `
+        <form class="form-grid">
+          <div><label>Customer Name *</label><input name="name" required value="${esc(cur.name)}"/></div>
+          <div><label>Phone</label><input name="phone" value="${esc(cur.phone)}"/></div>
+          <div><label>Email</label><input type="email" name="email" value="${esc(cur.email)}"/></div>
+          <div class="full-span"><label>Service Address *</label><input name="address" required value="${esc(cur.address)}"/></div>
+          <div><label>Latitude</label><input type="number" step="any" name="latitude" value="${cur.latitude}"/></div>
+          <div><label>Longitude</label><input type="number" step="any" name="longitude" value="${cur.longitude}"/></div>
+          <div><label>Gate Code</label><input name="gateCode" value="${esc(cur.gateCode)}"/></div>
+          <div><label>Pet Warning</label><input name="petWarning" value="${esc(cur.petWarning)}"/></div>
+          <div><label>Pool Gallons</label><input type="number" name="poolGallons" value="${cur.poolGallons}"/></div>
+          <div><label>Pool Type</label><select name="poolType">${["Chlorine","Saltwater","Mineral"].map(o => `<option ${cur.poolType===o?"selected":""}>${o}</option>`).join("")}</select></div>
+          <div><label>Surface Type</label><select name="surfaceType">${["Plaster","Pebble","Fiberglass","Vinyl"].map(o => `<option ${cur.surfaceType===o?"selected":""}>${o}</option>`).join("")}</select></div>
+          <div><label>Monthly Rate ($)</label><input type="number" step="0.01" name="monthlyRate" value="${cur.monthlyRate}"/></div>
+          <div><label>Service Day</label><select name="serviceDayOfWeek">${DAYS.map(d => `<option ${cur.serviceDayOfWeek===d?"selected":""}>${d}</option>`).join("")}</select></div>
+          <div><label>Stop Order</label><input type="number" name="stopOrder" value="${cur.stopOrder}"/></div>
+          <div><label>Assigned Technician</label><select name="assignedTechnician">${techOpts.map(t => `<option ${cur.assignedTechnician===t?"selected":""}>${esc(t)}</option>`).join("")}</select></div>
+          <div><label>Active Status</label><select name="isActive"><option value="true" ${cur.isActive!==false?"selected":""}>Active</option><option value="false" ${cur.isActive===false?"selected":""}>Inactive</option></select></div>
+          <div class="full-span"><label>Equipment Notes</label><input name="equipmentNotes" value="${esc(cur.equipmentNotes)}"/></div>
+          <div class="full-span"><label>General Notes</label><textarea name="notes" rows="2">${esc(cur.notes)}</textarea></div>
+          <div class="full-span actions-row" style="justify-content:flex-end;margin-top:8px;">
+            <button type="submit" class="btn btn-primary">${isEdit ? "Save Customer Changes" : "Create Customer"}</button>
+          </div>
+        </form>
+      `, async fd => {
+        const updated = {
+          id: cur.id,
+          name: fd.get("name").trim(),
+          phone: fd.get("phone").trim(),
+          email: fd.get("email").trim(),
+          address: fd.get("address").trim(),
+          latitude: Number(fd.get("latitude")) || 27.9506,
+          longitude: Number(fd.get("longitude")) || -82.4572,
+          gateCode: fd.get("gateCode").trim(),
+          petWarning: fd.get("petWarning").trim(),
+          poolGallons: parseInt(fd.get("poolGallons"), 10) || 15000,
+          poolType: fd.get("poolType"),
+          surfaceType: fd.get("surfaceType"),
+          equipmentNotes: fd.get("equipmentNotes").trim(),
+          notes: fd.get("notes").trim(),
+          monthlyRate: Number(fd.get("monthlyRate")) || 0,
+          serviceDayOfWeek: fd.get("serviceDayOfWeek"),
+          stopOrder: parseInt(fd.get("stopOrder"), 10) || 1,
+          assignedTechnician: fd.get("assignedTechnician"),
+          isActive: fd.get("isActive") === "true",
+          lastModified: Date.now()
+        };
+        const idx = state.customers.findIndex(x => x.id === updated.id);
+        if (idx >= 0) state.customers[idx] = updated;
+        else state.customers.push(updated);
+        saveDraftToLocal();
+        renderAll();
+        closeModal();
+        try {
+          await cloudSaveCustomer(updated, isEdit);
+          toast(`Saved customer ${updated.name}.`);
+        } catch (err) {
+          toast(`Saved locally; cloud sync error: ${err.message}`, true);
+        }
+      });
+    }
+
+    document.getElementById("btn-add-customer").addEventListener("click", () => openCustomerModal(null));
+    window.__editCustomer = id => openCustomerModal(state.customers.find(c => c.id === id));
+    window.__deleteCustomer = async id => {
+      if (!confirm("Delete this customer account?")) return;
+      state.customers = state.customers.filter(c => c.id !== id);
+      saveDraftToLocal();
+      renderAll();
+      try { await cloudDelete("customers", id); toast("Customer deleted."); }
+      catch (err) { toast(`Deleted locally; cloud error: ${err.message}`, true); }
+    };
+
+    // Route actions
+    window.__selectRouteDay = day => { state.selectedDay = day; state.previewOptimized = false; renderRoutes(); };
+    window.__moveStop = async (custId, dir) => {
+      const stops = state.customers
+        .filter(c => c.isActive !== false && (c.serviceDayOfWeek || "Monday") === state.selectedDay)
+        .sort((a, b) => (a.stopOrder || 1) - (b.stopOrder || 1));
+      const idx = stops.findIndex(c => c.id === custId);
+      const swap = idx + dir;
+      if (idx < 0 || swap < 0 || swap >= stops.length) return;
+      [stops[idx], stops[swap]] = [stops[swap], stops[idx]];
+      const now = Date.now();
+      stops.forEach((c, i) => { c.stopOrder = i + 1; c.lastModified = now; });
+      state.previewOptimized = false;
+      saveDraftToLocal();
+      renderRoutes();
+      for (const c of stops) await cloudSaveCustomer(c, true).catch(() => {});
+      toast("Updated stop sequence.");
+    };
+
+    window.__changeStopDay = async (custId, newDay) => {
+      const c = state.customers.find(x => x.id === custId);
+      if (!c) return;
+      c.serviceDayOfWeek = newDay;
+      c.stopOrder = state.customers.filter(x => x.serviceDayOfWeek === newDay).length;
+      c.lastModified = Date.now();
+      saveDraftToLocal();
+      renderAll();
+      await cloudSaveCustomer(c, true).catch(() => {});
+      toast(`Moved ${c.name} to ${newDay}.`);
+    };
+
+    window.__toggleStopDone = async custId => {
+      let stop = state.routeStops.find(s => s.customerId === custId && s.dayOfWeek === state.selectedDay);
+      const c = state.customers.find(x => x.id === custId);
+      const now = Date.now();
+      if (!stop) {
+        stop = { id: `stop_${custId}`, customerId: custId, dayOfWeek: state.selectedDay, stopOrder: c?.stopOrder || 1, isCompleted: true, completedAt: now, notes: "", lastModified: now };
+        state.routeStops.push(stop);
+      } else {
+        stop.isCompleted = !stop.isCompleted;
+        stop.completedAt = stop.isCompleted ? now : null;
+        stop.lastModified = now;
+      }
+      saveDraftToLocal();
+      renderRoutes();
+      await cloudSaveRouteStop(stop).catch(() => {});
+    };
+
+    document.getElementById("btn-preview-optimize").addEventListener("click", () => {
+      state.previewOptimized = !state.previewOptimized;
+      renderRoutes();
+    });
+
+    document.getElementById("btn-apply-optimize").addEventListener("click", async () => {
+      const stops = state.customers
+        .filter(c => c.isActive !== false && (c.serviceDayOfWeek || "Monday") === state.selectedDay)
+        .sort((a, b) => (a.stopOrder || 1) - (b.stopOrder || 1));
+      if (stops.length < 2) return toast("Need at least 2 stops on this day to optimize.");
+      const opt = optimizeStopsTSP(stops);
+      const now = Date.now();
+      opt.forEach((c, i) => { c.stopOrder = i + 1; c.lastModified = now; });
+      state.previewOptimized = false;
+      saveDraftToLocal();
+      renderAll();
+      for (const c of opt) await cloudSaveCustomer(c, true).catch(() => {});
+      toast(`Applied optimal route order for ${state.selectedDay}!`);
+    });
+
+    document.getElementById("btn-assign-day-tech").addEventListener("click", async () => {
+      const tech = document.getElementById("route-bulk-tech").value;
+      const stops = state.customers.filter(c => c.isActive !== false && (c.serviceDayOfWeek || "Monday") === state.selectedDay);
+      const now = Date.now();
+      stops.forEach(c => { c.assignedTechnician = tech; c.lastModified = now; });
+      saveDraftToLocal();
+      renderAll();
+      for (const c of stops) await cloudSaveCustomer(c, true).catch(() => {});
+      toast(`Assigned all ${stops.length} ${state.selectedDay} stops to ${tech}.`);
+    });
+
+    // Technicians CRUD
+    function openTechModal(t = null) {
+      const isEdit = Boolean(t);
+      const cur = t || { id: uidSafe("tech"), name: "", pin: "1234", phone: "", email: "", truckNumber: "Truck #1", assignedDays: "Monday,Tuesday,Wednesday,Thursday,Friday", isActive: true, isLead: false };
+      openModal(isEdit ? "Edit Technician" : "Add Technician", `
+        <form class="form-grid">
+          <div><label>Technician Name *</label><input name="name" required value="${esc(cur.name)}"/></div>
+          <div><label>4-Digit PIN *</label><input name="pin" required value="${esc(cur.pin)}"/></div>
+          <div><label>Phone</label><input name="phone" value="${esc(cur.phone)}"/></div>
+          <div><label>Email</label><input type="email" name="email" value="${esc(cur.email)}"/></div>
+          <div><label>Truck Number</label><input name="truckNumber" value="${esc(cur.truckNumber)}"/></div>
+          <div><label>Assigned Days</label><input name="assignedDays" value="${esc(cur.assignedDays)}"/></div>
+          <div><label>Role</label><select name="isLead"><option value="false" ${!cur.isLead?"selected":""}>Field Technician</option><option value="true" ${cur.isLead?"selected":""}>Lead Admin</option></select></div>
+          <div><label>Status</label><select name="isActive"><option value="true" ${cur.isActive!==false?"selected":""}>Active</option><option value="false" ${cur.isActive===false?"selected":""}>Inactive</option></select></div>
+          <div class="full-span actions-row" style="justify-content:flex-end;">
+            <button type="submit" class="btn btn-primary">${isEdit ? "Save Technician" : "Create Technician"}</button>
+          </div>
+        </form>
+      `, async fd => {
+        const updated = {
+          id: cur.id,
+          name: fd.get("name").trim(),
+          pin: fd.get("pin").trim(),
+          phone: fd.get("phone").trim(),
+          email: fd.get("email").trim(),
+          truckNumber: fd.get("truckNumber").trim(),
+          assignedDays: fd.get("assignedDays").trim(),
+          isLead: fd.get("isLead") === "true",
+          isActive: fd.get("isActive") === "true"
+        };
+        const idx = state.technicians.findIndex(x => x.id === updated.id);
+        if (idx >= 0) state.technicians[idx] = updated;
+        else state.technicians.push(updated);
+        saveDraftToLocal();
+        renderAll();
+        closeModal();
+        await cloudSaveTech(updated).catch(e => toast(`Cloud sync warning: ${e.message}`, true));
+        toast(`Saved technician ${updated.name}.`);
+      });
+    }
+    document.getElementById("btn-add-tech").addEventListener("click", () => openTechModal(null));
+    window.__editTech = id => openTechModal(state.technicians.find(t => t.id === id));
+    window.__deleteTech = async id => {
+      if (!confirm("Delete this technician?")) return;
+      state.technicians = state.technicians.filter(t => t.id !== id);
+      saveDraftToLocal();
+      renderAll();
+      await cloudDelete("technicians", id).catch(() => {});
+      toast("Technician removed.");
+    };
+
+    // Chemicals CRUD
+    function openChemModal(ch = null) {
+      const isEdit = Boolean(ch);
+      const cur = ch || { id: uidSafe("chem"), name: "", category: "Sanitizer", quantity: 10, unit: "Gallons", reorderThreshold: 3, location: "Truck #1", lastRestocked: Date.now() };
+      openModal(isEdit ? "Edit Chemical Item" : "Add Chemical Item", `
+        <form class="form-grid">
+          <div><label>Chemical Name *</label><input name="name" required value="${esc(cur.name)}"/></div>
+          <div><label>Category</label><input name="category" value="${esc(cur.category)}"/></div>
+          <div><label>Quantity</label><input type="number" step="0.1" name="quantity" value="${cur.quantity}"/></div>
+          <div><label>Unit</label><input name="unit" value="${esc(cur.unit)}"/></div>
+          <div><label>Reorder Threshold</label><input type="number" step="0.1" name="reorderThreshold" value="${cur.reorderThreshold}"/></div>
+          <div><label>Storage Location</label><input name="location" value="${esc(cur.location)}"/></div>
+          <div class="full-span actions-row" style="justify-content:flex-end;">
+            <button type="submit" class="btn btn-primary">Save Chemical</button>
+          </div>
+        </form>
+      `, async fd => {
+        const updated = {
+          id: cur.id,
+          name: fd.get("name").trim(),
+          category: fd.get("category").trim(),
+          quantity: Number(fd.get("quantity")) || 0,
+          unit: fd.get("unit").trim(),
+          reorderThreshold: Number(fd.get("reorderThreshold")) || 0,
+          location: fd.get("location").trim(),
+          lastRestocked: Date.now()
+        };
+        const idx = state.chemicals.findIndex(x => x.id === updated.id);
+        if (idx >= 0) state.chemicals[idx] = updated;
+        else state.chemicals.push(updated);
+        saveDraftToLocal();
+        renderAll();
+        closeModal();
+        await cloudSaveChem(updated).catch(e => toast(`Cloud warning: ${e.message}`, true));
+        toast(`Saved ${updated.name}.`);
+      });
+    }
+    document.getElementById("btn-add-chem").addEventListener("click", () => openChemModal(null));
+    window.__editChem = id => openChemModal(state.chemicals.find(c => c.id === id));
+    window.__adjustChem = async (id, delta) => {
+      const ch = state.chemicals.find(c => c.id === id);
+      if (!ch) return;
+      ch.quantity = Math.max(0, Number((Number(ch.quantity) + delta).toFixed(2)));
+      ch.lastRestocked = Date.now();
+      saveDraftToLocal();
+      renderAll();
+      await cloudSaveChem(ch).catch(() => {});
+    };
+    window.__deleteChem = async id => {
+      state.chemicals = state.chemicals.filter(c => c.id !== id);
+      saveDraftToLocal();
+      renderAll();
+      await cloudDelete("chemicals", id).catch(() => {});
+      toast("Chemical removed.");
+    };
+
+    // Company Parameters Save
+    document.getElementById("btn-save-params").addEventListener("click", async () => {
+      const fd = new FormData(document.getElementById("params-form"));
+      const updated = {
+        ...state.companyParameters,
+        liquidChlorineUnit: fd.get("liquidChlorineUnit"),
+        muriaticAcidUnit: fd.get("muriaticAcidUnit"),
+        shockUnit: fd.get("shockUnit"),
+        saltUnit: fd.get("saltUnit"),
+        chlorineStepGal: Number(fd.get("chlorineStepGal")) || 0.25,
+        acidStepGal: Number(fd.get("acidStepGal")) || 0.25,
+        targetChlorine: Number(fd.get("targetChlorine")) || 3.0,
+        targetPh: Number(fd.get("targetPh")) || 7.4,
+        targetAlkalinity: parseInt(fd.get("targetAlkalinity"), 10) || 100,
+        targetSalt: parseInt(fd.get("targetSalt"), 10) || 3200,
+        targetCya: parseInt(fd.get("targetCya"), 10) || 50,
+        updatedBy: fd.get("updatedBy") || "Desktop Admin",
+        lastUpdatedTimestamp: Date.now()
+      };
+      state.companyParameters = updated;
+      saveDraftToLocal();
+      if (state.user && db) {
+        await setDoc(doc(db, "company_settings", "chemical_parameters"), updated);
+      }
+      toast("Saved company chemical parameters & targets!");
+    });
+
+    // Reports & Water Chemistry
+    document.getElementById("btn-add-report").addEventListener("click", () => {
+      const custOpts = state.customers.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
+      openModal("Log Service Report", `
+        <form class="form-grid">
+          <div class="full-span"><label>Customer</label><select name="customerId">${custOpts || '<option value="general">Walk-In Pool</option>'}</select></div>
+          <div><label>Technician</label><input name="technicianName" value="${esc(state.technicians[0]?.name || "Robert Offenbacker")}"/></div>
+          <div><label>Free Chlorine (ppm)</label><input type="number" step="0.1" name="freeChlorine" value="3.0"/></div>
+          <div><label>pH Level</label><input type="number" step="0.1" name="pH" value="7.4"/></div>
+          <div><label>Alkalinity (ppm)</label><input type="number" name="totalAlkalinity" value="100"/></div>
+          <div><label>Liquid Chlorine (oz)</label><input type="number" step="1" name="liquidChlorineOz" value="0"/></div>
+          <div><label>Muriatic Acid (oz)</label><input type="number" step="1" name="muriaticAcidOz" value="0"/></div>
+          <div class="full-span"><label>Notes</label><textarea name="technicianNotes" rows="2"></textarea></div>
+          <div class="full-span actions-row" style="justify-content:flex-end;">
+            <button type="submit" class="btn btn-primary">Save Service Report</button>
+          </div>
+        </form>
+      `, async fd => {
+        const cust = state.customers.find(c => c.id === fd.get("customerId"));
+        const rep = {
+          id: uidSafe("rep"),
+          customerId: cust?.id || "general",
+          customerName: cust?.name || "General Pool Account",
+          address: cust?.address || "",
+          serviceTimestamp: Date.now(),
+          technicianName: fd.get("technicianName").trim(),
+          freeChlorine: Number(fd.get("freeChlorine")) || 3.0,
+          totalChlorine: Number(fd.get("freeChlorine")) || 3.0,
+          pH: Number(fd.get("pH")) || 7.4,
+          totalAlkalinity: parseInt(fd.get("totalAlkalinity"), 10) || 100,
+          calciumHardness: 250,
+          cyanuricAcid: 40,
+          saltPpm: 3000,
+          waterTempF: 78,
+          waterClarity: "Crystal Clear",
+          liquidChlorineOz: Number(fd.get("liquidChlorineOz")) || 0,
+          muriaticAcidOz: Number(fd.get("muriaticAcidOz")) || 0,
+          trichlorTabsCount: 0,
+          shockLbs: 0,
+          bakingSodaLbs: 0,
+          saltLbs: 0,
+          algaecideOz: 0,
+          skimmerBasketsEmptied: true,
+          pumpBasketEmptied: true,
+          surfaceSkimmed: true,
+          wallsBrushed: true,
+          vacuumedOrRoboticChecked: true,
+          filterBackwashed: false,
+          filterPressurePsi: 14,
+          equipmentInspected: true,
+          gateLockedOnDeparture: true,
+          technicianNotes: fd.get("technicianNotes").trim(),
+          photoProofLabel: "Water clear & gate secured",
+          photoUri: "",
+          lastModified: Date.now()
+        };
+        state.reports.unshift(rep);
+        saveDraftToLocal();
+        renderAll();
+        closeModal();
+        await cloudSaveReport(rep).catch(() => {});
+        toast("Service report logged.");
+      });
+    });
+
+    window.__previewReport = id => {
+      const r = state.reports.find(x => x.id === id);
+      if (!r) return;
+      openModal(`Service Report Preview — ${r.customerName}`, `
+        <div style="background:#0b162b;color:#fff;padding:20px;border-radius:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(34,211,238,.25);padding-bottom:12px;">
+            <div>
+              <div style="color:#22d3ee;font-size:12px;font-weight:700;text-transform:uppercase;">${esc(state.stripeConfig.companyName || "Rainbow Pools")} Digital Report</div>
+              <h2 style="margin:4px 0 0;font-size:20px;">${esc(r.customerName)}</h2>
+              <div style="color:#94a3b8;font-size:13px;">${esc(r.address)} • ${fmtDate(r.serviceTimestamp)}</div>
+            </div>
+            <div style="background:rgba(16,185,129,.18);color:#34d399;padding:6px 12px;border-radius:999px;font-weight:700;font-size:12px;">${esc(r.waterClarity || "Crystal Clear")}</div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0;">
+            <div style="background:#132340;padding:10px;border-radius:8px;"><small style="color:#94a3b8;">Free Cl</small><div style="font-size:18px;font-weight:800;color:#22d3ee;">${r.freeChlorine} ppm</div></div>
+            <div style="background:#132340;padding:10px;border-radius:8px;"><small style="color:#94a3b8;">pH Level</small><div style="font-size:18px;font-weight:800;color:#22d3ee;">${r.pH}</div></div>
+            <div style="background:#132340;padding:10px;border-radius:8px;"><small style="color:#94a3b8;">Alkalinity</small><div style="font-size:18px;font-weight:800;color:#22d3ee;">${r.totalAlkalinity} ppm</div></div>
+            <div style="background:#132340;padding:10px;border-radius:8px;"><small style="color:#94a3b8;">Salt / Temp</small><div style="font-size:18px;font-weight:800;color:#22d3ee;">${r.saltPpm || 3000}</div></div>
+          </div>
+          <div style="background:#132340;padding:12px;border-radius:8px;font-size:13px;">
+            <strong>Dosage Applied:</strong> Liquid Cl ${r.liquidChlorineOz || 0} oz • Acid ${r.muriaticAcidOz || 0} oz • Shock ${r.shockLbs || 0} lbs<br/>
+            <strong>Technician Notes (${esc(r.technicianName)}):</strong> ${esc(r.technicianNotes || "Pool balanced, baskets emptied, gate locked.")}
+          </div>
+        </div>
+      `);
+    };
+
+    window.__deleteReport = async id => {
+      state.reports = state.reports.filter(r => r.id !== id);
+      saveDraftToLocal();
+      renderAll();
+      await cloudDelete("service_reports", id).catch(() => {});
+      toast("Report deleted.");
+    };
+
+    document.getElementById("btn-add-water").addEventListener("click", () => {
+      const custOpts = state.customers.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
+      openModal("Log Water Chemistry Reading", `
+        <form class="form-grid">
+          <div class="full-span"><label>Customer</label><select name="customerId">${custOpts || '<option value="general">General Pool</option>'}</select></div>
+          <div><label>pH</label><input type="number" step="0.1" name="ph" value="7.4"/></div>
+          <div><label>Free Chlorine (ppm)</label><input type="number" step="0.1" name="freeChlorine" value="3.0"/></div>
+          <div><label>Total Alkalinity (ppm)</label><input type="number" name="totalAlkalinity" value="100"/></div>
+          <div><label>Technician</label><input name="technicianName" value="${esc(state.technicians[0]?.name || "Robert Offenbacker")}"/></div>
+          <div class="full-span"><label>Notes</label><input name="notes" placeholder="Optional chemical adjustment notes"/></div>
+          <div class="full-span actions-row" style="justify-content:flex-end;">
+            <button type="submit" class="btn btn-primary">Save Chemistry Reading</button>
+          </div>
+        </form>
+      `, async fd => {
+        const cust = state.customers.find(c => c.id === fd.get("customerId"));
+        const ph = Number(fd.get("ph")) || 7.4;
+        const fc = Number(fd.get("freeChlorine")) || 3.0;
+        const ta = parseInt(fd.get("totalAlkalinity"), 10) || 100;
+        const reading = {
+          id: uidSafe("chemread"),
+          customerId: cust?.id || "general",
+          customerName: cust?.name || "General Pool",
+          poolGallons: cust?.poolGallons || 15000,
+          poolType: cust?.poolType || "Chlorine",
+          ph,
+          freeChlorine: fc,
+          totalAlkalinity: ta,
+          technicianName: fd.get("technicianName").trim(),
+          notes: fd.get("notes").trim(),
+          statusSummary: ph >= 7.2 && ph <= 7.6 && fc >= 2 && fc <= 5 ? "Balanced" : "Needs Adjustment",
+          createdAtMillis: Date.now(),
+          updatedAtMillis: Date.now()
+        };
+        state.waterReadings.unshift(reading);
+        saveDraftToLocal();
+        renderAll();
+        closeModal();
+        await cloudSaveWaterReading(reading).catch(e => toast(`Cloud warning: ${e.message}`, true));
+        toast("Saved water chemistry reading.");
+      });
+    });
+
+    window.__deleteWater = async id => {
+      state.waterReadings = state.waterReadings.filter(w => w.id !== id);
+      saveDraftToLocal();
+      renderAll();
+      await cloudDelete("water_chemistry_readings", id).catch(() => {});
+    };
+
+    // Invoices CRUD
+    document.getElementById("btn-add-invoice").addEventListener("click", () => {
+      const custOpts = state.customers.map(c => `<option value="${esc(c.id)}">${esc(c.name)} ($${c.monthlyRate})</option>`).join("");
+      openModal("Create Customer Invoice", `
+        <form class="form-grid">
+          <div class="full-span"><label>Customer</label><select name="customerId">${custOpts || '<option value="general">Custom Client</option>'}</select></div>
+          <div><label>Amount ($)</label><input type="number" step="0.01" name="amount" value="${state.customers[0]?.monthlyRate || 165}"/></div>
+          <div><label>Due In (Days)</label><input type="number" name="dueDays" value="14"/></div>
+          <div class="full-span"><label>Description</label><input name="description" value="Monthly Weekly Pool Maintenance &amp; Chemicals"/></div>
+          <div class="full-span actions-row" style="justify-content:flex-end;">
+            <button type="submit" class="btn btn-primary">Create Invoice</button>
+          </div>
+        </form>
+      `, async fd => {
+        const cust = state.customers.find(c => c.id === fd.get("customerId"));
+        const now = Date.now();
+        const dueDays = parseInt(fd.get("dueDays"), 10) || 14;
+        const inv = {
+          id: uidSafe("inv"),
+          invoiceNumber: `INV-${String(now).slice(-6)}`,
+          customerId: cust?.id || "general",
+          customerName: cust?.name || "Pool Client",
+          customerEmail: cust?.email || "",
+          amount: Number(fd.get("amount")) || 165,
+          description: fd.get("description").trim(),
+          issueDate: now,
+          dueDate: now + dueDays * 86400000,
+          status: "PENDING",
+          stripeCheckoutUrl: "",
+          stripePaymentIntentId: "",
+          paymentMethod: "Stripe Checkout",
+          paidDate: null,
+          lastModified: now
+        };
+        state.invoices.unshift(inv);
+        saveDraftToLocal();
+        renderAll();
+        closeModal();
+        await cloudSaveInvoice(inv).catch(() => {});
+        toast(`Created ${inv.invoiceNumber}.`);
+      });
+    });
+
+    window.__markInvoicePaid = async id => {
+      const inv = state.invoices.find(i => i.id === id);
+      if (!inv) return;
+      inv.status = "PAID";
+      inv.paidDate = Date.now();
+      inv.paymentMethod = inv.paymentMethod || "Manual / Stripe";
+      inv.lastModified = Date.now();
+      saveDraftToLocal();
+      renderAll();
+      await cloudSaveInvoice(inv).catch(() => {});
+      toast(`${inv.invoiceNumber} marked PAID.`);
+    };
+
+    window.__reopenInvoice = async id => {
+      const inv = state.invoices.find(i => i.id === id);
+      if (!inv) return;
+      inv.status = "PENDING";
+      inv.paidDate = null;
+      inv.lastModified = Date.now();
+      saveDraftToLocal();
+      renderAll();
+      await cloudSaveInvoice(inv).catch(() => {});
+    };
+
+    window.__deleteInvoice = async id => {
+      state.invoices = state.invoices.filter(i => i.id !== id);
+      saveDraftToLocal();
+      renderAll();
+      await cloudDelete("invoices", id).catch(() => {});
+      toast("Invoice deleted.");
+    };
+
+    // Business & Stripe Config Save
+    document.getElementById("btn-save-business").addEventListener("click", async () => {
+      const bf = document.getElementById("business-form");
+      const updated = {
+        id: 1,
+        companyName: bf.elements.companyName.value.trim() || "Rainbow Pools",
+        companyEmail: bf.elements.companyEmail.value.trim(),
+        companyPhone: bf.elements.companyPhone.value.trim(),
+        masterPin: bf.elements.masterPin.value.trim() || "1234",
+        stripeAccountId: bf.elements.stripeAccountId.value.trim(),
+        publishableKey: bf.elements.publishableKey.value.trim(),
+        secretKey: bf.elements.secretKey.value.trim(),
+        isConnected: bf.elements.isConnected.checked,
+        isLiveMode: bf.elements.isLiveMode.checked,
+        autoInvoicingEnabled: bf.elements.autoInvoicingEnabled.checked,
+        sendReceiptOnPayment: bf.elements.sendReceiptOnPayment.checked,
+        biometricLockEnabled: bf.elements.biometricLockEnabled.checked
+      };
+      state.stripeConfig = updated;
+      saveDraftToLocal();
+      updateCountsAndHeader();
+      if (state.user && db) {
+        await setDoc(doc(db, "users", state.user.uid, "stripe_config", "1"), updated);
+      }
+      toast("Saved business profile & Stripe settings.");
+    });
+
+    // =========================================================================
+    // Topbar Auth, File Import/Export, Cloud Push & Pull Backup
+    // =========================================================================
+    document.getElementById("btn-google-auth").addEventListener("click", async () => {
+      if (!auth) return toast("Firebase Auth unavailable offline; use Export/Import JSON mode.", true);
+      if (state.user) {
+        await signOut(auth);
+        toast("Signed out. Continuing with local draft.");
+      } else {
+        try {
+          const provider = new GoogleAuthProvider();
+          await signInWithPopup(auth, provider);
+          toast("Signed in with Google! Syncing live data...");
+        } catch (err) {
+          toast(`Sign-in notice: ${err.message}`, true);
+        }
+      }
+    });
+
+    document.getElementById("btn-import-json").addEventListener("click", () => {
+      document.getElementById("json-file-input").click();
+    });
+    document.getElementById("json-file-input").addEventListener("change", async e => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        applyBackupJson(JSON.parse(text), true);
+      } catch {
+        toast("Invalid JSON backup file. Export fresh from Android Settings -> Export JSON.", true);
+      }
+      e.target.value = "";
+    });
+
+    document.getElementById("btn-export-json").addEventListener("click", downloadExportJson);
+    document.getElementById("btn-load-sample").addEventListener("click", () => loadSampleDataset());
+
+    document.getElementById("btn-push-cloud").addEventListener("click", async () => {
+      if (!state.user || !db) return toast("Sign in with Google first.", true);
+      try {
+        for (const c of state.customers) await cloudSaveCustomer(c, false);
+        for (const t of state.technicians) await cloudSaveTech(t);
+        for (const ch of state.chemicals) await cloudSaveChem(ch);
+        for (const i of state.invoices) await cloudSaveInvoice(i);
+        for (const r of state.reports) await cloudSaveReport(r);
+        for (const s of state.routeStops) await cloudSaveRouteStop(s);
+        await setDoc(doc(db, "users", state.user.uid, "stripe_config", "1"), state.stripeConfig);
+        await setDoc(doc(db, "company_settings", "chemical_parameters"), state.companyParameters);
+        toast("Pushed all loaded data to live Firebase Cloud!");
+      } catch (err) {
+        toast(`Cloud push error: ${err.message}`, true);
+      }
+    });
+
+    document.getElementById("btn-pull-backup").addEventListener("click", async () => {
+      if (!state.user || !db) return toast("Sign in with Google first.", true);
+      try {
+        const uid = state.user.uid;
+        const base = ["users", uid, "backups", "latest"];
+        const [cSnap, rSnap, iSnap, chSnap, tSnap, sSnap] = await Promise.all([
+          getDocs(collection(db, ...base, "customers")),
+          getDocs(collection(db, ...base, "reports")),
+          getDocs(collection(db, ...base, "invoices")),
+          getDocs(collection(db, ...base, "chemicals")),
+          getDocs(collection(db, ...base, "technicians")),
+          getDocs(collection(db, ...base, "route_stops"))
+        ]);
+        applyBackupJson({
+          customers: cSnap.docs.map(d => ({ ...d.data(), id: d.id })),
+          reports: rSnap.docs.map(d => ({ ...d.data(), id: d.id })),
+          invoices: iSnap.docs.map(d => ({ ...d.data(), id: d.id })),
+          chemicals: chSnap.docs.map(d => ({ ...d.data(), id: d.id })),
+          technicians: tSnap.docs.map(d => ({ ...d.data(), id: d.id })),
+          route_stops: sSnap.docs.map(d => ({ ...d.data(), id: d.id }))
+        }, true);
+      } catch (err) {
+        toast(`Backup pull error: ${err.message}`, true);
+      }
+    });
+
+    // Search & filter listeners
+    ["cust-search", "cust-day-filter", "cust-status-filter"].forEach(id => {
+      document.getElementById(id).addEventListener("input", renderCustomers);
+      document.getElementById(id).addEventListener("change", renderCustomers);
+    });
+    document.getElementById("report-search").addEventListener("input", renderReports);
+    document.getElementById("invoice-status-filter").addEventListener("change", renderInvoices);
+
+    // Boot
+    if (!loadDraftFromLocal()) {
+      loadSampleDataset();
+    } else {
+      renderAll();
+    }
+
+    if (auth) {
+      onAuthStateChanged(auth, user => {
+        state.user = user || null;
+        if (user) {
+          attachCloudListeners(user);
+        } else {
+          detachCloudListeners();
+        }
+        renderAll();
+      });
+    }
+  </script>
+</body>
+</html>

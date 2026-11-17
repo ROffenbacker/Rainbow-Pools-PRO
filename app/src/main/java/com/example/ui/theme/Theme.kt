@@ -8,21 +8,20 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
 private val DarkColorScheme =
   darkColorScheme(
-    primary = AquaPrimaryDark,
-    onPrimary = AquaOnPrimaryDark,
-    primaryContainer = AquaPrimaryContainerDark,
-    onPrimaryContainer = AquaOnPrimaryContainerDark,
-    secondary = OceanSecondaryDark,
-    onSecondary = OceanOnSecondaryDark,
-    secondaryContainer = OceanSecondaryContainerDark,
-    onSecondaryContainer = OceanOnSecondaryContainerDark,
-    tertiary = MarineTertiary,
-    onTertiary = MarineOnTertiary,
+    primary = PoolPrimaryDark,
+    onPrimary = PoolOnPrimaryDark,
+    primaryContainer = PoolPrimaryContainerDark,
+    onPrimaryContainer = PoolOnPrimaryContainerDark,
+    secondary = PoolSecondaryDark,
+    onSecondary = PoolOnSecondaryDark,
+    secondaryContainer = PoolSecondaryContainerDark,
+    onSecondaryContainer = PoolOnSecondaryContainerDark,
+    tertiary = PoolTertiary,
+    onTertiary = PoolOnTertiary,
     background = PoolBackgroundDark,
     onBackground = PoolOnBackgroundDark,
     surface = PoolSurfaceDark,
@@ -33,16 +32,16 @@ private val DarkColorScheme =
 
 private val LightColorScheme =
   lightColorScheme(
-    primary = AquaPrimary,
-    onPrimary = AquaOnPrimary,
-    primaryContainer = AquaPrimaryContainer,
-    onPrimaryContainer = AquaOnPrimaryContainer,
-    secondary = OceanSecondary,
-    onSecondary = OceanOnSecondary,
-    secondaryContainer = OceanSecondaryContainer,
-    onSecondaryContainer = OceanOnSecondaryContainer,
-    tertiary = MarineTertiary,
-    onTertiary = MarineOnTertiary,
+    primary = PoolBluePrimary,
+    onPrimary = PoolBlueOnPrimary,
+    primaryContainer = PoolBluePrimaryContainer,
+    onPrimaryContainer = PoolBlueOnPrimaryContainer,
+    secondary = PoolSecondary,
+    onSecondary = PoolOnSecondary,
+    secondaryContainer = PoolSecondaryContainer,
+    onSecondaryContainer = PoolOnSecondaryContainer,
+    tertiary = PoolTertiary,
+    onTertiary = PoolOnTertiary,
     background = PoolBackground,
     onBackground = PoolOnBackground,
     surface = PoolSurface,
@@ -54,7 +53,7 @@ private val LightColorScheme =
 @Composable
 fun MyApplicationTheme(
   darkTheme: Boolean = isSystemInDarkTheme(),
-  dynamicColor: Boolean = false, // Keep consistent pool branding
+  dynamicColor: Boolean = false,
   content: @Composable () -> Unit,
 ) {
   val colorScheme =

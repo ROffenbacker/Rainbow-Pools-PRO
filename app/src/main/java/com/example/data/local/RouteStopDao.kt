@@ -13,6 +13,18 @@ interface RouteStopDao {
     @Query("SELECT * FROM route_stops WHERE dayOfWeek = :dayOfWeek ORDER BY stopOrder ASC")
     fun getStopsForDay(dayOfWeek: String): Flow<List<RouteStop>>
 
+    @Query("SELECT * FROM route_stops ORDER BY dayOfWeek ASC, stopOrder ASC")
+    fun getAllStops(): Flow<List<RouteStop>>
+
+    @Query("SELECT * FROM route_stops ORDER BY dayOfWeek ASC, stopOrder ASC")
+    suspend fun getAllStopsDirect(): List<RouteStop>
+
+    @Query("SELECT * FROM route_stops WHERE id = :id LIMIT 1")
+    suspend fun getStopById(id: String): RouteStop?
+
+    @Query("SELECT * FROM route_stops WHERE customerId = :customerId")
+    suspend fun getStopsByCustomer(customerId: String): List<RouteStop>
+
     @Query("SELECT * FROM route_stops WHERE syncStatus != 'SYNCED'")
     suspend fun getPendingSyncStops(): List<RouteStop>
 
@@ -25,8 +37,14 @@ interface RouteStopDao {
     @Update
     suspend fun updateStop(stop: RouteStop)
 
-    @Query("UPDATE route_stops SET isCompleted = :completed, completedAt = :completedAt WHERE id = :stopId")
-    suspend fun markStopCompleted(stopId: String, completed: Boolean, completedAt: Long?)
+    @Query("UPDATE route_stops SET isCompleted = :completed, completedAt = :completedAt, syncStatus = :syncStatus, lastModified = :lastModified WHERE id = :stopId")
+    suspend fun markStopCompleted(
+        stopId: String,
+        completed: Boolean,
+        completedAt: Long?,
+        syncStatus: com.example.data.model.SyncStatus = com.example.data.model.SyncStatus.PENDING_SYNC,
+        lastModified: Long = System.currentTimeMillis()
+    )
 
     @Query("DELETE FROM route_stops WHERE dayOfWeek = :dayOfWeek")
     suspend fun clearStopsForDay(dayOfWeek: String)

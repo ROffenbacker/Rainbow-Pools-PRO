@@ -20,6 +20,12 @@ interface CustomerDao {
     @Query("SELECT * FROM customers WHERE id = :id LIMIT 1")
     suspend fun getCustomerById(id: String): Customer?
 
+    @Query("SELECT COUNT(*) FROM customers")
+    suspend fun getCustomerCount(): Int
+
+    @Query("SELECT * FROM customers")
+    suspend fun getAllCustomersDirect(): List<Customer>
+
     @Query("SELECT * FROM customers WHERE serviceDayOfWeek = :dayOfWeek AND isActive = 1 ORDER BY stopOrder ASC")
     fun getCustomersForDay(dayOfWeek: String): Flow<List<Customer>>
 
@@ -28,6 +34,15 @@ interface CustomerDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCustomer(customer: Customer)
+
+    @Query("UPDATE customers SET serviceDayOfWeek = :dayOfWeek, stopOrder = :stopOrder, isActive = 1, syncStatus = :syncStatus, lastModified = :lastModified WHERE id = :customerId")
+    suspend fun updateRouteDayAndOrder(
+        customerId: String,
+        dayOfWeek: String,
+        stopOrder: Int,
+        syncStatus: com.example.data.model.SyncStatus = com.example.data.model.SyncStatus.PENDING_SYNC,
+        lastModified: Long = System.currentTimeMillis()
+    )
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCustomers(customers: List<Customer>)

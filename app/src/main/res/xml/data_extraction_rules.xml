@@ -5,15 +5,17 @@
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <include domain="database" path="pool_pro_crm.db" />
+        <include domain="database" path="pool_pro_crm.db-wal" />
+        <include domain="database" path="pool_pro_crm.db-shm" />
+        <include domain="file" path="." />
+        <include domain="sharedpref" path="." />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <include domain="database" path="pool_pro_crm.db" />
+        <include domain="database" path="pool_pro_crm.db-wal" />
+        <include domain="database" path="pool_pro_crm.db-shm" />
+        <include domain="file" path="." />
+        <include domain="sharedpref" path="." />
     </device-transfer>
-    -->
 </data-extraction-rules>
