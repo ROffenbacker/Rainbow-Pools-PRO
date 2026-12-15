@@ -423,12 +423,13 @@ export async function handler(event) {
   }
 
   // 2. Check server-side SMTP credentials (never read passwords from client body)
-  const smtpUser = sanitizeHeader(process.env.SMTP_USER || "");
-  const smtpPass = String(process.env.SMTP_PASS || "").replace(/\s+/g, "").trim();
-  const smtpHost = sanitizeHeader(process.env.SMTP_HOST || "smtp.gmail.com");
+  const stripWrappingQuotes = (v) => String(v || "").trim().replace(/^["']+|["']+$/g, "").trim();
+  const smtpUser = sanitizeHeader(stripWrappingQuotes(process.env.SMTP_USER || ""));
+  const smtpPass = stripWrappingQuotes(process.env.SMTP_PASS || "").replace(/\s+/g, "");
+  const smtpHost = sanitizeHeader(stripWrappingQuotes(process.env.SMTP_HOST || "smtp.gmail.com")) || "smtp.gmail.com";
   const smtpPort = Number(process.env.SMTP_PORT || 465) || 465;
-  const defaultFromName = sanitizeHeader(process.env.SMTP_FROM_NAME || "Rainbow Pools Unlimited LLC");
-  const defaultReplyTo = sanitizeHeader(process.env.SMTP_REPLY_TO || smtpUser);
+  const defaultFromName = sanitizeHeader(stripWrappingQuotes(process.env.SMTP_FROM_NAME || "Rainbow Pools Unlimited LLC")) || "Rainbow Pools Unlimited LLC";
+  const defaultReplyTo = sanitizeHeader(stripWrappingQuotes(process.env.SMTP_REPLY_TO || smtpUser)) || smtpUser;
 
   if (!smtpUser || !EMAIL_REGEX.test(smtpUser) || !smtpPass) {
     // Cleanly signal unconfigured so the web portal seamlessly falls back to Cloud Outbox Relay
@@ -564,8 +565,11 @@ export async function handler(event) {
     if (err?.smtpCode === 535 || err?.smtpCode === 534 || /auth|credential|password/i.test(String(err?.message || ""))) {
       authFailed = true;
     }
+    const passLenNote = smtpHost.toLowerCase().includes("gmail") && smtpPass.length !== 16
+      ? ` (SMTP_PASS currently has ${smtpPass.length} chars; Google App Passwords are 16 letters)`
+      : "";
     const reason = authFailed
-      ? "Gmail rejected SMTP_USER / SMTP_PASS in Netlify Environment Variables. Check your 16-character Gmail App Password."
+      ? `Gmail rejected SMTP_USER (${smtpUser}) / SMTP_PASS in Netlify Environment Variables${passLenNote}. Create a 16-character Google App Password at myaccount.google.com/apppasswords, paste it into Netlify SMTP_PASS, and redeploy.`
       : err?.message || "Direct SMTP connection failed.";
     return jsonResponse(
       200,

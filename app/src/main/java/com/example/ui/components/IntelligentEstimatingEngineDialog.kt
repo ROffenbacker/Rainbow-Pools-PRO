@@ -536,25 +536,34 @@ fun IntelligentEstimatingEngineDialog(
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Row(
+                                        modifier = Modifier.weight(1f),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                        Text("1. Customer & Equipment Asset", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold)
+                                        Text(
+                                            text = "1. Customer & Equipment",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                     Box {
                                         TextButton(
                                             onClick = { showCustomerMenu = true },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                             modifier = Modifier.testTag("estimator_customer_picker_btn")
                                         ) {
                                             Text(
                                                 text = selectedCustomer?.name ?: "Select Customer",
                                                 fontWeight = FontWeight.Bold,
                                                 maxLines = 1,
+                                                softWrap = false,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
@@ -638,22 +647,26 @@ fun IntelligentEstimatingEngineDialog(
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Row(
+                                        modifier = Modifier.weight(1f),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Icon(Icons.Default.Inventory2, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                                         Text(
-                                            text = "2. Supplier Pricing & Parts (${lineItems.size})",
+                                            text = "2. Supplier Parts (${lineItems.size})",
                                             style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.ExtraBold
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     TextButton(
                                         onClick = { showSupplierPicker = !showSupplierPicker },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                         modifier = Modifier.testTag("estimator_toggle_catalog_btn")
                                     ) {
                                         Icon(
@@ -662,7 +675,12 @@ fun IntelligentEstimatingEngineDialog(
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text(if (showSupplierPicker) "Hide Catalog" else "Add Parts", fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = if (showSupplierPicker) "Hide" else "Add Parts",
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
                                     }
                                 }
 
@@ -750,7 +768,14 @@ fun IntelligentEstimatingEngineDialog(
                                     OutlinedTextField(
                                         value = catalogSearch,
                                         onValueChange = { catalogSearch = it },
-                                        placeholder = { Text("Search pump, motor, seal, Pentair, Hayward, SKU…", fontSize = 12.sp) },
+                                        placeholder = {
+                                            Text(
+                                                text = "Search pump, motor, Pentair, SKU…",
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
                                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                                         singleLine = true,
                                         shape = RoundedCornerShape(12.dp),
@@ -1515,9 +1540,10 @@ fun IntelligentEstimatingEngineDialog(
                         OutlinedButton(
                             onClick = onDismiss,
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
-                            Text("Cancel", fontWeight = FontWeight.Bold)
+                            Text("Cancel", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
                         val canSubmit = selectedCustomer != null &&
                             (!captureSignatureOnSite || (signerName.isNotBlank() && customerAuthorizedTerms))
@@ -1545,6 +1571,7 @@ fun IntelligentEstimatingEngineDialog(
                                 containerColor = if (captureSignatureOnSite) Color(0xFF059669) else MaterialTheme.colorScheme.primary
                             ),
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
@@ -1559,14 +1586,15 @@ fun IntelligentEstimatingEngineDialog(
                             Text(
                                 text = when {
                                     captureSignatureOnSite && scheduledDate.isNotBlank() ->
-                                        "Approve, Reserve & Schedule (${currency.format(calc.suggestedSellingPrice)})"
+                                        "Approve & Schedule (${currency.format(calc.suggestedSellingPrice)})"
                                     captureSignatureOnSite ->
-                                        "Approve & Save (${currency.format(calc.suggestedSellingPrice)})"
+                                        "Approve (${currency.format(calc.suggestedSellingPrice)})"
                                     else ->
-                                        "Save & Send Estimate (${currency.format(calc.suggestedSellingPrice)})"
+                                        "Save & Send (${currency.format(calc.suggestedSellingPrice)})"
                                 },
                                 fontWeight = FontWeight.ExtraBold,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }

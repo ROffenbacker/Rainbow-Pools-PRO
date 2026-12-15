@@ -1487,18 +1487,16 @@ private fun InvoiceStatementPreviewDialog(
                 .testTag("invoice_statement_preview_dialog")
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                modifier = Modifier.fillMaxWidth()
             ) {
-                // Branded Executive Statement Banner
+                // Branded Executive Statement Banner (Pinned at top so badge & close button never clip)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(headerGradient)
-                        .padding(18.dp)
+                        .padding(horizontal = 18.dp, vertical = 16.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1569,9 +1567,12 @@ private fun InvoiceStatementPreviewDialog(
                     }
                 }
 
-                // Statement Body
+                // Statement Body (Scrollable independently below pinned header)
                 Column(
-                    modifier = Modifier.padding(18.dp),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     // Bill To + Dates Grid
@@ -1604,10 +1605,13 @@ private fun InvoiceStatementPreviewDialog(
                                         Text(
                                             text = invoice.customerEmail,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
+                                Spacer(modifier = Modifier.width(12.dp))
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
                                         text = "ISSUED / DUE",
@@ -1732,32 +1736,42 @@ private fun InvoiceStatementPreviewDialog(
                     // Statement Actions
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Button(
                             onClick = onEmail,
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
                         ) {
                             Icon(Icons.Default.Email, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Email Invoice", fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "Email Invoice",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         FilledTonalButton(
                             onClick = onShowQr,
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.height(48.dp)
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.size(48.dp)
                         ) {
-                            Icon(Icons.Default.QrCode, contentDescription = "Show QR", modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.QrCode, contentDescription = "Show QR", modifier = Modifier.size(19.dp))
                         }
                         OutlinedButton(
                             onClick = onShareLink,
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.height(48.dp)
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.size(48.dp)
                         ) {
-                            Icon(Icons.Default.Share, contentDescription = "Share Link", modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Share, contentDescription = "Share Link", modifier = Modifier.size(19.dp))
                         }
                     }
 
