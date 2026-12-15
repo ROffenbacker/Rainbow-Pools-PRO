@@ -474,7 +474,7 @@ class DesktopWebAdminSyncTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("tech_hero_card").assertIsDisplayed()
-        composeRule.onNodeWithText("Field Service & Route Dispatch").assertIsDisplayed()
+        composeRule.onNodeWithText("Field Service & Route Dispatch", ignoreCase = true).assertIsDisplayed()
         composeRule.onNodeWithText("No Google Required", substring = true).assertDoesNotExist()
     }
 

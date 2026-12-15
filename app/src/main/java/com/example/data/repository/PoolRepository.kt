@@ -3731,13 +3731,14 @@ class PoolRepository(
                         effectiveSource = WorkOrdersSyncSource.LOCAL_AND_CLOUD
 
                         val mergedSerialized = WorkOrderJsonCodec.toJsonArrayString(reconciledList)
+                        val safeCloudWorkOrdersJson = com.example.util.DatabaseScalingHelper
+                            .sanitizeWorkOrdersJsonForCloud(mergedSerialized)
+                        val canonicalRemoteWorkOrdersJson = canonicalizeWorkOrdersJsonForCloudCompare(desktopRemoteJson)
                         val workOrdersDirty = prefs.getBoolean(KEY_WORK_ORDERS_CLOUD_DIRTY, false)
-                        if (workOrdersDirty || (mergedSerialized != (desktopRemoteJson ?: "[]") && (reconciledList.isNotEmpty() || cloudHadOrders))) {
+                        if (workOrdersDirty || (safeCloudWorkOrdersJson != canonicalRemoteWorkOrdersJson && (reconciledList.isNotEmpty() || cloudHadOrders))) {
                             cloudNeedsUpdate = true
                         }
                         if (cloudNeedsUpdate) {
-                            val safeCloudWorkOrdersJson = com.example.util.DatabaseScalingHelper
-                                .sanitizeWorkOrdersJsonForCloud(mergedSerialized)
                             backupsCol.document("desktop_state").set(
                                 mapOf(
                                     "workOrdersJson" to safeCloudWorkOrdersJson,
@@ -6123,7 +6124,20 @@ class PoolRepository(
                 val remoteJson = remoteDesktopSnap?.getString("workOrdersJson")
                 val mergedList = mergeWorkOrdersJsonById(localWorkOrdersStr, remoteJson)
                 val mergedJson = WorkOrderJsonCodec.toJsonArrayString(mergedList)
-                val effectiveUpdatedAt = maxOf(localUpdatedAt, remoteUpdatedAt, System.currentTimeMillis())
+                val safeCloudWorkOrdersJson = com.example.util.DatabaseScalingHelper
+                    .sanitizeWorkOrdersJsonForCloud(mergedJson)
+                val canonicalRemoteWorkOrdersJson = canonicalizeWorkOrdersJsonForCloudCompare(remoteJson)
+                val adoptedUpdatedAt = maxOf(localUpdatedAt, remoteUpdatedAt)
+                val shouldPushCloud = prefs.getBoolean(KEY_WORK_ORDERS_CLOUD_DIRTY, false) ||
+                    remoteDesktopSnap == null ||
+                    !remoteDesktopSnap.exists() ||
+                    remoteJson.isNullOrBlank() ||
+                    safeCloudWorkOrdersJson != canonicalRemoteWorkOrdersJson
+                val effectiveUpdatedAt = if (shouldPushCloud) {
+                    maxOf(adoptedUpdatedAt, System.currentTimeMillis())
+                } else {
+                    adoptedUpdatedAt
+                }
 
                 if (mergedJson != (localWorkOrdersStr ?: "[]") || _workOrders.value != mergedList) {
                     prefs.edit()
@@ -6132,15 +6146,7 @@ class PoolRepository(
                         .commit()
                     _workOrders.value = mergedList
                 }
-                if (prefs.getBoolean(KEY_WORK_ORDERS_CLOUD_DIRTY, false) ||
-                    remoteDesktopSnap == null ||
-                    !remoteDesktopSnap.exists() ||
-                    remoteJson.isNullOrBlank() ||
-                    remoteJson != mergedJson ||
-                    localUpdatedAt > remoteUpdatedAt
-                ) {
-                    val safeCloudWorkOrdersJson = com.example.util.DatabaseScalingHelper
-                        .sanitizeWorkOrdersJsonForCloud(mergedJson)
+                if (shouldPushCloud) {
                     desktopDocRef.set(
                         mapOf(
                             "workOrdersJson" to safeCloudWorkOrdersJson,
@@ -6154,7 +6160,7 @@ class PoolRepository(
                 _workOrdersSyncState.value = buildWorkOrdersSyncState(
                     orders = mergedList,
                     source = WorkOrdersSyncSource.LOCAL_AND_CLOUD,
-                    lastSyncedAtMillis = effectiveUpdatedAt,
+                    lastSyncedAtMillis = maxOf(effectiveUpdatedAt, System.currentTimeMillis()),
                     isSyncing = false,
                     lastError = null
                 )
@@ -6170,7 +6176,18 @@ class PoolRepository(
                 val remoteNotesJson = remoteDesktopSnap?.getString("routeNotesJson")
                 val mergedNotesList = mergeRouteNotesJsonById(localNotesStr, remoteNotesJson)
                 val mergedNotesJson = com.example.data.model.RouteStatusNoteJsonCodec.toJsonArrayString(mergedNotesList)
-                val effectiveUpdatedAt = maxOf(localUpdatedAt, remoteUpdatedAt, System.currentTimeMillis())
+                val canonicalRemoteNotesJson = canonicalizeRouteNotesJsonForCloudCompare(remoteNotesJson)
+                val adoptedUpdatedAt = maxOf(localUpdatedAt, remoteUpdatedAt)
+                val shouldPushCloud = prefs.getBoolean(KEY_ROUTE_NOTES_CLOUD_DIRTY, false) ||
+                    remoteDesktopSnap == null ||
+                    !remoteDesktopSnap.exists() ||
+                    remoteNotesJson.isNullOrBlank() ||
+                    mergedNotesJson != canonicalRemoteNotesJson
+                val effectiveUpdatedAt = if (shouldPushCloud) {
+                    maxOf(adoptedUpdatedAt, System.currentTimeMillis())
+                } else {
+                    adoptedUpdatedAt
+                }
 
                 if (mergedNotesJson != (localNotesStr ?: "[]") || _routeNotes.value != mergedNotesList) {
                     prefs.edit()
@@ -6179,13 +6196,7 @@ class PoolRepository(
                         .commit()
                     _routeNotes.value = mergedNotesList
                 }
-                if (prefs.getBoolean(KEY_ROUTE_NOTES_CLOUD_DIRTY, false) ||
-                    remoteDesktopSnap == null ||
-                    !remoteDesktopSnap.exists() ||
-                    remoteNotesJson.isNullOrBlank() ||
-                    remoteNotesJson != mergedNotesJson ||
-                    localUpdatedAt > remoteUpdatedAt
-                ) {
+                if (shouldPushCloud) {
                     desktopDocRef.set(
                         mapOf(
                             "routeNotesJson" to mergedNotesJson,
@@ -7504,21 +7515,22 @@ class PoolRepository(
                             if (remoteJson != null) {
                                 val mergedList = mergeWorkOrdersJsonById(localJson, remoteJson)
                                 val mergedJson = WorkOrderJsonCodec.toJsonArrayString(mergedList)
+                                val safeCloudWorkOrdersJson = com.example.util.DatabaseScalingHelper
+                                    .sanitizeWorkOrdersJsonForCloud(mergedJson)
+                                val canonicalRemoteWorkOrdersJson = canonicalizeWorkOrdersJsonForCloudCompare(remoteJson)
                                 val effectiveUpdated = maxOf(localUpdated, remoteUpdated)
                                 if (mergedJson != (localJson ?: "[]") || _workOrders.value != mergedList) {
                                     prefs.edit()
                                         .putString("desktop_work_orders", mergedJson)
-                                        .putLong("desktop_work_orders_updated_at", maxOf(effectiveUpdated, System.currentTimeMillis()))
+                                        .putLong("desktop_work_orders_updated_at", effectiveUpdated)
                                         .commit()
                                     _workOrders.value = mergedList
                                     BackupManager.bumpRevision(context, maxOf(effectiveUpdated, System.currentTimeMillis()))
                                     scheduleAutoBackup()
                                 }
-                                if (!fromCache && (mergedJson != remoteJson || prefs.getBoolean(KEY_WORK_ORDERS_CLOUD_DIRTY, false))) {
+                                if (!fromCache && (safeCloudWorkOrdersJson != canonicalRemoteWorkOrdersJson || prefs.getBoolean(KEY_WORK_ORDERS_CLOUD_DIRTY, false))) {
                                     val pushTs = maxOf(effectiveUpdated, System.currentTimeMillis())
                                     runCatching {
-                                        val safeCloudWorkOrdersJson = com.example.util.DatabaseScalingHelper
-                                            .sanitizeWorkOrdersJsonForCloud(mergedJson)
                                         userRef.collection("backups").document("desktop_state")
                                             .set(
                                                 mapOf(
@@ -7528,7 +7540,10 @@ class PoolRepository(
                                                 ),
                                                 SetOptions.merge()
                                             ).awaitResult()
-                                        prefs.edit().putBoolean(KEY_WORK_ORDERS_CLOUD_DIRTY, false).commit()
+                                        prefs.edit()
+                                            .putLong("desktop_work_orders_updated_at", pushTs)
+                                            .putBoolean(KEY_WORK_ORDERS_CLOUD_DIRTY, false)
+                                            .commit()
                                     }
                                 }
                                 _workOrdersSyncState.value = buildWorkOrdersSyncState(
@@ -7544,17 +7559,18 @@ class PoolRepository(
                             if (remoteNotesJson != null) {
                                 val mergedNotes = mergeRouteNotesJsonById(localNotesJson, remoteNotesJson)
                                 val mergedNotesJson = com.example.data.model.RouteStatusNoteJsonCodec.toJsonArrayString(mergedNotes)
+                                val canonicalRemoteNotesJson = canonicalizeRouteNotesJsonForCloudCompare(remoteNotesJson)
                                 val effectiveNotesUpdated = maxOf(localNotesUpdated, remoteNotesUpdated)
                                 if (mergedNotesJson != (localNotesJson ?: "[]") || _routeNotes.value != mergedNotes) {
                                     prefs.edit()
                                         .putString("desktop_route_notes", mergedNotesJson)
-                                        .putLong("desktop_route_notes_updated_at", maxOf(effectiveNotesUpdated, System.currentTimeMillis()))
+                                        .putLong("desktop_route_notes_updated_at", effectiveNotesUpdated)
                                         .commit()
                                     _routeNotes.value = mergedNotes
                                     BackupManager.bumpRevision(context, maxOf(effectiveNotesUpdated, System.currentTimeMillis()))
                                     scheduleAutoBackup()
                                 }
-                                if (!fromCache && (mergedNotesJson != remoteNotesJson || prefs.getBoolean(KEY_ROUTE_NOTES_CLOUD_DIRTY, false))) {
+                                if (!fromCache && (mergedNotesJson != canonicalRemoteNotesJson || prefs.getBoolean(KEY_ROUTE_NOTES_CLOUD_DIRTY, false))) {
                                     val pushTs = maxOf(effectiveNotesUpdated, System.currentTimeMillis())
                                     runCatching {
                                         userRef.collection("backups").document("desktop_state")
@@ -7567,7 +7583,10 @@ class PoolRepository(
                                                 ),
                                                 SetOptions.merge()
                                             ).awaitResult()
-                                        prefs.edit().putBoolean(KEY_ROUTE_NOTES_CLOUD_DIRTY, false).commit()
+                                        prefs.edit()
+                                            .putLong("desktop_route_notes_updated_at", pushTs)
+                                            .putBoolean(KEY_ROUTE_NOTES_CLOUD_DIRTY, false)
+                                            .commit()
                                     }
                                 }
                             }
@@ -7640,6 +7659,17 @@ class PoolRepository(
                 Log.d(TAG, "Realtime listener not attached: ${e.message}")
             }
         }
+    }
+
+    private fun canonicalizeWorkOrdersJsonForCloudCompare(rawJson: String?): String {
+        val parsed = WorkOrderJsonCodec.fromJsonArrayString(rawJson)
+        val encoded = WorkOrderJsonCodec.toJsonArrayString(parsed)
+        return com.example.util.DatabaseScalingHelper.sanitizeWorkOrdersJsonForCloud(encoded)
+    }
+
+    private fun canonicalizeRouteNotesJsonForCloudCompare(rawJson: String?): String {
+        val parsed = com.example.data.model.RouteStatusNoteJsonCodec.fromJsonArrayString(rawJson)
+        return com.example.data.model.RouteStatusNoteJsonCodec.toJsonArrayString(parsed)
     }
 
     private companion object {

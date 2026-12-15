@@ -149,6 +149,11 @@
     *::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.28); border-radius: 99px; }
     *::-webkit-scrollbar-thumb:hover { background: rgba(56, 189, 248, 0.50); }
 
+    html {
+      overflow-y: scroll;
+      scrollbar-gutter: stable;
+    }
+
     body {
       margin: 0;
       font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -159,6 +164,7 @@
       color: var(--slate-900);
       min-height: 100vh;
       display: flex;
+      overflow-x: clip;
       font-feature-settings: "cv02", "cv03", "cv04", "cv11";
       -webkit-font-smoothing: antialiased;
     }
@@ -13095,9 +13101,9 @@
 
     function setHtmlIfChanged(el, html) {
       if (!el) return;
-      if (el.dataset && el.dataset.lastHtmlHash === html) return;
+      if (el.__lastHtml === html) return;
       el.innerHTML = html;
-      if (el.dataset) el.dataset.lastHtmlHash = html;
+      el.__lastHtml = html;
     }
 
     function snapshotPendingEditsForFlight() {
@@ -15323,6 +15329,12 @@
 
           const mergedWoJson = JSON.stringify(mergedWos);
           const mergedNotesJson = JSON.stringify(mergedNotes);
+          const normalizedRemoteWoJson = JSON.stringify(
+            [...remoteWoList].sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0))
+          );
+          const normalizedRemoteNotesJson = JSON.stringify(
+            [...remoteNotesList].sort((a, b) => (Number(b.createdAtMillis || b.createdAt) || 0) - (Number(a.createdAtMillis || a.createdAt) || 0))
+          );
 
           const fromServer = !(snap.metadata && snap.metadata.fromCache) && state.browserOnline;
           state.suppressLocalAutoPush = true;
@@ -15343,11 +15355,11 @@
           saveDraftToLocal();
           state.suppressLocalAutoPush = false;
 
-          if (!snap.exists() || mergedWoJson !== remoteWoJsonStr || state.pendingCloudEdits?.work_orders) {
+          if (!snap.exists() || mergedWoJson !== normalizedRemoteWoJson || state.pendingCloudEdits?.work_orders) {
             state.pendingCloudEdits.work_orders = false;
             await cloudSaveWorkOrders();
           }
-          if (!snap.exists() || mergedNotesJson !== remoteNotesJsonStr || state.pendingCloudEdits?.route_notes) {
+          if (!snap.exists() || mergedNotesJson !== normalizedRemoteNotesJson || state.pendingCloudEdits?.route_notes) {
             state.pendingCloudEdits.route_notes = false;
             await cloudSaveRouteNotes();
           }
@@ -15425,14 +15437,16 @@
               return;
             }
           }
+          const wasHydrated = state.cloudHydratedKeys.has(hydrateKey);
           if (fromServer && incoming.length > 0) {
             state.cloudHydratedKeys.add(hydrateKey);
           }
 
+          const prevListSig = safeStableJson(currentList);
           const newerLocalIdsToPush = [];
           state.isSampleData = false;
           state.suppressLocalAutoPush = true;
-          state[key] = mergeWithPendingAdmin(
+          let nextMergedList = mergeWithPendingAdmin(
             editCol,
             deleteKey,
             state[key],
@@ -15452,27 +15466,34 @@
                 : null
             }
           );
-          if (fromServer) {
-            const syncTs = Date.now();
-            state.lastCloudSyncAt = syncTs;
-            recordSuccessfulSync("Firestore", syncTs);
+          if (key === "reports") {
+            nextMergedList = deduplicateDailyServiceReports(nextMergedList);
           }
+          const nextListSig = safeStableJson(nextMergedList);
+          const dataChanged = nextListSig !== prevListSig;
+          state[key] = nextMergedList;
           if (!hasPendingCloudEdits()) {
             state.lastCloudSyncError = "";
           }
-          captureObservedSnapshot();
-          saveDraftToLocal();
+          if (dataChanged || !wasHydrated) {
+            if (fromServer) {
+              const syncTs = Date.now();
+              state.lastCloudSyncAt = syncTs;
+              recordSuccessfulSync("Firestore", syncTs);
+            }
+            captureObservedSnapshot();
+            saveDraftToLocal();
+          }
           state.suppressLocalAutoPush = false;
           if (fromServer && newerLocalIdsToPush.length > 0 && state.pendingCloudEdits?.[editCol] instanceof Set) {
             newerLocalIdsToPush.forEach(idStr => state.pendingCloudEdits[editCol].add(idStr));
             scheduleImmediateCloudAutoSync(`reconcile-${editCol}`, 250);
           }
-          if (key === "reports") {
-            state.reports = deduplicateDailyServiceReports(state.reports);
-          }
-          renderAll();
-          if (key === "invoices" || key === "customers") {
-            scheduleInvoiceIntegrityCheck();
+          if (dataChanged || !wasHydrated) {
+            renderAll();
+            if (key === "invoices" || key === "customers") {
+              scheduleInvoiceIntegrityCheck();
+            }
           }
         }, err => {
           console.warn(`Listener ${key}:`, err.message);
@@ -15490,15 +15511,22 @@
       bindList(["users", uid, "water_chemistry_readings"], "waterReadings", "water_chemistry_readings", "water_chemistry_readings", d => ({ ...d.data(), id: d.id }));
       bindList(["users", uid, "pool_equipment"], "poolEquipment", "pool_equipment", "pool_equipment", d => ({ ...d.data(), id: d.id }));
 
+      const desktopHydrateKey = `${uid}:desktop_state`;
       state.unsubs.push(onSnapshot(doc(db, "users", uid, "backups", "desktop_state"), snap => {
         const nowTs = Date.now();
         const fromServer = !(snap.metadata && snap.metadata.fromCache) && state.browserOnline;
+        const wasDesktopHydrated = state.cloudHydratedKeys.has(desktopHydrateKey);
+        if (fromServer) {
+          state.cloudHydratedKeys.add(desktopHydrateKey);
+        }
         if (snap.exists()) {
           const d = snap.data() || {};
+          let anyDesktopChanged = false;
           if (typeof d.workOrdersJson === "string") {
             try {
               const parsed = JSON.parse(d.workOrdersJson);
               if (Array.isArray(parsed)) {
+                const prevWoSig = safeStableJson(state.workOrders);
                 const normalizedRemote = parsed
                   .map(normalizeWorkOrderRecord)
                   .filter(w => w && w.id && !isItemHiddenByDeletion("work_orders", w.id));
@@ -15519,6 +15547,8 @@
                 ).map(normalizeWorkOrderRecord);
                 const mergedJson = JSON.stringify(merged);
                 const remoteNormJson = JSON.stringify(normalizedRemote);
+                const nextWoSig = safeStableJson(merged);
+                const woChanged = nextWoSig !== prevWoSig;
                 state.suppressLocalAutoPush = true;
                 state.workOrders = merged;
                 state.lastWorkOrdersSyncSource = !fromServer
@@ -15526,23 +15556,25 @@
                   : (state.localServer && state.phoneConnected
                     ? "Phone Wi-Fi + Firestore Auto-Synced"
                     : "Firestore Auto-Synced");
-                if (fromServer) {
-                  state.lastWorkOrdersSyncAt = nowTs;
-                  state.lastCloudSyncAt = nowTs;
-                  recordSuccessfulSync("Firestore", nowTs);
-                }
                 if (!hasPendingCloudEdits()) {
                   state.lastCloudSyncError = "";
                 }
-                captureObservedSnapshot();
-                saveDraftToLocal();
+                if (woChanged || !wasDesktopHydrated) {
+                  anyDesktopChanged = true;
+                  if (fromServer) {
+                    state.lastWorkOrdersSyncAt = nowTs;
+                    state.lastCloudSyncAt = nowTs;
+                    recordSuccessfulSync("Firestore", nowTs);
+                  }
+                  captureObservedSnapshot();
+                  saveDraftToLocal();
+                }
                 state.suppressLocalAutoPush = false;
                 if (fromServer && hasNewerLocalWo && mergedJson !== remoteNormJson) {
                   cloudSaveWorkOrders().catch(() => {});
                 } else if (fromServer && !hasNewerLocalWo) {
                   clearPendingAdminEditAfterCloudSync("work_orders");
                 }
-                renderAll();
               }
             } catch (e) {
               console.warn("desktop_state workOrders parse warning:", e);
@@ -15552,6 +15584,7 @@
             try {
               const parsedNotes = JSON.parse(d.routeNotesJson);
               if (Array.isArray(parsedNotes)) {
+                const prevNotesSig = safeStableJson(state.routeNotes);
                 const normalizedNotes = parsedNotes
                   .filter(n => n && n.id && n.message && !isItemHiddenByDeletion("route_notes", n.id));
                 let hasNewerLocalNotes = false;
@@ -15573,25 +15606,32 @@
                 const remoteNotesNormJson = JSON.stringify(
                   [...normalizedNotes].sort((a, b) => (Number(b.createdAtMillis || b.createdAt) || 0) - (Number(a.createdAtMillis || a.createdAt) || 0))
                 );
+                const nextNotesSig = safeStableJson(mergedNotes);
+                const notesChanged = nextNotesSig !== prevNotesSig;
                 state.suppressLocalAutoPush = true;
                 state.routeNotes = mergedNotes;
-                if (fromServer) {
-                  state.lastCloudSyncAt = nowTs;
-                  recordSuccessfulSync("Firestore", nowTs);
+                if (notesChanged || !wasDesktopHydrated) {
+                  anyDesktopChanged = true;
+                  if (fromServer) {
+                    state.lastCloudSyncAt = nowTs;
+                    recordSuccessfulSync("Firestore", nowTs);
+                  }
+                  captureObservedSnapshot();
+                  saveDraftToLocal();
                 }
-                captureObservedSnapshot();
-                saveDraftToLocal();
                 state.suppressLocalAutoPush = false;
                 if (fromServer && hasNewerLocalNotes && mergedNotesJson !== remoteNotesNormJson) {
                   cloudSaveRouteNotes().catch(() => {});
                 } else if (fromServer && !hasNewerLocalNotes) {
                   clearPendingAdminEditAfterCloudSync("route_notes");
                 }
-                renderAll();
               }
             } catch (e) {
               console.warn("desktop_state routeNotes parse warning:", e);
             }
+          }
+          if (anyDesktopChanged) {
+            renderAll();
           }
         } else {
           state.lastWorkOrdersSyncSource = !fromServer
@@ -15599,7 +15639,7 @@
             : (state.localServer && state.phoneConnected
               ? "Phone Wi-Fi + Firestore Auto-Synced"
               : "Firestore Auto-Synced");
-          if (fromServer) {
+          if (fromServer && !wasDesktopHydrated) {
             state.lastWorkOrdersSyncAt = nowTs;
             state.lastCloudSyncAt = nowTs;
             recordSuccessfulSync("Firestore", nowTs);
@@ -15607,7 +15647,7 @@
           if (fromServer && ((state.workOrders && state.workOrders.length > 0) || (state.routeNotes && state.routeNotes.length > 0))) {
             cloudSaveWorkOrders().catch(() => {});
             cloudSaveRouteNotes().catch(() => {});
-          } else {
+          } else if (!wasDesktopHydrated) {
             renderWorkOrders();
             updateCountsAndHeader();
           }
@@ -15619,8 +15659,11 @@
         updateCountsAndHeader();
       }));
 
+      const stripeHydrateKey = `${uid}:stripe_config`;
       state.unsubs.push(onSnapshot(doc(db, "users", uid, "stripe_config", "1"), snap => {
         const fromServer = !(snap.metadata && snap.metadata.fromCache) && state.browserOnline;
+        const wasStripeHydrated = state.cloudHydratedKeys.has(stripeHydrateKey);
+        if (fromServer) state.cloudHydratedKeys.add(stripeHydrateKey);
         const isPendingCloudStripe = Boolean(state.pendingCloudEdits?.stripe_config);
         if (snap.exists()) {
           const remote = { ...defaultStripe(), ...(snap.data() || {}), id: 1 };
@@ -15635,22 +15678,26 @@
             fromCache: !fromServer
           });
           if (shouldAdopt) {
-            state.suppressLocalAutoPush = true;
-            state.stripeConfig = {
+            const nextStripe = {
               ...remote,
               secretKey: String(remote.secretKey || state.stripeConfig?.secretKey || ""),
               id: 1
             };
-            if (fromServer) {
-              const syncTs = Date.now();
-              state.lastCloudSyncAt = syncTs;
-              recordSuccessfulSync("Firestore", syncTs);
+            const stripeChanged = safeStableJson(nextStripe) !== safeStableJson(state.stripeConfig);
+            state.suppressLocalAutoPush = true;
+            state.stripeConfig = nextStripe;
+            if (stripeChanged || !wasStripeHydrated) {
+              if (fromServer) {
+                const syncTs = Date.now();
+                state.lastCloudSyncAt = syncTs;
+                recordSuccessfulSync("Firestore", syncTs);
+              }
+              captureObservedSnapshot();
+              saveDraftToLocal();
+              renderSettingsForms();
+              updateCountsAndHeader();
             }
-            captureObservedSnapshot();
-            saveDraftToLocal();
             state.suppressLocalAutoPush = false;
-            renderSettingsForms();
-            updateCountsAndHeader();
           } else if (fromServer && shouldPushLocalRecordToRemote(state.stripeConfig, remote, {
             editCol: "stripe_config",
             isPendingLocal: isPendingCloudStripe,
@@ -15668,10 +15715,13 @@
           scheduleImmediateCloudAutoSync("reconcile-stripe-create", 250);
         }
       }));
+      const paramsHydrateKey = `${uid}:company_parameters`;
       state.unsubs.push(onSnapshot(doc(db, "users", uid, "settings", "chemical_parameters"), snap => {
         const fromServer = !(snap.metadata && snap.metadata.fromCache) && state.browserOnline;
+        const wasParamsHydrated = state.cloudHydratedKeys.has(paramsHydrateKey);
+        if (fromServer) state.cloudHydratedKeys.add(paramsHydrateKey);
         const localTs = Number(state.companyParameters?.lastUpdatedTimestamp) || 0;
-        const hasPendingCloudParams = Boolean(state.pendingCloudEdits?.company_parameters);
+        const hasPendingLocalParams = Boolean(state.pendingCloudEdits?.company_parameters);
         if (snap.exists()) {
           const incoming = sanitizeCompanyParametersForFirestore(snap.data());
           const remoteTs = Number(incoming.lastUpdatedTimestamp) || 0;
@@ -15679,7 +15729,7 @@
             clearPendingAdminEditAfterCloudSync("company_parameters");
           }
           // Only push local parameters when strictly newer than server (never ping-pong equal timestamps!)
-          if (localTs > remoteTs && (hasPendingCloudParams || localTs > 0)) {
+          if (localTs > remoteTs && (hasPendingLocalParams || localTs > 0)) {
             if (fromServer) {
               markCloudCollectionDirty("company_parameters");
               scheduleImmediateCloudAutoSync("params-local-newer", 200);
@@ -15689,18 +15739,21 @@
           if (!fromServer && localTs > 0 && remoteTs <= localTs) {
             return;
           }
+          const paramsChanged = safeStableJson(incoming) !== safeStableJson(state.companyParameters);
           state.suppressLocalAutoPush = true;
           state.companyParameters = incoming;
-          captureObservedSnapshot();
-          if (fromServer) {
-            const syncTs = Date.now();
-            state.lastCloudSyncAt = syncTs;
-            recordSuccessfulSync("Firestore", syncTs);
+          if (paramsChanged || !wasParamsHydrated) {
+            captureObservedSnapshot();
+            if (fromServer) {
+              const syncTs = Date.now();
+              state.lastCloudSyncAt = syncTs;
+              recordSuccessfulSync("Firestore", syncTs);
+            }
+            saveDraftToLocal();
+            renderSettingsForms();
+            if (state.activeTab === "chemicals") populateChemicalParamsForm();
           }
-          saveDraftToLocal();
           state.suppressLocalAutoPush = false;
-          renderSettingsForms();
-          if (state.activeTab === "chemicals") populateChemicalParamsForm();
         } else if (fromServer && localTs > 0) {
           markCloudCollectionDirty("company_parameters");
           scheduleImmediateCloudAutoSync("params-seed-cloud", 200);
@@ -15713,6 +15766,8 @@
         const list = snap.docs
           .map(d => ({ ...d.data(), id: d.id }))
           .filter(loc => Number.isFinite(Number(loc.latitude)) && Number.isFinite(Number(loc.longitude)));
+        const prevLocSig = safeStableJson(state.techLiveLocations);
+        const nextLocSig = safeStableJson(list);
         state.techLiveLocations = list;
         state.cloudCollectionMeta.techLiveLocations = {
           count: list.length,
@@ -15721,7 +15776,7 @@
           fromServer,
           updatedAt: Date.now()
         };
-        if (state.activeTab === "routes" || state.activeTab === "settings" || state.activeTab === "dashboard") {
+        if (prevLocSig !== nextLocSig && (state.activeTab === "routes" || state.activeTab === "settings")) {
           renderAll();
         }
       }, err => {
@@ -17866,7 +17921,9 @@
         : state.localServer ? "Phone Wi-Fi Live"
         : state.user ? "Cloud Sync Live"
         : "Local Cache Mode";
-      const smtpReadyLabel = state.localServer && state.directEmailReady ? "Direct SMTP Ready" : "Standard Mailto";
+      const smtpReadyLabel = state.localServer && state.directEmailReady
+        ? "Direct SMTP Ready"
+        : (state.user ? "Direct Branded HTML" : "Standard Mailto");
       const opsPulseHtml = `
         <div class="ops-pulse-pill" role="button" tabindex="0" onclick="window.__jumpToRouteDay('${activeDayName}')" title="Open ${activeDayName} Live Route">
           <div class="ops-pulse-top"><span>${activeDayName} Route Progress</span><span style="color:#06b6d4;">${todayPct}%</span></div>
@@ -17971,7 +18028,7 @@
       });
       const maxCount = Math.max(1, ...dayStats.map(d => d.count));
       const midCount = Math.round(maxCount / 2);
-      document.getElementById("dashboard-weekly-chart").innerHTML = `
+      const nextWeeklyChartHtml = `
         <svg viewBox="0 0 560 192" style="width:100%;height:auto;display:block;background:linear-gradient(180deg,#051026 0%,#091d3f 100%);border-radius:14px;border:1px solid rgba(56,189,248,0.28);box-shadow:inset 0 1px 0 rgba(255,255,255,0.06);">
           <defs>
             <linearGradient id="dashBarGrad" x1="0" y1="0" x2="0" y2="1">
@@ -18002,8 +18059,9 @@
           }).join("")}
         </svg>
       `;
+      setHtmlIfChanged(document.getElementById("dashboard-weekly-chart"), nextWeeklyChartHtml);
 
-      document.getElementById("dashboard-weekdays").innerHTML = dayStats.map(d => {
+      const nextWeekdaysHtml = dayStats.map(d => {
         const pct = activeCusts.length ? Math.round((d.count / activeCusts.length) * 100) : 0;
         return `
           <div class="dash-weekday-card dash-subcard-clickable" role="button" tabindex="0" data-kpi-jump="route-${d.day}" data-subcard-action="1" onclick="event.stopPropagation(); window.__jumpToRouteDay('${d.day}')" title="Open ${d.day} Route Map (${d.count} stops)">
@@ -18016,11 +18074,12 @@
           </div>
         `;
       }).join("");
+      setHtmlIfChanged(document.getElementById("dashboard-weekdays"), nextWeekdaysHtml);
 
       // Tech Workload with Clickable Cards
       const activeTechList = state.technicians.filter(t => t.isActive !== false);
       const techList = activeTechList.length ? activeTechList : [{ id: "default", name: "Robert Offenbacker", truckNumber: "Truck #1", isLead: true }];
-      document.getElementById("dashboard-tech-workload").innerHTML = techList.map(t => {
+      const nextTechWorkloadHtml = techList.map(t => {
         const pools = activeCusts.filter(c => (c.assignedTechnician || "").toLowerCase() === (t.name || "").toLowerCase());
         const rev = pools.reduce((s, c) => s + (Number(c.monthlyRate) || 0), 0);
         const pct = activeCusts.length ? Math.round((pools.length / activeCusts.length) * 100) : 0;
@@ -18049,6 +18108,7 @@
           </div>
         `;
       }).join("");
+      setHtmlIfChanged(document.getElementById("dashboard-tech-workload"), nextTechWorkloadHtml);
 
       // Action Alerts (Every Alert Card is Clickable)
       const alertsHtml = [];
@@ -18061,13 +18121,14 @@
       openWos.slice(0, 3).forEach(wo => {
         alertsHtml.push(`<div class="stop-card dash-subcard-clickable" style="border-left:4px solid var(--indigo-600);" role="button" tabindex="0" data-kpi-jump="alert-wo" data-subcard-action="1" onclick="event.stopPropagation(); window.__editWorkOrder('${escJsAttr(wo.id)}')" title="Click to open &amp; edit Work Order"><div><strong>${esc(wo.category)} • ${esc(wo.customerName)}</strong><div class="kpi-sub">${esc(wo.priority)} • ${esc(wo.assignedTechnician)} • ${fmtMoney(wo.estimate)}</div></div><div class="actions-row"><button class="btn btn-sm" onclick="event.stopPropagation(); window.__jumpFromKpi('workorders', 'ALL')">Manage &rarr;</button></div></div>`);
       });
-      document.getElementById("dashboard-alerts").innerHTML = alertsHtml.length
+      const nextAlertsHtml = alertsHtml.length
         ? alertsHtml.join("")
         : `<div class="stop-card dash-subcard-clickable" style="border-left:4px solid var(--emerald-600);" role="button" tabindex="0" data-kpi-jump="alert-ok" data-subcard-action="1" onclick="event.stopPropagation(); window.__jumpFromKpi('workorders', 'ALL')" title="Open Work Orders &amp; Maintenance"><div><strong>All Systems Sparkling Clear</strong><div class="kpi-sub">All chemical stock levels, invoices, and repair jobs look great.</div></div><span class="kpi-open-hint">Open Board &rarr;</span></div>`;
+      setHtmlIfChanged(document.getElementById("dashboard-alerts"), nextAlertsHtml);
 
       // Recent Visits with Clickable Cards for Sparkling Clean Preview & Send
       const recentReps = [...state.reports].sort((a, b) => (b.serviceTimestamp || 0) - (a.serviceTimestamp || 0)).slice(0, 5);
-      document.getElementById("dashboard-recent-visits").innerHTML = recentReps.length ? recentReps.map(r => {
+      const nextRecentVisitsHtml = recentReps.length ? recentReps.map(r => {
         const lsi = computeExactAppLsi(r);
         const sent = Number(r.sentToCustomerTimestamp || 0) > 0;
         const hasCust = r.customerId && state.customers.some(c => c.id === r.customerId);
@@ -18094,6 +18155,7 @@
           </div>
         `;
       }).join("") : `<div class="stop-card dash-subcard-clickable" role="button" tabindex="0" data-kpi-jump="visit-empty" data-subcard-action="1" onclick="event.stopPropagation(); window.__jumpFromKpi('reports')" title="Open Service Reports"><div><strong>No recent service visits logged yet</strong><div class="kpi-sub">Click here to log or view field service reports.</div></div><span class="kpi-open-hint">Open Reports &rarr;</span></div>`;
+      setHtmlIfChanged(document.getElementById("dashboard-recent-visits"), nextRecentVisitsHtml);
     }
 
     // =========================================================================
@@ -34135,13 +34197,11 @@
       updateCampaignMessagePreview(false);
       renderEmailDiagnosticsCard();
       if (state.user && db) {
-        await setDoc(doc(db, "users", state.user.uid, "stripe_config", "1"), {
-          ...updated,
-          // Never persist Stripe secret keys in Firestore cloud documents
-          secretKey: "",
-          userId: state.user.uid,
-          updatedAt: serverTimestamp()
-        }, { merge: true });
+        await setDoc(
+          doc(db, "users", state.user.uid, "stripe_config", "1"),
+          buildStripeConfigCloudPayload(updated, state.user.uid),
+          { merge: true }
+        );
         if (leadTech && typeof cloudSaveTech === "function") {
           await cloudSaveTech(leadTech).catch(() => {});
         }
@@ -38350,8 +38410,8 @@
         navigator.serviceWorker.addEventListener("controllerchange", () => {
           refreshServiceWorkerStats();
           try {
-            if (!sessionStorage.getItem("rp_sw_reloaded_v40")) {
-              sessionStorage.setItem("rp_sw_reloaded_v40", "1");
+            if (!sessionStorage.getItem("rp_sw_reloaded_v41")) {
+              sessionStorage.setItem("rp_sw_reloaded_v41", "1");
               window.location.reload();
             }
           } catch {}
