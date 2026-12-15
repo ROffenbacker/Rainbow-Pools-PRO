@@ -1722,3 +1722,59 @@ test("Phase 4 Cloud Independence: portal_tokens strictly server-only; cloud_back
   await assertFails(techRainbow.collection("settings").doc("feature_flags").set({ releaseChannel: "BETA" }));
   await assertFails(rivalOnRainbow.collection("settings").doc("feature_flags").get());
 });
+
+test("Email Outbox Relay: owner can create PENDING job, query PENDING, and transition to PROCESSING/SENT; cross-user, unauth, secret fields, and immutable mutations denied", async () => {
+  const ts = new Date(Date.now() - 1000);
+  const validJob = {
+    userId: ALICE_UID,
+    toEmail: "customer@example.com",
+    subject: "Invoice INV-454297 — Rainbow Pools Unlimited LLC",
+    htmlBody: "<html><body><h1>Branded Invoice</h1></body></html>",
+    plainText: "Branded Invoice",
+    category: "invoice",
+    relatedId: "inv_454297",
+    status: "PENDING",
+    source: "netlify",
+    createdAtMillis: Date.now() - 1000,
+    createdAt: ts,
+    updatedAt: ts,
+  };
+
+  // Unauthenticated denied
+  const unauthCol = testEnv.unauthenticatedContext().firestore().collection("users").doc(ALICE_UID).collection("email_outbox");
+  await assertFails(unauthCol.doc("job_unauth").set(validJob));
+  await assertFails(unauthCol.get());
+
+  // Owner create, filtered query (matches Kotlin relay), and status transition succeed
+  const aliceCol = testEnv.authenticatedContext(ALICE_UID).firestore().collection("users").doc(ALICE_UID).collection("email_outbox");
+  await assertSucceeds(aliceCol.doc("job_1").set(validJob));
+  await assertSucceeds(aliceCol.where("status", "==", "PENDING").get());
+  await assertSucceeds(aliceCol.doc("job_1").update({
+    status: "PROCESSING",
+    processedByDevice: "Pixel-9",
+    updatedAt: new Date(Date.now() - 500),
+  }));
+  await assertSucceeds(aliceCol.doc("job_1").update({
+    status: "SENT",
+    senderEmail: "robert.offenbacker@gmail.com",
+    deliveredRecipient: "customer@example.com",
+    sentAtMillis: Date.now(),
+    updatedAt: new Date(Date.now() - 200),
+  }));
+
+  // Cross-user isolation: Bob cannot read, create, update, or delete Alice's outbox
+  const bobAliceCol = testEnv.authenticatedContext(BOB_UID).firestore().collection("users").doc(ALICE_UID).collection("email_outbox");
+  await assertFails(bobAliceCol.get());
+  await assertFails(bobAliceCol.doc("job_1").get());
+  await assertFails(bobAliceCol.doc("job_1").update({ status: "FAILED", updatedAt: new Date(Date.now() - 100) }));
+  await assertFails(bobAliceCol.doc("job_1").delete());
+
+  // Reject secret fields, spoofed initial status, tampered future timestamps, and immutable createdAt mutation
+  await assertFails(aliceCol.doc("job_secret").set({ ...validJob, appPassword: "leaked" }));
+  await assertFails(aliceCol.doc("job_sent_init").set({ ...validJob, status: "SENT" }));
+  await assertFails(aliceCol.doc("job_future").set({ ...validJob, createdAt: new Date(Date.now() + 60000) }));
+  await assertFails(aliceCol.doc("job_1").update({ createdAt: new Date(Date.now() - 100), updatedAt: new Date(Date.now() - 100) }));
+  await assertFails(aliceCol.doc("job_1").update({ htmlBody: "<script>tamper</script>", updatedAt: new Date(Date.now() - 100) }));
+  await assertSucceeds(aliceCol.doc("job_1").delete());
+});
+

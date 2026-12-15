@@ -79,6 +79,28 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions','updatedAt']);
       }
 
+      match /email_outbox/{jobId} {
+        allow read, delete: if request.auth.uid == userId;
+        allow create: if request.auth.uid == userId
+          && request.resource.data.userId == userId
+          && request.resource.data.status == 'PENDING'
+          && request.resource.data.toEmail is string && request.resource.data.toEmail.size() >= 3 && request.resource.data.toEmail.size() <= 320
+          && request.resource.data.subject is string && request.resource.data.subject.size() >= 1 && request.resource.data.subject.size() <= 300
+          && request.resource.data.htmlBody is string && request.resource.data.htmlBody.size() >= 1 && request.resource.data.htmlBody.size() <= 450000
+          && request.resource.data.get('plainText', '') is string && request.resource.data.get('plainText', '').size() <= 100000
+          && request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time
+          && request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time
+          && !('smtpPassword' in request.resource.data) && !('appPassword' in request.resource.data)
+          && request.resource.data.keys().hasOnly(['userId','toEmail','subject','htmlBody','plainText','category','relatedId','status','source','createdAtMillis','createdAt','updatedAt']);
+        allow update: if request.auth.uid == userId
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.status in ['PENDING','PROCESSING','SENT','FAILED']
+          && request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time
+          && !('smtpPassword' in request.resource.data) && !('appPassword' in request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','senderEmail','deliveredRecipient','errorMessage','processedByDevice','sentAtMillis','updatedAt']);
+      }
+
       match /{col}/{docId} {
         allow read, delete: if request.auth.uid == userId && col in ['service_reports','invoices','chemicals','technicians','route_stops','route_dispatch','bodies_of_water','pool_equipment','service_qa_reviews','automation_rules','automation_executions','stripe_config','tenant_memberships'];
         allow create, update: if request.auth.uid == userId && col in ['service_reports','invoices','chemicals','technicians','route_stops','route_dispatch','bodies_of_water','pool_equipment','service_qa_reviews','automation_rules','automation_executions','stripe_config','tenant_memberships']

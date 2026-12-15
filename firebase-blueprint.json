@@ -328,6 +328,31 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()" }
       },
       "required": ["channelId", "senderId", "senderName", "text", "timestampMillis"]
+    },
+    "EmailOutboxJob": {
+      "title": "EmailOutboxJob",
+      "description": "Queued branded HTML email dispatched from the hosted Netlify Web Admin Portal and relayed by the authenticated Android app SMTP sender",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "toEmail": { "type": "string" },
+        "subject": { "type": "string" },
+        "htmlBody": { "type": "string" },
+        "plainText": { "type": "string" },
+        "category": { "type": "string" },
+        "relatedId": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "PROCESSING", "SENT", "FAILED"] },
+        "source": { "type": "string" },
+        "senderEmail": { "type": "string" },
+        "deliveredRecipient": { "type": "string" },
+        "errorMessage": { "type": "string" },
+        "processedByDevice": { "type": "string" },
+        "createdAtMillis": { "type": "integer" },
+        "sentAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "toEmail", "subject", "htmlBody", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -406,6 +431,10 @@
     "/tenants/{tenantId}/chat_messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
       "description": "Shared multi-member organization chat messages inside a tenant"
+    },
+    "/users/{userId}/email_outbox/{jobId}": {
+      "schema": { "$ref": "#/entities/EmailOutboxJob" },
+      "description": "Owner-scoped Cloud Email Outbox Relay for sending full branded HTML emails from the Netlify Web Portal via the Android app SMTP engine"
     }
   }
 }

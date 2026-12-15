@@ -506,11 +506,17 @@ fun AdminRoutesScreen(
                     )
                 }
             } else {
+                val adminListState = androidx.compose.foundation.lazy.rememberLazyListState()
+                LaunchedEffect(activeSection) {
+                    adminListState.scrollToItem(0)
+                }
                 LazyColumn(
+                    state = adminListState,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(scaffoldPadding)
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = 16.dp)
+                        .testTag("admin_menu_lazy_column"),
                     contentPadding = PaddingValues(top = 14.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(if (activeSection == AdminMenuSection.TECHS) 8.dp else 14.dp)
                 ) {

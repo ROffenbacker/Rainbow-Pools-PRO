@@ -12152,8 +12152,24 @@
       } catch {}
     }
 
+    const CLOUD_DELETABLE_COLLECTIONS = new Set([
+      "customers",
+      "technicians",
+      "chemicals",
+      "invoices",
+      "service_reports",
+      "route_stops",
+      "water_chemistry_readings",
+      "pool_equipment"
+    ]);
+
     function hasPendingDeletes() {
       return Object.values(state.deleted || {}).some(arr => Array.isArray(arr) && arr.length > 0);
+    }
+
+    function hasPendingCloudDeletes() {
+      const del = state.deleted || {};
+      return Array.from(CLOUD_DELETABLE_COLLECTIONS).some(col => Array.isArray(del[col]) && del[col].length > 0);
     }
 
     function loadStoredLocalApiToken() {
@@ -12274,6 +12290,7 @@
       cloudAutoSyncTimer: null,
       cloudAutoSyncInFlight: null,
       cloudAutoSyncQueued: false,
+      cloudSyncRetryStreak: 0,
       lastCloudSyncAt: 0,
       lastCloudSyncError: "",
       techLiveLocations: [],
@@ -12824,8 +12841,43 @@
       const pce = state.pendingCloudEdits;
       if (!pce) return false;
       if (pce.work_orders || pce.route_notes || pce.stripe_config || pce.company_parameters) return true;
-      return ["customers", "technicians", "chemicals", "invoices", "reports", "route_stops", "water_chemistry_readings"]
+      return ["customers", "technicians", "chemicals", "invoices", "reports", "route_stops", "water_chemistry_readings", "pool_equipment"]
         .some(k => pce[k] instanceof Set && pce[k].size > 0);
+    }
+
+    function clearPendingAdminEditAfterCloudSync(col, idStr = "") {
+      // Only clear pendingAdminEdits when not relying on local Android Wi-Fi server push
+      if (state.localServer || !state.pendingAdminEdits) return;
+      let changed = false;
+      if (col === "stripe_config") {
+        if (state.pendingAdminEdits.stripe_config) {
+          state.pendingAdminEdits.stripe_config = false;
+          changed = true;
+        }
+      } else if (col === "company_parameters") {
+        if (state.pendingAdminEdits.company_parameters) {
+          state.pendingAdminEdits.company_parameters = false;
+          changed = true;
+        }
+      } else if (col === "work_orders" || col === "route_notes") {
+        const target = state.pendingAdminEdits[col];
+        if (target instanceof Set && target.size > 0) {
+          if (idStr) {
+            changed = target.delete(String(idStr));
+          } else {
+            target.clear();
+            changed = true;
+          }
+        }
+      } else {
+        const targetCol = col === "service_reports" ? "reports" : col;
+        const target = state.pendingAdminEdits[targetCol];
+        if (target instanceof Set && idStr && target.has(String(idStr))) {
+          target.delete(String(idStr));
+          changed = true;
+        }
+      }
+      if (changed) savePendingAdminEdits();
     }
 
     function detectAndQueueAdminEdits() {
@@ -13969,9 +14021,13 @@
         ? c.serviceDayOfWeek
         : String(c.serviceDayOfWeek || "Monday").trim().slice(0, 30)) || "Monday";
 
+      const activeTenantId = (typeof TenantWorkspaceManager !== "undefined" && TenantWorkspaceManager.getActiveTenantId)
+        ? TenantWorkspaceManager.getActiveTenantId()
+        : "tenant_rainbow_pools";
       const payload = {
         id: safeId,
         userId: uid,
+        tenantId: String(c.tenantId || activeTenantId || "tenant_rainbow_pools").trim().slice(0, 64),
         name: String(c.name || "").trim().slice(0, 120) || "Pool Customer",
         phone: String(c.phone || "").trim().slice(0, 40),
         email: String(c.email || "").trim().slice(0, 160),
@@ -13983,18 +14039,88 @@
         poolGallons: safeGallons,
         poolType: safePoolType,
         surfaceType: String(c.surfaceType || "Plaster").trim().slice(0, 40) || "Plaster",
+        propertyType: String(c.propertyType || "RESIDENTIAL").trim().slice(0, 30) || "RESIDENTIAL",
+        commercialFacilityName: String(c.commercialFacilityName || "").trim().slice(0, 120),
+        pumpRoomCode: String(c.pumpRoomCode || "").trim().slice(0, 60),
         equipmentNotes: String(c.equipmentNotes || "").trim().slice(0, 500),
         notes: String(c.notes || "").trim().slice(0, 1000),
         monthlyRate: safeRate,
         serviceDayOfWeek: safeDay,
         stopOrder: safeStopOrder,
         assignedTechnician: String(c.assignedTechnician || "Robert Offenbacker").trim().slice(0, 100),
+        assignedTechnicianId: String(c.assignedTechnicianId || "").trim().slice(0, 128),
         isActive: c.isActive !== false,
         lastModified: Math.max(0, Math.floor(Number(c.lastModified) || Date.now())),
         updatedAt: serverTimestamp()
       };
       if (isCreate) payload.createdAt = serverTimestamp();
       return payload;
+    }
+
+    function stripUndefinedAndSecrets(raw) {
+      const out = {};
+      if (raw && typeof raw === "object") {
+        for (const [k, v] of Object.entries(raw)) {
+          if (v === undefined) continue;
+          if (k === "smtpPassword" || k === "appPassword" || k === "emailPassword" || k === "secretKey") continue;
+          out[k] = v;
+        }
+      }
+      return out;
+    }
+
+    function sanitizeGenericRuleFields(obj) {
+      if ("amount" in obj) {
+        const n = Number(obj.amount);
+        obj.amount = Number.isFinite(n) ? Math.max(0, n) : 0;
+      }
+      if ("pH" in obj) {
+        const ph = Number(obj.pH);
+        obj.pH = Number.isFinite(ph) ? Math.max(0, Math.min(14, ph)) : 7.4;
+      }
+      if ("photoDataUrl" in obj) {
+        if (typeof obj.photoDataUrl === "string" && obj.photoDataUrl.length <= 240000) {
+          // keep valid inline photo
+        } else {
+          delete obj.photoDataUrl;
+        }
+      }
+      return obj;
+    }
+
+    function buildStripeConfigCloudPayload(cfg, uid) {
+      const clean = sanitizeGenericRuleFields(stripUndefinedAndSecrets(cfg));
+      return {
+        ...clean,
+        secretKey: "",
+        userId: uid,
+        lastModified: Math.max(0, Math.floor(Number(cfg?.lastModified) || Date.now())),
+        updatedAt: serverTimestamp()
+      };
+    }
+
+    function buildReportCloudPayload(r, uid, docId) {
+      const clean = sanitizeGenericRuleFields(stripUndefinedAndSecrets(r));
+      return {
+        ...clean,
+        id: docId,
+        userId: uid,
+        customerId: String(r?.customerId || "cust_general"),
+        customerName: String(r?.customerName || "Customer"),
+        lastModified: Math.max(0, Math.floor(Number(r?.lastModified) || Date.now())),
+        updatedAt: serverTimestamp()
+      };
+    }
+
+    function buildPoolEquipmentCloudPayload(eq, uid, docId) {
+      const clean = sanitizeGenericRuleFields(stripUndefinedAndSecrets(eq));
+      return {
+        ...clean,
+        id: docId,
+        userId: uid,
+        lastModified: Math.max(0, Math.floor(Number(eq?.lastModified) || Date.now())),
+        updatedAt: serverTimestamp()
+      };
     }
 
     function formatLastSyncTime(ts) {
@@ -14061,8 +14187,24 @@
       const uid = state.user.uid;
       const docId = sanitizeFirestoreId(c.id, "cust");
       const ref = doc(db, "users", uid, "customers", docId);
-      // Use merge:true without extra getDoc read — firestore.rules allows createdAt to be omitted on create and preserves existing createdAt on update
-      await setDoc(ref, buildCustomerPayload(c, uid, false, docId), { merge: true });
+      const payload = buildCustomerPayload(c, uid, false, docId);
+      try {
+        await setDoc(ref, payload, { merge: true });
+      } catch (err) {
+        // Self-heal legacy Firestore customer docs that contain deprecated extra keys blocked by hasOnly()
+        const code = String(err?.code || err?.message || "").toLowerCase();
+        if (code.includes("permission")) {
+          const snap = await getDoc(ref).catch(() => null);
+          const cleanPayload = { ...payload };
+          if (snap && snap.exists() && snap.data()?.createdAt !== undefined) {
+            cleanPayload.createdAt = snap.data().createdAt;
+          }
+          await setDoc(ref, cleanPayload);
+        } else {
+          throw err;
+        }
+      }
+      clearPendingAdminEditAfterCloudSync("customers", c.id);
       markCloudSyncCompleted();
     }
 
@@ -14183,9 +14325,10 @@
       }
       for (const ch of (state.chemicals || [])) {
         const docId = sanitizeFirestoreId(ch.id, "chem");
+        const cleanCh = sanitizeGenericRuleFields(stripUndefinedAndSecrets(ch));
         ops.push({
           ref: doc(db, "users", uid, "chemicals", docId),
-          data: { ...ch, id: docId, userId: uid, name: String(ch.name || "Chemical"), lastModified: Number(ch.lastModified) || Date.now() },
+          data: { ...cleanCh, id: docId, userId: uid, name: String(ch.name || "Chemical"), lastModified: Number(ch.lastModified) || Date.now() },
           merge: true
         });
       }
@@ -14198,23 +14341,16 @@
         const docId = sanitizeFirestoreId(r.id || fallbackId, "rep");
         ops.push({
           ref: doc(db, "users", uid, "service_reports", docId),
-          data: {
-            ...r,
-            id: docId,
-            userId: uid,
-            customerId: String(r.customerId || "cust_general"),
-            customerName: String(r.customerName || "Customer"),
-            lastModified: Number(r.lastModified) || Date.now(),
-            updatedAt: serverTimestamp()
-          },
+          data: buildReportCloudPayload(r, uid, docId),
           merge: true
         });
       }
       for (const s of (state.routeStops || [])) {
         const docId = sanitizeFirestoreId(s.id, "stop");
+        const cleanStop = sanitizeGenericRuleFields(stripUndefinedAndSecrets(s));
         ops.push({
           ref: doc(db, "users", uid, "route_stops", docId),
-          data: { ...s, id: docId, userId: uid, lastModified: Number(s.lastModified) || Date.now(), updatedAt: serverTimestamp() },
+          data: { ...cleanStop, id: docId, userId: uid, lastModified: Number(s.lastModified) || Date.now(), updatedAt: serverTimestamp() },
           merge: true
         });
       }
@@ -14233,13 +14369,7 @@
       });
       ops.push({
         ref: doc(db, "users", uid, "stripe_config", "1"),
-        data: {
-          ...state.stripeConfig,
-          secretKey: "",
-          userId: uid,
-          lastModified: Number(state.stripeConfig?.lastModified) || nowTs,
-          updatedAt: serverTimestamp()
-        },
+        data: buildStripeConfigCloudPayload(state.stripeConfig, uid),
         merge: true
       });
       ops.push({
@@ -14319,6 +14449,11 @@
 
     async function deleteCloudDocBothIds(uid, colName, id) {
       if (!db || !uid || !id) return;
+      if (!CLOUD_DELETABLE_COLLECTIONS.has(colName)) {
+        // work_orders and route_notes live inside backups/desktop_state JSON, not individual Firestore subcollections
+        if (!state.localServer) clearQueuedDeletion(colName, String(id));
+        return;
+      }
       const raw = String(id);
       const safe = sanitizeFirestoreId(raw, "doc");
       await deleteDoc(doc(db, "users", uid, colName, safe));
@@ -14332,6 +14467,13 @@
       if (!db || !user) return;
       const cols = Object.keys(state.deleted || {});
       for (const colName of cols) {
+        if (!CLOUD_DELETABLE_COLLECTIONS.has(colName)) {
+          if (!state.localServer && Array.isArray(state.deleted[colName]) && state.deleted[colName].length > 0) {
+            state.deleted[colName] = [];
+            saveDeletedQueue();
+          }
+          continue;
+        }
         const ids = Array.isArray(state.deleted[colName]) ? [...state.deleted[colName]] : [];
         for (const id of ids) {
           try {
@@ -14400,8 +14542,9 @@
       const activeTenantId = (typeof TenantWorkspaceManager !== "undefined" && TenantWorkspaceManager.getActiveTenantId)
         ? TenantWorkspaceManager.getActiveTenantId()
         : "tenant_rainbow_pools";
+      const cleanT = sanitizeGenericRuleFields(stripUndefinedAndSecrets(t));
       await setDoc(doc(db, "users", state.user.uid, "technicians", docId), {
-        ...t,
+        ...cleanT,
         id: docId,
         userId: state.user.uid,
         tenantId: String(t.tenantId || activeTenantId || "tenant_rainbow_pools").trim().slice(0, 64),
@@ -14413,6 +14556,7 @@
         lastModified: Number(t.lastModified) || Date.now(),
         updatedAt: serverTimestamp()
       }, { merge: true });
+      clearPendingAdminEditAfterCloudSync("technicians", t.id);
       markCloudSyncCompleted();
     }
 
@@ -14429,9 +14573,10 @@
         return false;
       }
       const docId = sanitizeFirestoreId(ch.id, "chem");
+      const cleanCh = sanitizeGenericRuleFields(stripUndefinedAndSecrets(ch));
       try {
         await setDoc(doc(db, "users", state.user.uid, "chemicals", docId), {
-          ...ch,
+          ...cleanCh,
           id: docId,
           userId: state.user.uid,
           tenantId: String(ch.tenantId || "tenant_rainbow_pools"),
@@ -14448,16 +14593,14 @@
             state.pendingCloudEdits.chemicals.delete(idStr);
           }
         }
+        clearPendingAdminEditAfterCloudSync("chemicals", idStr);
         markCloudSyncCompleted();
         return true;
       } catch (err) {
         if (state.pendingCloudEdits?.chemicals instanceof Set) {
           state.pendingCloudEdits.chemicals.add(idStr);
         }
-        if (!state.cloudSyncing) {
-          scheduleImmediateCloudAutoSync("chem-retry", 1500);
-        }
-        console.warn("cloudSaveChem failed; queued for automatic retry:", docId, err);
+        console.warn("cloudSaveChem failed:", docId, err);
         throw err;
       }
     }
@@ -14490,6 +14633,7 @@
         lastModified: Number(norm.lastModified) || Date.now(),
         updatedAt: serverTimestamp()
       }, { merge: true });
+      clearPendingAdminEditAfterCloudSync("invoices", inv.id || norm.id);
       markCloudSyncCompleted();
     }
 
@@ -14503,6 +14647,7 @@
         updatedAtMillis: nowTs,
         updatedAt: serverTimestamp()
       }, { merge: true });
+      clearPendingAdminEditAfterCloudSync("work_orders");
       markCloudSyncCompleted({ includesWorkOrders: true });
     }
 
@@ -14517,6 +14662,7 @@
         updatedAtMillis: nowTs,
         updatedAt: serverTimestamp()
       }, { merge: true });
+      clearPendingAdminEditAfterCloudSync("route_notes");
       markCloudSyncCompleted();
     }
 
@@ -14574,28 +14720,31 @@
       const uid = state.user.uid;
       const fallbackId = canonicalDailyReportId(r.customerId, r.serviceTimestamp || r.lastModified);
       const docId = sanitizeFirestoreId(r.id || fallbackId, "rep");
-      await setDoc(doc(db, "users", uid, "service_reports", docId), {
-        ...r,
-        id: docId,
-        userId: uid,
-        customerId: String(r.customerId || "cust_general"),
-        customerName: String(r.customerName || "Customer"),
-        lastModified: Number(r.lastModified) || Date.now(),
-        updatedAt: serverTimestamp()
-      }, { merge: true });
+      await setDoc(doc(db, "users", uid, "service_reports", docId), buildReportCloudPayload(r, uid, docId), { merge: true });
+      clearPendingAdminEditAfterCloudSync("reports", r.id || docId);
       markCloudSyncCompleted();
     }
 
     async function cloudSaveRouteStop(s) {
       if (!state.user || !db) return;
       const docId = sanitizeFirestoreId(s.id, "stop");
+      const cleanStop = sanitizeGenericRuleFields(stripUndefinedAndSecrets(s));
       await setDoc(doc(db, "users", state.user.uid, "route_stops", docId), {
-        ...s,
+        ...cleanStop,
         id: docId,
         userId: state.user.uid,
         lastModified: Number(s.lastModified) || Date.now(),
         updatedAt: serverTimestamp()
       }, { merge: true });
+      clearPendingAdminEditAfterCloudSync("route_stops", s.id);
+      markCloudSyncCompleted();
+    }
+
+    async function cloudSavePoolEquipment(eq) {
+      if (!state.user || !db) return;
+      const docId = sanitizeFirestoreId(eq.id, "eq");
+      await setDoc(doc(db, "users", state.user.uid, "pool_equipment", docId), buildPoolEquipmentCloudPayload(eq, state.user.uid, docId), { merge: true });
+      clearPendingAdminEditAfterCloudSync("pool_equipment", eq.id);
       markCloudSyncCompleted();
     }
 
@@ -14631,6 +14780,7 @@
           createdAt: serverTimestamp()
         });
       }
+      clearPendingAdminEditAfterCloudSync("water_chemistry_readings", w.id);
       markCloudSyncCompleted();
     }
 
@@ -14744,16 +14894,19 @@
     function shouldPushLocalRecordToRemote(localItem, remoteItem, opts = {}) {
       if (!localItem) return false;
       const editCol = opts.editCol || "";
+      const isPendingCloud = Boolean(opts.isPendingCloud);
       const isPendingLocal = Boolean(opts.isPendingLocal);
       const localTs = getRecordTimestamp(localItem, editCol);
       const localIsSeed = isSeedOrDefaultTs(localTs);
       if (!remoteItem) {
-        return !localIsSeed || isPendingLocal;
+        return !localIsSeed || isPendingCloud || isPendingLocal;
       }
       const remoteTs = getRecordTimestamp(remoteItem, editCol);
       const remoteIsSeed = isSeedOrDefaultTs(remoteTs);
-      if (localIsSeed && !isPendingLocal && !remoteIsSeed) return false;
-      if (isPendingLocal && (localTs >= remoteTs || remoteIsSeed)) return true;
+      if (localIsSeed && !isPendingCloud && !remoteIsSeed) return false;
+      // Only push when local is STRICTLY newer than remote (or remote is unseeded),
+      // never ping-pong an identical timestamp back to Firestore!
+      if (remoteIsSeed && !localIsSeed) return true;
       if (
         editCol === "invoices" &&
         !localIsSeed &&
@@ -14763,7 +14916,9 @@
       ) {
         return true;
       }
-      return !localIsSeed && (localTs > remoteTs || remoteIsSeed);
+      if (localTs > remoteTs) return true;
+      // If queued specifically for cloud push and timestamps differ meaningfully, allow push
+      return Boolean(isPendingCloud && remoteIsSeed);
     }
 
     function mergeWithPendingAdmin(
@@ -14778,6 +14933,7 @@
     ) {
       const fromCache = Boolean(options && options.fromCache);
       const onNewerLocal = options && typeof options.onNewerLocal === "function" ? options.onNewerLocal : null;
+      const isCloudListener = Boolean(options && options.isCloudListener);
       const pendingSet = preservePendingAdmin && state.pendingAdminEdits ? state.pendingAdminEdits[editCol] : null;
       const pendingCloudSet = preservePendingAdmin && state.pendingCloudEdits && state.pendingCloudEdits[editCol] instanceof Set
         ? state.pendingCloudEdits[editCol]
@@ -14791,7 +14947,9 @@
           if (!item || item.id == null) return;
           const idStr = String(item.id);
           currentById.set(idStr, item);
-          const isPending = (pendingSet && pendingSet.has(idStr)) || (pendingCloudSet && pendingCloudSet.has(idStr));
+          const isPending = isCloudListener
+            ? Boolean(pendingCloudSet && pendingCloudSet.has(idStr))
+            : Boolean((pendingSet && pendingSet.has(idStr)) || (pendingCloudSet && pendingCloudSet.has(idStr)));
           if (isPending) {
             localPendingById.set(idStr, item);
           }
@@ -14807,8 +14965,15 @@
         }
         const transformedIncoming = transform(raw);
         const existingLocal = currentById.get(idStr);
+        const isPendingCloud = Boolean(pendingCloudSet && pendingCloudSet.has(idStr));
         const isPending = localPendingById.has(idStr);
         if (preservePendingAdmin && existingLocal) {
+          const localTs = getRecordTimestamp(existingLocal, editCol);
+          const incomingTs = getRecordTimestamp(transformedIncoming, editCol);
+          // Reconcile stale pendingAdminEdits on cloud-only origins once server matches or exceeds localTs
+          if (isCloudListener && !fromCache && !state.localServer && pendingSet && pendingSet.has(idStr) && incomingTs >= localTs) {
+            clearPendingAdminEditAfterCloudSync(editCol, idStr);
+          }
           const adopt = shouldAdoptIncomingRecord(existingLocal, transformedIncoming, {
             editCol,
             isPendingLocal: isPending,
@@ -14819,7 +14984,8 @@
             seen.add(idStr);
             if (onNewerLocal && shouldPushLocalRecordToRemote(existingLocal, transformedIncoming, {
               editCol,
-              isPendingLocal: isPending
+              isPendingLocal: isPending,
+              isPendingCloud
             })) {
               onNewerLocal(existingLocal, transformedIncoming);
             }
@@ -14832,7 +14998,7 @@
       localPendingById.forEach((item, idStr) => {
         if (!seen.has(idStr) && !isItemHiddenByDeletion(deleteCol, idStr) && !isDeletedInPhoneTombstones(deleteCol, idStr, tombstonesOverride)) {
           merged.unshift(item);
-          if (onNewerLocal && shouldPushLocalRecordToRemote(item, null, { editCol, isPendingLocal: true })) {
+          if (onNewerLocal && shouldPushLocalRecordToRemote(item, null, { editCol, isPendingLocal: true, isPendingCloud: Boolean(pendingCloudSet && pendingCloudSet.has(idStr)) })) {
             onNewerLocal(item, null);
           }
         }
@@ -14842,6 +15008,13 @@
 
     function scheduleImmediateCloudAutoSync(reason = "edit", delayMs = 140) {
       if (!state.user || !db) return;
+      const isUserEdit = reason === "edit" || reason === "manual";
+      if (isUserEdit) {
+        state.cloudSyncRetryStreak = 0;
+      } else if (state.cloudSyncRetryStreak >= 3) {
+        // Stop background auto-retry loops after repeated failures; wait for user edit or Tap to Sync
+        return;
+      }
       if (state.cloudAutoSyncTimer) clearTimeout(state.cloudAutoSyncTimer);
       state.cloudAutoSyncTimer = setTimeout(() => {
         state.cloudAutoSyncTimer = null;
@@ -14851,14 +15024,21 @@
 
     async function flushImmediateCloudAutoSync(notify = false) {
       if (!state.user || !db) return false;
+      if (notify) {
+        state.cloudSyncRetryStreak = 0;
+      }
       if (state.cloudAutoSyncInFlight) {
         state.cloudAutoSyncQueued = true;
         return state.cloudAutoSyncInFlight;
       }
       const pce = state.pendingCloudEdits;
-      const hasDeletes = hasPendingDeletes();
+      const hasDeletes = hasPendingCloudDeletes();
       const hasEdits = hasPendingCloudEdits();
-      if (!hasDeletes && !hasEdits && !notify) return true;
+      if (!hasDeletes && !hasEdits && !notify) {
+        state.lastCloudSyncError = "";
+        state.cloudSyncRetryStreak = 0;
+        return true;
+      }
 
       const batch = {
         customers: Array.from(pce.customers),
@@ -14868,6 +15048,7 @@
         reports: Array.from(pce.reports),
         route_stops: Array.from(pce.route_stops),
         water_chemistry_readings: Array.from(pce.water_chemistry_readings),
+        pool_equipment: pce.pool_equipment instanceof Set ? Array.from(pce.pool_equipment) : [],
         work_orders: Boolean(pce.work_orders),
         route_notes: Boolean(pce.route_notes),
         stripe_config: Boolean(pce.stripe_config),
@@ -14880,87 +15061,156 @@
       pce.reports.clear();
       pce.route_stops.clear();
       pce.water_chemistry_readings.clear();
+      if (pce.pool_equipment instanceof Set) pce.pool_equipment.clear();
       pce.work_orders = false;
       pce.route_notes = false;
       pce.stripe_config = false;
       pce.company_parameters = false;
 
       state.cloudSyncing = true;
-      state.lastCloudSyncError = "";
+      if (notify) state.lastCloudSyncError = "";
       beginSyncBadgeActivity(Boolean(notify));
       if (state.activeTab === "workorders") renderWorkOrders();
 
       const run = (async () => {
         try {
-          if (hasPendingDeletes()) {
+          let deletesAttempted = false;
+          if (hasDeletes) {
+            deletesAttempted = true;
             await flushQueuedCloudDeletes(state.user);
           }
-          const tasks = [];
+          const taskEntries = [];
           const findById = (arr, idStr) => (Array.isArray(arr) ? arr.find(x => x && String(x.id) === idStr) : null);
 
           batch.customers.forEach(id => {
             const item = findById(state.customers, id);
-            if (item && !isItemHiddenByDeletion("customers", id)) tasks.push(cloudSaveCustomer(item, false));
+            if (item && !isItemHiddenByDeletion("customers", id)) {
+              taskEntries.push({ col: "customers", id, promise: cloudSaveCustomer(item, false) });
+            }
           });
           batch.technicians.forEach(id => {
             const item = findById(state.technicians, id);
-            if (item && !isItemHiddenByDeletion("technicians", id)) tasks.push(cloudSaveTech(item));
+            if (item && !isItemHiddenByDeletion("technicians", id)) {
+              taskEntries.push({ col: "technicians", id, promise: cloudSaveTech(item) });
+            }
           });
           batch.chemicals.forEach(id => {
             const item = findById(state.chemicals, id);
-            if (item && !isItemHiddenByDeletion("chemicals", id)) tasks.push(cloudSaveChem(item));
+            if (item && !isItemHiddenByDeletion("chemicals", id)) {
+              taskEntries.push({ col: "chemicals", id, promise: cloudSaveChem(item) });
+            }
           });
           batch.invoices.forEach(id => {
             const item = findById(state.invoices, id);
-            if (item && !isItemHiddenByDeletion("invoices", id)) tasks.push(cloudSaveInvoice(item));
+            if (item && !isItemHiddenByDeletion("invoices", id)) {
+              taskEntries.push({ col: "invoices", id, promise: cloudSaveInvoice(item) });
+            }
           });
           batch.reports.forEach(id => {
             const item = findById(state.reports, id);
-            if (item && !isItemHiddenByDeletion("service_reports", id)) tasks.push(cloudSaveReport(item));
+            if (item && !isItemHiddenByDeletion("service_reports", id)) {
+              taskEntries.push({ col: "reports", id, promise: cloudSaveReport(item) });
+            }
           });
           batch.route_stops.forEach(id => {
             const item = findById(state.routeStops, id);
-            if (item && !isItemHiddenByDeletion("route_stops", id)) tasks.push(cloudSaveRouteStop(item));
+            if (item && !isItemHiddenByDeletion("route_stops", id)) {
+              taskEntries.push({ col: "route_stops", id, promise: cloudSaveRouteStop(item) });
+            }
           });
           batch.water_chemistry_readings.forEach(id => {
             const item = findById(state.waterReadings, id);
-            if (item && !isItemHiddenByDeletion("water_chemistry_readings", id)) tasks.push(cloudSaveWaterReading(item));
+            if (item && !isItemHiddenByDeletion("water_chemistry_readings", id)) {
+              taskEntries.push({ col: "water_chemistry_readings", id, promise: cloudSaveWaterReading(item) });
+            }
           });
-          if (batch.work_orders) tasks.push(cloudSaveWorkOrders());
-          if (batch.route_notes) tasks.push(cloudSaveRouteNotes());
+          batch.pool_equipment.forEach(id => {
+            const item = findById(state.poolEquipment, id);
+            if (item && !isItemHiddenByDeletion("pool_equipment", id)) {
+              taskEntries.push({ col: "pool_equipment", id, promise: cloudSavePoolEquipment(item) });
+            }
+          });
+          if (batch.work_orders) {
+            taskEntries.push({ col: "work_orders", id: "", promise: cloudSaveWorkOrders() });
+          }
+          if (batch.route_notes) {
+            taskEntries.push({ col: "route_notes", id: "", promise: cloudSaveRouteNotes() });
+          }
           if (batch.stripe_config) {
-            tasks.push(setDoc(doc(db, "users", state.user.uid, "stripe_config", "1"), {
-              ...state.stripeConfig,
-              // Never upload Stripe secret keys to cloud Firestore
-              secretKey: "",
-              userId: state.user.uid,
-              lastModified: Number(state.stripeConfig?.lastModified) || Date.now(),
-              updatedAt: serverTimestamp()
-            }, { merge: true }));
+            taskEntries.push({
+              col: "stripe_config",
+              id: "",
+              promise: setDoc(
+                doc(db, "users", state.user.uid, "stripe_config", "1"),
+                buildStripeConfigCloudPayload(state.stripeConfig, state.user.uid),
+                { merge: true }
+              ).then(() => clearPendingAdminEditAfterCloudSync("stripe_config"))
+            });
           }
           if (batch.company_parameters) {
-            tasks.push(setDoc(doc(db, "users", state.user.uid, "settings", "chemical_parameters"), sanitizeCompanyParametersForFirestore(state.companyParameters)));
+            taskEntries.push({
+              col: "company_parameters",
+              id: "",
+              promise: setDoc(
+                doc(db, "users", state.user.uid, "settings", "chemical_parameters"),
+                sanitizeCompanyParametersForFirestore(state.companyParameters)
+              ).then(() => clearPendingAdminEditAfterCloudSync("company_parameters"))
+            });
           }
-          if (tasks.length > 0) {
-            await Promise.all(tasks);
+
+          let failedEntries = [];
+          let succeededCount = 0;
+          if (taskEntries.length > 0) {
+            const settled = await Promise.allSettled(taskEntries.map(t => t.promise));
+            settled.forEach((res, idx) => {
+              const entry = taskEntries[idx];
+              if (res.status === "fulfilled") {
+                succeededCount++;
+              } else {
+                failedEntries.push({ ...entry, error: res.reason });
+              }
+            });
           }
-          markCloudSyncCompleted({ includesWorkOrders: batch.work_orders });
-          if (notify) toast("All changes auto-synced with Firestore!");
-          return true;
+
+          if (failedEntries.length === 0) {
+            state.cloudSyncRetryStreak = 0;
+            state.lastCloudSyncError = "";
+            if (succeededCount > 0 || deletesAttempted || notify) {
+              markCloudSyncCompleted({ includesWorkOrders: batch.work_orders });
+            }
+            if (notify) toast("All changes auto-synced with Firestore!");
+            return true;
+          }
+
+          // Re-queue ONLY the specific failed entries (never re-push items that succeeded!)
+          let hasPermissionError = false;
+          failedEntries.forEach(fe => {
+            const msg = String(fe.error?.code || fe.error?.message || "").toLowerCase();
+            if (msg.includes("permission")) hasPermissionError = true;
+            if (fe.col === "work_orders") pce.work_orders = true;
+            else if (fe.col === "route_notes") pce.route_notes = true;
+            else if (fe.col === "stripe_config") pce.stripe_config = true;
+            else if (fe.col === "company_parameters") pce.company_parameters = true;
+            else if (pce[fe.col] instanceof Set && fe.id) pce[fe.col].add(fe.id);
+          });
+
+          const firstFail = failedEntries[0];
+          const firstMsg = firstFail.error?.message || "Sync interrupted";
+          state.lastCloudSyncError = `${firstFail.col}${firstFail.id ? "/" + firstFail.id : ""}: ${firstMsg}`;
+          state.cloudSyncRetryStreak = hasPermissionError ? 4 : ((state.cloudSyncRetryStreak || 0) + 1);
+          console.warn("Firestore auto-sync isolated failure(s):", failedEntries.map(f => `${f.col}/${f.id}: ${f.error?.message}`));
+
+          if (notify) {
+            toast(`Firestore sync warning (${failedEntries.length} item): ${firstMsg}`, true);
+          } else if (!hasPermissionError && state.cloudSyncRetryStreak <= 3) {
+            // Exponential backoff for transient network blips: 5s -> 15s -> 30s
+            const backoffMs = state.cloudSyncRetryStreak === 1 ? 5000 : state.cloudSyncRetryStreak === 2 ? 15000 : 30000;
+            scheduleImmediateCloudAutoSync("backoff-retry", backoffMs);
+          }
+          return false;
         } catch (err) {
-          // Re-queue failed items so the next edit or online event retries automatically
-          batch.customers.forEach(id => pce.customers.add(id));
-          batch.technicians.forEach(id => pce.technicians.add(id));
-          batch.chemicals.forEach(id => pce.chemicals.add(id));
-          batch.invoices.forEach(id => pce.invoices.add(id));
-          batch.reports.forEach(id => pce.reports.add(id));
-          batch.route_stops.forEach(id => pce.route_stops.add(id));
-          batch.water_chemistry_readings.forEach(id => pce.water_chemistry_readings.add(id));
-          if (batch.work_orders) pce.work_orders = true;
-          if (batch.route_notes) pce.route_notes = true;
-          if (batch.stripe_config) pce.stripe_config = true;
-          if (batch.company_parameters) pce.company_parameters = true;
           state.lastCloudSyncError = err?.message || "Sync interrupted";
+          state.cloudSyncRetryStreak = (state.cloudSyncRetryStreak || 0) + 1;
           console.warn("Immediate Firestore auto-sync warning:", err);
           if (notify) toast(`Firestore sync warning: ${state.lastCloudSyncError}`, true);
           return false;
@@ -14972,7 +15222,9 @@
           if (state.activeTab === "workorders") renderWorkOrders();
           if (state.cloudAutoSyncQueued) {
             state.cloudAutoSyncQueued = false;
-            scheduleImmediateCloudAutoSync("queued", 120);
+            if (!state.lastCloudSyncError) {
+              scheduleImmediateCloudAutoSync("queued", 250);
+            }
           }
         }
       })();
@@ -15190,6 +15442,7 @@
             null,
             {
               fromCache: !fromServer,
+              isCloudListener: true,
               onNewerLocal: fromServer
                 ? localItem => {
                     if (localItem && localItem.id != null) {
@@ -15204,7 +15457,9 @@
             state.lastCloudSyncAt = syncTs;
             recordSuccessfulSync("Firestore", syncTs);
           }
-          state.lastCloudSyncError = "";
+          if (!hasPendingCloudEdits()) {
+            state.lastCloudSyncError = "";
+          }
           captureObservedSnapshot();
           saveDraftToLocal();
           state.suppressLocalAutoPush = false;
@@ -15258,9 +15513,12 @@
                   null,
                   {
                     fromCache: !fromServer,
+                    isCloudListener: true,
                     onNewerLocal: fromServer ? () => { hasNewerLocalWo = true; } : null
                   }
                 ).map(normalizeWorkOrderRecord);
+                const mergedJson = JSON.stringify(merged);
+                const remoteNormJson = JSON.stringify(normalizedRemote);
                 state.suppressLocalAutoPush = true;
                 state.workOrders = merged;
                 state.lastWorkOrdersSyncSource = !fromServer
@@ -15273,12 +15531,16 @@
                   state.lastCloudSyncAt = nowTs;
                   recordSuccessfulSync("Firestore", nowTs);
                 }
-                state.lastCloudSyncError = "";
+                if (!hasPendingCloudEdits()) {
+                  state.lastCloudSyncError = "";
+                }
                 captureObservedSnapshot();
                 saveDraftToLocal();
                 state.suppressLocalAutoPush = false;
-                if (fromServer && hasNewerLocalWo) {
+                if (fromServer && hasNewerLocalWo && mergedJson !== remoteNormJson) {
                   cloudSaveWorkOrders().catch(() => {});
+                } else if (fromServer && !hasNewerLocalWo) {
+                  clearPendingAdminEditAfterCloudSync("work_orders");
                 }
                 renderAll();
               }
@@ -15303,9 +15565,14 @@
                   null,
                   {
                     fromCache: !fromServer,
+                    isCloudListener: true,
                     onNewerLocal: fromServer ? () => { hasNewerLocalNotes = true; } : null
                   }
                 ).sort((a, b) => (Number(b.createdAtMillis || b.createdAt) || 0) - (Number(a.createdAtMillis || a.createdAt) || 0));
+                const mergedNotesJson = JSON.stringify(mergedNotes);
+                const remoteNotesNormJson = JSON.stringify(
+                  [...normalizedNotes].sort((a, b) => (Number(b.createdAtMillis || b.createdAt) || 0) - (Number(a.createdAtMillis || a.createdAt) || 0))
+                );
                 state.suppressLocalAutoPush = true;
                 state.routeNotes = mergedNotes;
                 if (fromServer) {
@@ -15315,8 +15582,10 @@
                 captureObservedSnapshot();
                 saveDraftToLocal();
                 state.suppressLocalAutoPush = false;
-                if (fromServer && hasNewerLocalNotes) {
+                if (fromServer && hasNewerLocalNotes && mergedNotesJson !== remoteNotesNormJson) {
                   cloudSaveRouteNotes().catch(() => {});
+                } else if (fromServer && !hasNewerLocalNotes) {
+                  clearPendingAdminEditAfterCloudSync("route_notes");
                 }
                 renderAll();
               }
@@ -15352,14 +15621,17 @@
 
       state.unsubs.push(onSnapshot(doc(db, "users", uid, "stripe_config", "1"), snap => {
         const fromServer = !(snap.metadata && snap.metadata.fromCache) && state.browserOnline;
-        const isPendingLocalStripe = Boolean(
-          state.pendingAdminEdits?.stripe_config || state.pendingCloudEdits?.stripe_config
-        );
+        const isPendingCloudStripe = Boolean(state.pendingCloudEdits?.stripe_config);
         if (snap.exists()) {
           const remote = { ...defaultStripe(), ...(snap.data() || {}), id: 1 };
+          const localTs = getRecordTimestamp(state.stripeConfig, "stripe_config");
+          const remoteTs = getRecordTimestamp(remote, "stripe_config");
+          if (fromServer && remoteTs >= localTs) {
+            clearPendingAdminEditAfterCloudSync("stripe_config");
+          }
           const shouldAdopt = shouldAdoptIncomingRecord(state.stripeConfig, remote, {
             editCol: "stripe_config",
-            isPendingLocal: isPendingLocalStripe,
+            isPendingLocal: isPendingCloudStripe,
             fromCache: !fromServer
           });
           if (shouldAdopt) {
@@ -15381,14 +15653,16 @@
             updateCountsAndHeader();
           } else if (fromServer && shouldPushLocalRecordToRemote(state.stripeConfig, remote, {
             editCol: "stripe_config",
-            isPendingLocal: isPendingLocalStripe
+            isPendingLocal: isPendingCloudStripe,
+            isPendingCloud: isPendingCloudStripe
           })) {
             state.pendingCloudEdits.stripe_config = true;
             scheduleImmediateCloudAutoSync("reconcile-stripe", 250);
           }
         } else if (fromServer && shouldPushLocalRecordToRemote(state.stripeConfig, null, {
           editCol: "stripe_config",
-          isPendingLocal: isPendingLocalStripe
+          isPendingLocal: isPendingCloudStripe,
+          isPendingCloud: isPendingCloudStripe
         })) {
           state.pendingCloudEdits.stripe_config = true;
           scheduleImmediateCloudAutoSync("reconcile-stripe-create", 250);
@@ -15397,24 +15671,18 @@
       state.unsubs.push(onSnapshot(doc(db, "users", uid, "settings", "chemical_parameters"), snap => {
         const fromServer = !(snap.metadata && snap.metadata.fromCache) && state.browserOnline;
         const localTs = Number(state.companyParameters?.lastUpdatedTimestamp) || 0;
-        const hasPendingLocalParams = Boolean(
-          state.pendingAdminEdits?.company_parameters || state.pendingCloudEdits?.company_parameters
-        );
+        const hasPendingCloudParams = Boolean(state.pendingCloudEdits?.company_parameters);
         if (snap.exists()) {
           const incoming = sanitizeCompanyParametersForFirestore(snap.data());
           const remoteTs = Number(incoming.lastUpdatedTimestamp) || 0;
-          // Never allow stale Firestore cache or an older cloud doc to revert a newer local edit
-          if (hasPendingLocalParams && (localTs >= remoteTs || remoteTs === 0)) {
-            if (fromServer) {
-              markCloudCollectionDirty("company_parameters");
-              scheduleImmediateCloudAutoSync("params-local-wins", 120);
-            }
-            return;
+          if (fromServer && remoteTs >= localTs) {
+            clearPendingAdminEditAfterCloudSync("company_parameters");
           }
-          if (localTs > 0 && remoteTs < localTs) {
+          // Only push local parameters when strictly newer than server (never ping-pong equal timestamps!)
+          if (localTs > remoteTs && (hasPendingCloudParams || localTs > 0)) {
             if (fromServer) {
               markCloudCollectionDirty("company_parameters");
-              scheduleImmediateCloudAutoSync("params-local-newer", 120);
+              scheduleImmediateCloudAutoSync("params-local-newer", 200);
             }
             return;
           }
@@ -15435,7 +15703,7 @@
           if (state.activeTab === "chemicals") populateChemicalParamsForm();
         } else if (fromServer && localTs > 0) {
           markCloudCollectionDirty("company_parameters");
-          scheduleImmediateCloudAutoSync("params-seed-cloud", 150);
+          scheduleImmediateCloudAutoSync("params-seed-cloud", 200);
         }
       }));
 
@@ -15462,7 +15730,7 @@
 
       // Immediately reconcile work orders/route notes & flush any local pending cloud changes on sign-in
       reconcileWorkOrdersAndNotesWithCloud(false).catch(() => {});
-      if (hasPendingCloudEdits() || hasPendingDeletes()) {
+      if (hasPendingCloudEdits() || hasPendingCloudDeletes()) {
         flushImmediateCloudAutoSync(false).catch(() => {});
       }
     }
@@ -17379,8 +17647,11 @@
           setSyncBadge("badge badge-warn", "Offline-First Mode (IndexedDB)", "Browser offline — edits are cached in IndexedDB and will auto-sync to Firestore on reconnect", "pointer");
         } else if (showActiveSync) {
           setSyncBadge("badge badge-local", "Auto-Syncing to Firestore...", "Auto-syncing changes to Firestore...", "default");
-        } else if (state.lastCloudSyncError || (!state.cloudSyncing && (hasPendingCloudEdits() || hasPendingDeletes()))) {
-          setSyncBadge("badge badge-warn", "Firestore Retry Pending — Tap to Sync", "Click to retry Firestore auto-sync now", "pointer");
+        } else if (state.lastCloudSyncError || (!state.cloudSyncing && !state.cloudAutoSyncTimer && (hasPendingCloudEdits() || hasPendingCloudDeletes()))) {
+          const detailTip = state.lastCloudSyncError
+            ? `Click to retry Firestore sync (${state.lastCloudSyncError})`
+            : "Click to retry Firestore auto-sync now";
+          setSyncBadge("badge badge-warn", "Firestore Retry Pending — Tap to Sync", detailTip, "pointer");
         } else {
           setSyncBadge("badge badge-online", "Live 2-Way Firestore Auto-Sync", "Immediate 2-way Firestore auto-sync active — click to force refresh", "pointer");
         }
@@ -27581,6 +27852,205 @@
       }
     }
 
+    async function postNetlifyDirectEmail(payload) {
+      if (!auth || !auth.currentUser) {
+        return { ok: false, unconfigured: false, needsSignIn: true, error: "Sign in with Google first." };
+      }
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 35000);
+      try {
+        const idToken = await auth.currentUser.getIdToken();
+        const res = await fetch("/.netlify/functions/send-email", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${idToken}`
+          },
+          body: JSON.stringify(payload),
+          signal: controller.signal
+        });
+        if (res.status === 404 || res.status === 405) {
+          return { ok: false, unconfigured: true };
+        }
+        const rawText = await res.text();
+        let data = null;
+        try { data = rawText ? JSON.parse(rawText) : null; } catch { data = null; }
+        if (!data || typeof data !== "object") {
+          return { ok: false, unconfigured: true };
+        }
+        return data;
+      } catch (err) {
+        return { ok: false, unconfigured: true, error: err?.message || "Netlify function unreachable." };
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    }
+
+    async function queueCloudEmailOutboxRelay({ toEmail, subject, htmlBody, plainText, category = "email", relatedId = "", onStatus = null }) {
+      const uid = state.user?.uid;
+      if (!uid || !db) {
+        return {
+          ok: false,
+          sent: false,
+          needsSignIn: true,
+          error: "Sign in with Google (top right) to send branded HTML emails directly from Netlify."
+        };
+      }
+      const cleanTo = String(toEmail || "").trim();
+      const cleanSubject = String(subject || "Rainbow Pools Unlimited LLC").replace(/[\r\n\0]+/g, " ").trim().slice(0, 290);
+      const cleanHtml = String(htmlBody || "").slice(0, 445000);
+      const cleanPlain = String(plainText || "").slice(0, 99000);
+      const jobId = `mail_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const jobRef = doc(db, "users", uid, "email_outbox", jobId);
+
+      onStatus?.(`Sending branded HTML email to ${cleanTo} via Rainbow Pools Cloud Relay...`);
+      try {
+        await setDoc(jobRef, {
+          userId: uid,
+          toEmail: cleanTo,
+          subject: cleanSubject,
+          htmlBody: cleanHtml,
+          plainText: cleanPlain,
+          category: String(category || "email").slice(0, 40),
+          relatedId: String(relatedId || "").slice(0, 120),
+          status: "PENDING",
+          source: "netlify",
+          createdAtMillis: Date.now(),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      } catch (writeErr) {
+        return {
+          ok: false,
+          sent: false,
+          error: `Could not queue branded email in Cloud Outbox: ${writeErr?.message || "Firestore permission or network error."}`
+        };
+      }
+
+      return await new Promise(resolve => {
+        let settled = false;
+        let unsub = null;
+        const finish = result => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          try { if (typeof unsub === "function") unsub(); } catch {}
+          resolve(result);
+        };
+        const timer = setTimeout(() => {
+          finish({
+            ok: true,
+            sent: false,
+            queued: true,
+            jobId,
+            transport: "cloud_relay_queued",
+            message: `Branded HTML email queued for ${cleanTo}! Keep your Rainbow Pools Android app open/online to auto-send from robert.offenbacker@gmail.com (or add SMTP_USER & SMTP_PASS in Netlify Environment Variables for instant phone-free sending).`
+          });
+        }, 25000);
+
+        try {
+          unsub = onSnapshot(jobRef, snap => {
+            if (!snap.exists()) return;
+            const d = snap.data() || {};
+            if (d.status === "PROCESSING") {
+              onStatus?.(`Rainbow Pools Android relay sending branded HTML email to ${cleanTo}...`);
+            } else if (d.status === "SENT") {
+              finish({
+                ok: true,
+                sent: true,
+                sentCount: 1,
+                senderEmail: d.senderEmail || state.phoneSenderEmail || "robert.offenbacker@gmail.com",
+                deliveredRecipient: d.deliveredRecipient || cleanTo,
+                transport: "cloud_relay"
+              });
+            } else if (d.status === "FAILED") {
+              finish({
+                ok: false,
+                sent: false,
+                error: d.errorMessage || "Android SMTP relay could not send the branded email."
+              });
+            }
+          }, err => {
+            finish({
+              ok: true,
+              sent: false,
+              queued: true,
+              jobId,
+              transport: "cloud_relay_queued",
+              message: `Queued in Cloud Outbox for ${cleanTo} (${err?.message || "waiting for relay confirmation"}).`
+            });
+          });
+        } catch {
+          finish({
+            ok: true,
+            sent: false,
+            queued: true,
+            jobId,
+            transport: "cloud_relay_queued",
+            message: `Queued in Cloud Outbox for ${cleanTo} — Android app will deliver automatically.`
+          });
+        }
+      });
+    }
+
+    async function dispatchCloudBrandedEmail({ toEmail, subject, htmlBody, plainText, category = "email", relatedId = "", senderName = "", replyTo = "", onStatus = null }) {
+      if (!auth?.currentUser && !state.user?.uid) {
+        return {
+          ok: false,
+          sent: false,
+          needsSignIn: true,
+          error: "Sign in with Google (top right) to send full branded HTML emails directly from Netlify."
+        };
+      }
+      const companyName = senderName || state.stripeConfig.companyName || "Rainbow Pools Unlimited LLC";
+      const replyEmail = replyTo || state.stripeConfig.companyEmail || state.phoneSenderEmail || "robert.offenbacker@gmail.com";
+
+      // 1. Primary Cloud Path: Netlify Serverless TLS SMTP (/.netlify/functions/send-email) — works even when phone is off
+      onStatus?.(`Dispatching full branded HTML email to ${toEmail}...`);
+      const netlifyRes = await postNetlifyDirectEmail({
+        toEmail,
+        subject,
+        htmlBody,
+        plainText,
+        senderName: companyName,
+        replyTo: replyEmail
+      });
+      if (netlifyRes && netlifyRes.ok && Number(netlifyRes.sentCount) > 0) {
+        return {
+          ok: true,
+          sent: true,
+          sentCount: Number(netlifyRes.sentCount),
+          senderEmail: netlifyRes.senderEmail || replyEmail,
+          transport: "netlify_smtp"
+        };
+      }
+      if (netlifyRes && netlifyRes.authFailed) {
+        return {
+          ok: false,
+          sent: false,
+          authFailed: true,
+          error: netlifyRes.error || "Gmail rejected Netlify SMTP credentials."
+        };
+      }
+      if (netlifyRes && !netlifyRes.unconfigured && !netlifyRes.needsSignIn && netlifyRes.error) {
+        // Real non-config error from Netlify SMTP -> still try Cloud Relay if signed in, otherwise return error
+        if (!state.user?.uid || !db) {
+          return { ok: false, sent: false, error: netlifyRes.error };
+        }
+      }
+
+      // 2. Zero-Config Fallback Path: Firestore Cloud Email Outbox Relay -> Android DirectEmailSender
+      return await queueCloudEmailOutboxRelay({
+        toEmail,
+        subject,
+        htmlBody,
+        plainText,
+        category,
+        relatedId,
+        onStatus
+      });
+    }
+
     function openOfflineBulkEmailHelper(opts, reasonText = "") {
       const bccList = (opts.recipients || []).flatMap(c => extractValidBulkEmails(c.email));
       if (!bccList.length) {
@@ -27810,18 +28280,109 @@
             buttonEl.innerHTML = origLabel;
           }
         }
-      } else {
-        await copyRichHtmlEmailToClipboard(opts);
-        const bccList = opts.recipients.flatMap(c => extractValidBulkEmails(c.email));
-        const mailtoUrl = buildPrivateBatchMailtoUrl(bccList, opts.subject, "", Boolean(opts.includeSenderEmails));
-        if (bccList.length <= 18 && mailtoUrl.length <= 1700) {
-          window.location.href = mailtoUrl;
-        } else {
-          openOfflineBulkEmailHelper(
-            opts,
-            "Open the Admin Portal using your phone's Local Wi-Fi Server URL for 1-click individual SMTP delivery, or send in safe BCC batches below."
-          );
+      } else if (state.user && db) {
+        const origLabel = buttonEl ? buttonEl.innerHTML : "";
+        const allRecipients = opts.recipients.slice();
+        const totalTarget = allRecipients.length;
+        const companyName = state.stripeConfig.companyName || "Rainbow Pools Unlimited LLC";
+        const replyEmail = state.stripeConfig.companyEmail || state.phoneSenderEmail || "robert.offenbacker@gmail.com";
+        const htmlTpl = buildServiceReportThemedNoticeHtml({ ...opts, usePlaceholders: true, useCidImage: false });
+        const fillTokens = (tpl, c) => String(tpl || "")
+          .replace(/\{\{CUSTOMER_NAME\}\}/g, esc(c.name || "Valued Customer"))
+          .replace(/\{\{CUSTOMER_ADDRESS\}\}/g, esc(c.address || ""))
+          .replace(/\{\{SERVICE_DAY\}\}/g, esc(c.serviceDayOfWeek || ""));
+        const fillPlain = (tpl, c) => String(tpl || "")
+          .replace(/\{\{CUSTOMER_NAME\}\}/g, String(c.name || "Valued Customer"))
+          .replace(/\{\{CUSTOMER_ADDRESS\}\}/g, String(c.address || ""))
+          .replace(/\{\{SERVICE_DAY\}\}/g, String(c.serviceDayOfWeek || ""));
+
+        if (buttonEl) {
+          buttonEl.disabled = true;
+          buttonEl.textContent = `Sending 1–${Math.min(10, totalTarget)} of ${totalTarget}...`;
         }
+        let totalSent = 0;
+        let totalQueued = 0;
+        let totalFailed = 0;
+        let authFailed = false;
+        const allErrors = [];
+        const failedRecipients = [];
+        try {
+          const items = allRecipients.map(c => ({
+            toEmail: c.email,
+            name: c.name,
+            subject: opts.subject,
+            htmlBody: fillTokens(htmlTpl, c),
+            plainText: fillPlain(plainTpl, c),
+            senderName: companyName,
+            replyTo: replyEmail
+          }));
+          // Try fast Netlify Serverless batch SMTP first
+          let useCloudRelay = false;
+          const CHUNK_SIZE = 10;
+          for (let start = 0; start < items.length; start += CHUNK_SIZE) {
+            const chunk = items.slice(start, start + CHUNK_SIZE);
+            if (buttonEl) buttonEl.textContent = `Sending ${start + 1}–${start + chunk.length} of ${totalTarget}...`;
+            const res = await postNetlifyDirectEmail({ items: chunk });
+            if (res && res.unconfigured) {
+              useCloudRelay = true;
+              break;
+            }
+            if (res && res.authFailed) {
+              authFailed = true;
+              allErrors.push({ email: chunk[0].toEmail, name: chunk[0].name, reason: res.error || "Netlify SMTP auth failed." });
+              totalFailed += items.length - start;
+              break;
+            }
+            totalSent += Number(res?.sentCount || 0);
+            totalFailed += Number(res?.failedCount || 0);
+            if (Array.isArray(res?.errors)) res.errors.forEach(e => allErrors.push(e));
+          }
+          if (useCloudRelay) {
+            for (let i = 0; i < items.length; i++) {
+              const item = items[i];
+              if (buttonEl) buttonEl.textContent = `Cloud Relay ${i + 1}/${totalTarget}...`;
+              const res = await queueCloudEmailOutboxRelay({
+                toEmail: item.toEmail,
+                subject: item.subject,
+                htmlBody: item.htmlBody,
+                plainText: item.plainText,
+                category: "notice"
+              });
+              if (res.sent) {
+                totalSent++;
+              } else if (res.queued) {
+                totalQueued++;
+              } else {
+                totalFailed++;
+                allErrors.push({ email: item.toEmail, name: item.name, reason: res.error || "Relay failed." });
+                failedRecipients.push(allRecipients[i]);
+              }
+            }
+          }
+          if (totalSent > 0 && totalFailed === 0 && totalQueued === 0) {
+            toast(`Sent ${totalSent} branded HTML email(s) directly from Rainbow Pools!`);
+          } else if (totalQueued > 0 && totalFailed === 0) {
+            toast(`${totalSent > 0 ? `Sent ${totalSent} and queued ` : "Queued "}${totalQueued} branded HTML email(s) in Cloud Outbox for automatic delivery!`);
+          } else {
+            showBulkEmailDeliverySummary({
+              sentCount: totalSent,
+              failedCount: totalFailed,
+              skippedCount: 0,
+              authFailed,
+              errors: allErrors.length ? allErrors : [{ email: "", name: "Batch", reason: "Could not dispatch bulk emails." }],
+              failedRecipients
+            }, opts);
+          }
+        } catch (err) {
+          toast(`Direct bulk email error: ${err.message}`, true);
+        } finally {
+          if (buttonEl) {
+            buttonEl.disabled = false;
+            buttonEl.innerHTML = origLabel;
+          }
+        }
+      } else {
+        toast("Sign in with Google (top right) to send branded HTML emails directly from Netlify.", true);
       }
     }
 
@@ -30613,12 +31174,59 @@
         }
       }
 
-      // Standalone hosted web mode (browser cannot directly open SMTP sockets without the Android Phone Wi-Fi Server)
-      await copyExactHtmlBlob(htmlDoc, plainText).catch(() => {});
-      const standaloneReason = `Repair work order completed & synced! Direct automatic SMTP sends through your Rainbow Pools Android Phone Wi-Fi Server (not currently connected to this browser). Your full HTML Repair Report w/ photos is copied to clipboard — click "Open in Email App" below to send to ${targetEmail} right now.`;
-      toast(`Repair completed! Open Email Delivery Studio to send to ${targetEmail}.`, false);
-      openRepairEmailDeliveryModal(wo, targetEmail, standaloneReason, opts.returnOpts || null);
-      return { ok: false, reason: "standalone_web_mode" };
+      // Hosted Web Portal (Netlify): send full branded HTML directly via Netlify SMTP or Cloud Email Outbox Relay
+      const origHtml = buttonEl ? buttonEl.innerHTML : "";
+      if (buttonEl) {
+        buttonEl.disabled = true;
+        buttonEl.textContent = "Sending Branded HTML...";
+      }
+      try {
+        const repairSubject = `Completed Repair Report — ${wo.category || "Pool Repair"} (${companyName})`;
+        const res = await dispatchCloudBrandedEmail({
+          toEmail: targetEmail,
+          subject: repairSubject,
+          htmlBody: htmlDoc,
+          plainText,
+          category: "repair_report",
+          relatedId: wo.id,
+          senderName: companyName
+        });
+        if (res.sent || res.queued) {
+          const now = Date.now();
+          const latest = state.workOrders.find(x => x.id === wo.id) || wo;
+          latest.serviceReport = {
+            ...ensureWorkOrderReport(latest),
+            sentToCustomerAt: now,
+            customerNotified: true,
+            lastModified: now
+          };
+          latest.lastModified = now;
+          saveDraftToLocal();
+          renderAll();
+          cloudSaveWorkOrders().catch(() => {});
+          toast(res.sent
+            ? `Sent branded HTML Repair Report to ${targetEmail} from ${res.senderEmail || "robert.offenbacker@gmail.com"}!`
+            : (res.message || `Queued branded Repair Report for ${targetEmail}!`));
+          if (opts.fromDeliveryModal) {
+            if (!returnTo360IfRequested(opts.returnOpts)) closeModal();
+          }
+          return { ok: true, method: res.transport || "cloud_direct" };
+        }
+        const reason = res.error || "Could not send branded repair report from hosted portal.";
+        toast(reason, true);
+        openRepairEmailDeliveryModal(wo, targetEmail, reason, opts.returnOpts || null);
+        return { ok: false, reason };
+      } catch (err) {
+        const reason = `Repair email error: ${err?.message || "Network error"}`;
+        toast(reason, true);
+        openRepairEmailDeliveryModal(wo, targetEmail, reason, opts.returnOpts || null);
+        return { ok: false, reason };
+      } finally {
+        if (buttonEl) {
+          buttonEl.disabled = false;
+          buttonEl.innerHTML = origHtml;
+        }
+      }
     }
 
     function openWorkOrderReportModal(woId, returnOpts = null) {
@@ -32139,9 +32747,41 @@
             btn.innerHTML = orig;
           }
         } else {
-          await copyExactHtmlBlob(htmlDoc, plainTxt).catch(() => {});
-          window.open(buildGmailComposeUrl(targetEmail, subject, plainTxt), "_blank", "noopener,noreferrer");
-          toast("Copied full 4-tier Sparkling Clean HTML & opened Gmail Web — press Paste (Ctrl+V / ⌘V) for full graphics!");
+          const orig = btn.innerHTML;
+          btn.disabled = true;
+          btn.textContent = "Sending Branded HTML...";
+          try {
+            const res = await dispatchCloudBrandedEmail({
+              toEmail: targetEmail,
+              subject,
+              htmlBody: htmlDoc,
+              plainText: plainTxt,
+              category: "service_report",
+              relatedId: r.id,
+              senderName: state.stripeConfig.companyName || "Rainbow Pools Unlimited LLC"
+            });
+            if (res.sent) {
+              r.sentToCustomerTimestamp = Date.now();
+              saveDraftToLocal();
+              renderAll();
+              toast(`Sent Sparkling Clean HTML Service Report to ${targetEmail} from ${res.senderEmail || "robert.offenbacker@gmail.com"}!`);
+              closeModal();
+              return;
+            }
+            if (res.queued) {
+              r.sentToCustomerTimestamp = Date.now();
+              saveDraftToLocal();
+              renderAll();
+              toast(res.message || `Branded HTML Service Report queued for ${targetEmail}!`);
+              return;
+            }
+            toast(res.error || "Could not dispatch branded service report email.", true);
+          } catch (err) {
+            toast(`Report email error: ${err.message}`, true);
+          } finally {
+            btn.disabled = false;
+            btn.innerHTML = orig;
+          }
         }
       });
     };
@@ -32812,6 +33452,9 @@
       const statusBadgeCls = inv.status === "PAID" ? "badge-online" : overdue ? "badge-danger" : "badge-warn";
       const statusLabel = inv.status === "PAID" ? "PAID" : overdue ? "OVERDUE" : "PENDING";
       const directSmtpLive = Boolean(state.localServer && state.directEmailReady);
+      const cloudDirectReady = Boolean(state.user && db);
+      const directBrandLive = directSmtpLive || cloudDirectReady;
+      const defaultSenderDisplay = state.phoneSenderEmail || state.stripeConfig.companyEmail || "robert.offenbacker@gmail.com";
 
       openModal(`Invoice ${inv.invoiceNumber} — ${inv.customerName}`, `
         <div style="background:#091124;border:1px solid #233356;border-radius:14px;overflow:hidden;color:#fff;">
@@ -32828,10 +33471,12 @@
               <button type="button" class="btn btn-sm sr-btn-gold" id="btn-inv-send-html">&#9993; Send Branded Invoice</button>
             </div>
           </div>
-          <div id="inv-delivery-status-box" style="padding:8px 16px;background:${directSmtpLive ? "rgba(16,185,129,0.14)" : "rgba(245,158,11,0.14)"};border-bottom:1px solid ${directSmtpLive ? "rgba(16,185,129,0.35)" : "rgba(245,158,11,0.35)"};font-size:12px;color:${directSmtpLive ? "#a7f3d0" : "#fde68a"};display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div id="inv-delivery-status-box" style="padding:8px 16px;background:${directBrandLive ? "rgba(16,185,129,0.14)" : "rgba(245,158,11,0.14)"};border-bottom:1px solid ${directBrandLive ? "rgba(16,185,129,0.35)" : "rgba(245,158,11,0.35)"};font-size:12px;color:${directBrandLive ? "#a7f3d0" : "#fde68a"};display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <span id="inv-delivery-status-msg">${directSmtpLive
-              ? "&#10003; Direct Phone Wi-Fi SMTP Active — click Send Branded Invoice for instant delivery."
-              : "Standalone Website Mode (Phone Wi-Fi SMTP not connected) — click Send Branded Invoice or Open in Gmail Web to dispatch immediately."}</span>
+              ? `&#10003; Direct Phone Wi-Fi SMTP Active — sends full branded HTML directly from ${esc(defaultSenderDisplay)}.`
+              : cloudDirectReady
+                ? `&#10003; Direct Branded HTML Dispatch Active — click Send Branded Invoice to send this exact styled invoice directly from ${esc(defaultSenderDisplay)}.`
+                : "Sign in with Google (top right) to send full branded HTML invoices directly from this page."}</span>
           </div>
           <div class="actions-row no-print" style="padding:10px 16px;background:#0e1d3d;border-bottom:1px solid #1e3a5f;justify-content:space-between;flex-wrap:wrap;gap:8px;">
             <div class="actions-row" style="gap:6px;flex-wrap:wrap;">
@@ -32840,23 +33485,31 @@
               <button type="button" class="btn btn-sm sr-btn-ghost" id="btn-inv-modal-edit">Edit Invoice</button>
             </div>
             <div class="actions-row" style="gap:6px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-sm btn-primary" id="btn-inv-open-gmail">&#9993; Open in Gmail Web</button>
               <button type="button" class="btn btn-sm sr-btn-cyan" id="btn-inv-copy-html">Copy Rich HTML</button>
-              <button type="button" class="btn btn-sm sr-btn-ghost" id="btn-inv-open-mailto">Mail App</button>
               <button type="button" class="btn btn-sm sr-btn-ghost" onclick="window.__printInvoice('${escJsAttr(inv.id)}')">Print / Save PDF</button>
+              <button type="button" class="btn btn-sm sr-btn-ghost" id="btn-inv-open-gmail">&#9993; Gmail Web</button>
+              <button type="button" class="btn btn-sm sr-btn-ghost" id="btn-inv-open-mailto">Mail App</button>
             </div>
           </div>
           <div class="sr-preview-frame" style="max-height:540px;border:0;border-radius:0;">${htmlDoc}</div>
         </div>
       `);
 
-      const setInvDeliveryBanner = (msg, isErr = false) => {
+      const setInvDeliveryBanner = (msg, isErr = false, isSuccess = false) => {
         const box = document.getElementById("inv-delivery-status-box");
         const txt = document.getElementById("inv-delivery-status-msg");
         if (box) {
-          box.style.background = isErr ? "rgba(239,68,68,0.18)" : "rgba(245,158,11,0.16)";
-          box.style.borderBottomColor = isErr ? "rgba(239,68,68,0.45)" : "rgba(245,158,11,0.45)";
-          box.style.color = isErr ? "#fecaca" : "#fde68a";
+          box.style.background = isErr
+            ? "rgba(239,68,68,0.18)"
+            : isSuccess
+              ? "rgba(16,185,129,0.18)"
+              : "rgba(14,165,233,0.16)";
+          box.style.borderBottomColor = isErr
+            ? "rgba(239,68,68,0.45)"
+            : isSuccess
+              ? "rgba(16,185,129,0.45)"
+              : "rgba(56,189,248,0.45)";
+          box.style.color = isErr ? "#fecaca" : isSuccess ? "#a7f3d0" : "#bae6fd";
         }
         if (txt) txt.textContent = msg;
       };
@@ -32954,10 +33607,44 @@
             btn.innerHTML = orig;
           }
         }
-        await copyExactHtmlBlob(htmlDoc, plainDoc).catch(() => {});
-        setInvDeliveryBanner(`Direct automatic SMTP requires the Rainbow Pools Android Phone Wi-Fi Server. Copied branded HTML Invoice — opening Gmail Web compose for ${targetEmail} (or click Mail App below).`, false);
-        toast(`Copied HTML Invoice & opening Gmail Web for ${targetEmail}!`, false);
-        window.open(buildGmailComposeUrl(targetEmail, subject, plainDoc), "_blank", "noopener,noreferrer");
+        // Hosted Web Portal (Netlify): send full branded HTML directly (Netlify SMTP -> Cloud Outbox Relay)
+        const orig = btn.innerHTML;
+        btn.disabled = true;
+        btn.textContent = "Sending Branded HTML...";
+        try {
+          const res = await dispatchCloudBrandedEmail({
+            toEmail: targetEmail,
+            subject,
+            htmlBody: htmlDoc,
+            plainText: plainDoc,
+            category: "invoice",
+            relatedId: inv.id,
+            senderName: state.stripeConfig.companyName || "Rainbow Pools Unlimited LLC",
+            onStatus: msg => setInvDeliveryBanner(msg, false, false)
+          });
+          if (res.sent) {
+            const fromLabel = res.senderEmail || defaultSenderDisplay;
+            setInvDeliveryBanner(`✓ Sent full branded HTML Invoice ${inv.invoiceNumber} to ${targetEmail} from ${fromLabel}!`, false, true);
+            toast(`Sent branded HTML Invoice ${inv.invoiceNumber} to ${targetEmail} from ${fromLabel}!`);
+            closeModal();
+            return;
+          }
+          if (res.queued) {
+            setInvDeliveryBanner(res.message || `Branded HTML Invoice queued in Cloud Outbox for ${targetEmail}.`, false, true);
+            toast(res.message || `Queued branded Invoice ${inv.invoiceNumber} for automatic delivery!`, false);
+            return;
+          }
+          const errMsg = res.error || "Could not send branded invoice email from Netlify.";
+          setInvDeliveryBanner(errMsg, true, false);
+          toast(errMsg, true);
+        } catch (err) {
+          const errMsg = `Invoice email error: ${err?.message || "Network error"}`;
+          setInvDeliveryBanner(errMsg, true, false);
+          toast(errMsg, true);
+        } finally {
+          btn.disabled = false;
+          btn.innerHTML = orig;
+        }
       });
     };
 
@@ -33648,6 +34335,8 @@
         }
       }
       if (state.user && db) {
+        state.cloudSyncRetryStreak = 0;
+        state.lastCloudSyncError = "";
         flushImmediateCloudAutoSync(true).catch(() => {});
         reconcileWorkOrdersAndNotesWithCloud(false).catch(() => {});
       } else if (!state.localServer && auth) {
@@ -37636,10 +38325,11 @@
       if (!swRuntimeState.supported || !swRuntimeState.secureContext) return;
       if (window.location.protocol === "file:") return;
       try {
-        const reg = await navigator.serviceWorker.register("./sw.js", { scope: "./" });
+        const reg = await navigator.serviceWorker.register("./sw.js", { scope: "./", updateViaCache: "none" });
         swRuntimeState.registration = reg;
         swRuntimeState.error = "";
         swRuntimeState.status = reg.active ? "Active" : (reg.installing ? "Installing..." : "Registered");
+        reg.update().catch(() => {});
 
         reg.addEventListener("updatefound", () => {
           const nextWorker = reg.installing;
@@ -37648,7 +38338,7 @@
             if (nextWorker.state === "installed") {
               if (navigator.serviceWorker.controller) {
                 nextWorker.postMessage({ type: "SKIP_WAITING" });
-                toast("Dashboard update cached for offline use!");
+                toast("Dashboard update installed — refreshing...");
               }
               refreshServiceWorkerStats();
             } else if (nextWorker.state === "activated") {
@@ -37659,14 +38349,12 @@
 
         navigator.serviceWorker.addEventListener("controllerchange", () => {
           refreshServiceWorkerStats();
-          if (!state.session.unlocked && isPrivateLanHostname()) {
-            try {
-              if (!sessionStorage.getItem("rp_sw_reloaded_v29")) {
-                sessionStorage.setItem("rp_sw_reloaded_v29", "1");
-                window.location.reload();
-              }
-            } catch {}
-          }
+          try {
+            if (!sessionStorage.getItem("rp_sw_reloaded_v40")) {
+              sessionStorage.setItem("rp_sw_reloaded_v40", "1");
+              window.location.reload();
+            }
+          } catch {}
         });
 
         await navigator.serviceWorker.ready;
@@ -37821,7 +38509,7 @@
       });
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible" && state.user && db) {
-          if (hasPendingCloudEdits() || hasPendingDeletes()) {
+          if (hasPendingCloudEdits() || hasPendingCloudDeletes()) {
             flushImmediateCloudAutoSync(false).catch(() => {});
           }
           if (state.activeTab === "workorders") {
@@ -39585,7 +40273,7 @@
           const toEmail = String(cust?.email || "").trim();
           const html = formatBrandedProposalHtmlWeb(wo, wo.estimateBreakdown, cust?.address || "");
           const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-          const shouldAutoSend = Boolean(opts.autoEmail) && Boolean(toEmail) && Boolean(state.localServer);
+          const shouldAutoSend = Boolean(opts.autoEmail) && Boolean(toEmail) && Boolean(state.localServer || (state.user && db));
           openModal(`Branded Proposal — ${wo.estimateBreakdown.proposalNumber || wo.category}`, `
             <div style="display:flex;flex-direction:column;gap:12px;">
               <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
@@ -39688,41 +40376,58 @@
             return { ok: false, sent: false, toEmail, error: errMsg };
           }
 
-          if (opts.auto || opts.skipMailtoFallback) {
-            toast(`Proposal saved! Connect your Android phone server to auto-email ${toEmail} directly.`);
-            return { ok: false, sent: false, toEmail, error: "Android phone server not connected." };
-          }
-
-          // Standalone cloud portal (no Android phone Wi-Fi SMTP server connected): fallback to mailto composer
+          // Hosted Web Portal (Netlify): send full branded HTML proposal directly (never plain-text mailto)
           const eb = wo.estimateBreakdown;
           const propNo = eb.proposalNumber || generateProposalNumber(eb.estimateId, eb.createdAtMillis);
-          const subject = encodeURIComponent(`Proposal ${propNo}: ${wo.category} — ${brand.companyName}`);
-          const bodyText = [
+          const isSigned = Boolean(opts.isSignedConfirmation || eb.signedByName);
+          const subjectStr = isSigned
+            ? `Signed Approval Confirmation — Proposal ${propNo}: ${wo.category} — ${brand.companyName}`
+            : `Proposal ${propNo}: ${wo.category} — ${brand.companyName}`;
+          const propHtml = formatBrandedProposalHtmlWeb(wo, eb, cust?.address || "");
+          const propPlain = [
             `Hi ${wo.customerName},`,
             ``,
-            `Here is your official repair proposal (${propNo}) for ${wo.category}:`,
+            `Here is your official ${isSigned ? "signed " : ""}repair proposal (${propNo}) for ${wo.category}:`,
             eb.equipmentSummary ? `Target Equipment: ${eb.equipmentSummary}` : null,
             `Total Proposal Investment: ${fmtMoney(eb.suggestedSellingPrice || wo.estimate)}`,
             `Payment Schedule: ${eb.depositPercent || 50}% deposit upon approval, balance upon completion.`,
             `Valid Until: ${eb.proposalValidUntilDate || defaultValidUntilDate(14)}`,
             ``,
-            `Reply to approve or sign via your Customer Portal.`,
             `${brand.companyName} • ${brand.companyPhone}`
           ].filter(Boolean).join("\n");
-          if (eb.approvalStatus === "DRAFT") {
-            eb.approvalStatus = "SENT_TO_CUSTOMER";
-            eb.updatedAtMillis = Date.now();
-            wo.lastModified = adminNow(wo.lastModified);
-            if (estUi.draft && estUi.draft.workOrderId === wo.id) {
-              estUi.draft.approvalStatus = "SENT_TO_CUSTOMER";
+
+          const senderFallback = state.phoneSenderEmail || brand.companyEmail || "robert.offenbacker@gmail.com";
+          toast(`${opts.auto ? "Auto-sending" : "Sending"} ${isSigned ? "signed " : ""}branded HTML proposal to ${toEmail}...`);
+          const cloudRes = await dispatchCloudBrandedEmail({
+            toEmail,
+            subject: subjectStr,
+            htmlBody: propHtml,
+            plainText: propPlain,
+            category: "proposal",
+            relatedId: wo.id,
+            senderName: brand.companyName
+          });
+          if (cloudRes.sent || cloudRes.queued) {
+            if (eb.approvalStatus === "DRAFT") {
+              eb.approvalStatus = "SENT_TO_CUSTOMER";
+              eb.updatedAtMillis = Date.now();
+              wo.lastModified = adminNow(wo.lastModified);
+              if (estUi.draft && estUi.draft.workOrderId === wo.id) {
+                estUi.draft.approvalStatus = "SENT_TO_CUSTOMER";
+              }
+              saveDraftToLocal();
+              cloudSaveWorkOrders().catch(() => {});
+              renderAll();
             }
-            saveDraftToLocal();
-            cloudSaveWorkOrders().catch(() => {});
-            renderAll();
+            const senderLabel = cloudRes.senderEmail || senderFallback;
+            toast(cloudRes.sent
+              ? `${isSigned ? "Signed branded" : "Branded"} HTML proposal emailed to ${toEmail} from ${senderLabel}!`
+              : (cloudRes.message || `Branded HTML proposal queued for ${toEmail}!`));
+            return { ok: true, sent: Boolean(cloudRes.sent || cloudRes.queued), toEmail, senderLabel };
           }
-          window.location.href = `mailto:${encodeURIComponent(toEmail)}?subject=${subject}&body=${encodeURIComponent(bodyText)}`;
-          toast(`Opened email composer for ${toEmail} (connect Android Wi-Fi server for direct SMTP send).`);
-          return { ok: true, sent: true, toEmail };
+          const errMsg = cloudRes.error || "Could not send branded proposal email from hosted portal.";
+          toast(errMsg, true);
+          return { ok: false, sent: false, toEmail, error: errMsg };
         }
 
         function openSignatureCaptureModal(woId) {

@@ -1785,6 +1785,7 @@ class PoolRepository(
     private var authStateListener: FirebaseAuth.AuthStateListener? = null
     private var activeListeningUid: String? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val emailOutboxRelay by lazy { com.example.util.FirestoreEmailOutboxRelay(context) }
 
     init {
         prefs.registerOnSharedPreferenceChangeListener(companyPrefsListener)
@@ -6619,6 +6620,7 @@ class PoolRepository(
                 } else {
                     attachUserCloudListeners(uid)
                     listenToCompanyParameters(uid)
+                    emailOutboxRelay.startForUser(uid)
                     scope.launch {
                         runCatching { syncWorkOrdersWithCloudAndLocal() }
                         runCatching { syncPendingDataNow() }
@@ -6638,6 +6640,7 @@ class PoolRepository(
     }
 
     private fun detachUserCloudListeners() {
+        emailOutboxRelay.stop()
         synchronized(listenerLock) {
             userCloudListeners.forEach { runCatching { it.remove() } }
             userCloudListeners.clear()

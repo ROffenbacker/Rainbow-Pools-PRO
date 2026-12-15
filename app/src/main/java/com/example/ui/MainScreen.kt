@@ -135,7 +135,6 @@ import com.example.ui.components.AdminPortalDoorOverlay
 import com.example.ui.components.BiometricLockOverlay
 import com.example.ui.components.IntelligentEstimatingEngineDialog
 import com.example.ui.components.LiveWeatherRadarDialog
-import com.example.ui.components.MajorWeatherAlertBanner
 import com.example.ui.components.RemovableGeminiCornerPopup
 import com.example.util.LiveWeatherService
 import com.example.util.LiveWeatherSnapshot
@@ -232,7 +231,6 @@ fun MainScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showAccountDialog by remember { mutableStateOf(false) }
     var showWeatherRadarDialog by remember { mutableStateOf(false) }
-    var dismissedWeatherAlertSig by remember { mutableStateOf("") }
     var pendingSyncAfterGoogleSignIn by remember { mutableStateOf(false) }
     var isConnectingGoogle by remember { mutableStateOf(false) }
     var googleConnectError by remember { mutableStateOf<String?>(null) }
@@ -676,9 +674,6 @@ fun MainScreen(
     }
 
     val isFullScreenAdmin = destination == NavigationDestination.ADMIN_ROUTES && hasAdminAccess
-    val activeMajorAlerts = remember(liveWeather) { liveWeather?.majorAlerts.orEmpty() }
-    val currentAlertSignature = remember(activeMajorAlerts) { activeMajorAlerts.joinToString("|") { it.id } }
-    val showMajorAlertBanner = activeMajorAlerts.isNotEmpty() && currentAlertSignature != dismissedWeatherAlertSig && !isFullScreenAdmin
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isTablet = maxWidth >= 600.dp
@@ -763,13 +758,6 @@ fun MainScreen(
 
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         Column(modifier = Modifier.fillMaxSize()) {
-                            if (showMajorAlertBanner) {
-                                MajorWeatherAlertBanner(
-                                    alerts = activeMajorAlerts,
-                                    onOpenRadar = { showWeatherRadarDialog = true },
-                                    onDismiss = { dismissedWeatherAlertSig = currentAlertSignature }
-                                )
-                            }
                             ScreenContent(
                                 destination = destination,
                                 currentUserId = currentUserId,
@@ -801,13 +789,6 @@ fun MainScreen(
                         .padding(innerPadding)
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
-                        if (showMajorAlertBanner) {
-                            MajorWeatherAlertBanner(
-                                alerts = activeMajorAlerts,
-                                onOpenRadar = { showWeatherRadarDialog = true },
-                                onDismiss = { dismissedWeatherAlertSig = currentAlertSignature }
-                            )
-                        }
                         ScreenContent(
                             destination = destination,
                             currentUserId = currentUserId,

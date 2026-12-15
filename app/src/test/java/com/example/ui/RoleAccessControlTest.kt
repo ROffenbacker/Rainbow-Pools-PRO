@@ -209,6 +209,8 @@ class RoleAccessControlTest {
         composeRule.onNodeWithTag("admin_chem_logs_space_card").assertIsDisplayed()
 
         // Open a specific sub-menu (Team & PINs) and return cleanly to Admin Menu
+        composeRule.onNodeWithTag("admin_menu_lazy_column")
+            .performScrollToNode(hasTestTag("admin_menu_card_techs"))
         composeRule.onNodeWithTag("admin_menu_card_techs").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Field Service Technicians").assertIsDisplayed()
@@ -223,6 +225,42 @@ class RoleAccessControlTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("pool_water_header").assertIsDisplayed()
         composeRule.onNodeWithTag("bottom_nav_bar").assertIsDisplayed()
+    }
+
+    @Test
+    fun `routeScreenUsesCalendarDayPickerInsteadOfDayStripAndHidesLargeWeatherBanner`() {
+        val app = ApplicationProvider.getApplicationContext<PoolApplication>()
+        val db = app.database
+        val alexTech = Technician(id = "t_cal", name = "Alex Tech", truckNumber = "Truck #2", isLead = false, isActive = true)
+        runBlocking(Dispatchers.IO) {
+            db.technicianDao().insertTechnicians(listOf(alexTech))
+        }
+        val viewModel = MainViewModel(app)
+        viewModel.unlockAppBiometricSuccess()
+        viewModel.authenticateTechnician(alexTech)
+
+        composeRule.setContent {
+            MyApplicationTheme {
+                MainScreen(
+                    viewModel = viewModel,
+                    onTriggerBiometric = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Bulky day-of-week chip row and large red weather banner are gone
+        composeRule.onNodeWithTag("day_selector_row").assertDoesNotExist()
+        composeRule.onNodeWithTag("major_weather_alert_banner").assertDoesNotExist()
+
+        // Compact calendar icon day picker is visible and switches route day cleanly
+        composeRule.onNodeWithTag("route_day_calendar_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("route_day_calendar_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("route_day_picker_menu").assertIsDisplayed()
+        composeRule.onNodeWithTag("day_chip_Friday").performClick()
+        composeRule.waitForIdle()
+        assertEquals("Friday", viewModel.selectedDay.value)
     }
 
     @Test

@@ -55,6 +55,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -65,6 +70,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -251,51 +257,14 @@ fun RouteScreen(
         }
     }
 
+    var showDayPickerMenu by remember { mutableStateOf(false) }
+
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize().testTag("route_screen_lazy_column"),
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Day selector tabs with Checked-Off counts
-        item {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth().testTag("day_selector_row")
-            ) {
-                items(daysOfWeek, key = { it }) { day ->
-                    val isSelected = day.trim().equals(selectedDay.trim(), ignoreCase = true)
-                    val isToday = day.trim().equals(todayDayName, ignoreCase = true)
-                    val (stopCount, doneForDay) = dayChipCounts[day] ?: (0 to 0)
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { viewModel.setSelectedDay(day) },
-                        label = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = if (isToday) "$day • Today" else day,
-                                    fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal
-                                )
-                                if (stopCount > 0) {
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = if (doneForDay > 0) "($doneForDay/$stopCount ✓)" else "($stopCount)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (doneForDay == stopCount) Color(0xFF15803D) else Color.Unspecified,
-                                        fontWeight = if (doneForDay > 0) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                }
-                            }
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        ),
-                        modifier = Modifier.testTag("day_chip_$day")
-                    )
-                }
-            }
-        }
 
         // Per-Technician Route Filter & Checked-Off Status Row (for Lead / Admin)
         if (hasAdminAccess && allTechnicians.isNotEmpty()) {
@@ -390,49 +359,163 @@ fun RouteScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            text = "$selectedDay Stops",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (isViewingToday) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { showDayPickerMenu = true }
+                                .padding(vertical = 2.dp, horizontal = 2.dp)
+                                .testTag("route_day_picker_trigger")
+                        ) {
                             Surface(
+                                onClick = { showDayPickerMenu = true },
+                                shape = RoundedCornerShape(10.dp),
                                 color = MaterialTheme.colorScheme.primaryContainer,
-                                shape = RoundedCornerShape(4.dp),
-                                modifier = Modifier.testTag("route_today_badge")
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(36.dp)
+                                    .testTag("route_day_calendar_button")
                             ) {
-                                Text(
-                                    text = "TODAY",
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 9.sp,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.CalendarMonth,
+                                        contentDescription = "Choose route day",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "$selectedDay Stops",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Open day selector",
+                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            if (isViewingToday) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    shape = RoundedCornerShape(4.dp),
+                                    modifier = Modifier.testTag("route_today_badge")
+                                ) {
+                                    Text(
+                                        text = "TODAY",
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 9.sp,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            if (trackingState.isTracking) {
+                                Surface(
+                                    color = if (isDark) Color(0xFF064E3B) else Color(0xFFDCFCE7),
+                                    shape = RoundedCornerShape(4.dp)
+                                ) {
+                                    Text(
+                                        text = "GPS LIVE",
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 9.sp,
+                                        color = if (isDark) Color(0xFF6EE7B7) else Color(0xFF15803D),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
                             }
                         }
-                        if (trackingState.isTracking) {
-                            Surface(
-                                color = if (isDark) Color(0xFF064E3B) else Color(0xFFDCFCE7),
-                                shape = RoundedCornerShape(4.dp)
-                            ) {
-                                Text(
-                                    text = "GPS LIVE",
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 9.sp,
-                                    color = if (isDark) Color(0xFF6EE7B7) else Color(0xFF15803D),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+
+                        DropdownMenu(
+                            expanded = showDayPickerMenu,
+                            onDismissRequest = { showDayPickerMenu = false },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.testTag("route_day_picker_menu")
+                        ) {
+                            daysOfWeek.forEach { day ->
+                                val isSelected = day.trim().equals(selectedDay.trim(), ignoreCase = true)
+                                val isToday = day.trim().equals(todayDayName, ignoreCase = true)
+                                val (stopCount, doneForDay) = dayChipCounts[day] ?: (0 to 0)
+                                val allDayCompleted = stopCount > 0 && doneForDay == stopCount
+                                DropdownMenuItem(
+                                    modifier = Modifier
+                                        .background(
+                                            if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                            else Color.Transparent
+                                        )
+                                        .testTag("day_chip_$day"),
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = when {
+                                                allDayCompleted -> Icons.Default.CheckCircle
+                                                isToday -> Icons.Default.CalendarToday
+                                                else -> Icons.Default.CalendarMonth
+                                            },
+                                            contentDescription = null,
+                                            tint = when {
+                                                allDayCompleted -> Color(0xFF15803D)
+                                                isSelected || isToday -> MaterialTheme.colorScheme.primary
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    text = {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = day,
+                                                fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                            )
+                                            if (isToday) {
+                                                Surface(
+                                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                                    shape = RoundedCornerShape(4.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "TODAY",
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.Black,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.weight(1f))
+                                            Text(
+                                                text = when {
+                                                    stopCount == 0 -> "0 stops"
+                                                    doneForDay > 0 -> "$doneForDay/$stopCount ✓"
+                                                    else -> "$stopCount ${if (stopCount == 1) "stop" else "stops"}"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (doneForDay > 0 || isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (allDayCompleted) Color(0xFF15803D) else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        viewModel.setSelectedDay(day)
+                                        showDayPickerMenu = false
+                                    }
                                 )
                             }
                         }
