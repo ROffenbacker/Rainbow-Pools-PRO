@@ -2,6 +2,11 @@
   command = ""
   publish = "public"
 
+# SMTP_USER is the public business sender address (shown on the site and in
+# emails), so it is not a secret. SMTP_PASS remains protected by secrets scanning.
+[build.environment]
+  SECRETS_SCAN_OMIT_KEYS = "SMTP_USER"
+
 [functions]
   directory = "netlify/functions"
   node_bundler = "esbuild"
