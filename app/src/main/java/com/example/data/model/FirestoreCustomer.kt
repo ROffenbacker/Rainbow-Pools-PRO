@@ -26,6 +26,10 @@ data class FirestoreCustomer(
     val stopOrder: Int = 1,
     val assignedTechnician: String = "Robert Offenbacker",
     val isActive: Boolean = true,
+    val tenantId: String = TenantConstants.FOUNDING_TENANT_ID,
+    val propertyType: String = PropertyType.RESIDENTIAL.name,
+    val commercialFacilityName: String = "",
+    val pumpRoomCode: String = "",
     val lastModified: Long = 0L,
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null
@@ -53,6 +57,10 @@ data class FirestoreCustomer(
         assignedTechnician = assignedTechnician,
         isActive = isActive,
         syncStatus = syncStatus,
+        tenantId = tenantId.ifBlank { TenantConstants.FOUNDING_TENANT_ID },
+        propertyType = propertyType.ifBlank { PropertyType.RESIDENTIAL.name },
+        commercialFacilityName = commercialFacilityName,
+        pumpRoomCode = pumpRoomCode,
         lastModified = lastModified.takeIf { it > 0L }
             ?: updatedAt?.toDate()?.time
             ?: createdAt?.toDate()?.time
@@ -81,6 +89,10 @@ fun Customer.toFirestoreCustomer(userId: String): FirestoreCustomer = FirestoreC
     stopOrder = stopOrder,
     assignedTechnician = assignedTechnician,
     isActive = isActive,
+    tenantId = tenantId.ifBlank { TenantConstants.FOUNDING_TENANT_ID },
+    propertyType = propertyType.ifBlank { PropertyType.RESIDENTIAL.name },
+    commercialFacilityName = commercialFacilityName,
+    pumpRoomCode = pumpRoomCode,
     lastModified = lastModified
 )
 
@@ -118,6 +130,10 @@ fun DocumentSnapshot.toFirestoreCustomerOrNull(fallbackUserId: String = ""): Fir
         stopOrder = (get("stopOrder") as? Number)?.toInt() ?: 1,
         assignedTechnician = getString("assignedTechnician")?.takeIf { it.isNotBlank() } ?: "Robert Offenbacker",
         isActive = getBoolean("isActive") ?: true,
+        tenantId = getString("tenantId")?.takeIf { it.isNotBlank() } ?: TenantConstants.FOUNDING_TENANT_ID,
+        propertyType = getString("propertyType")?.takeIf { it.isNotBlank() } ?: PropertyType.RESIDENTIAL.name,
+        commercialFacilityName = getString("commercialFacilityName") ?: "",
+        pumpRoomCode = getString("pumpRoomCode") ?: "",
         lastModified = rawLastMod,
         createdAt = estCreatedAt,
         updatedAt = estUpdatedAt

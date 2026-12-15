@@ -86,13 +86,31 @@ class CustomerManagementViewModel(
         _mutationState.value = CustomerMutationState.Idle
     }
 
+    private suspend fun resolveCustomerCoordinates(customer: FirestoreCustomer): FirestoreCustomer {
+        val cleanAddress = com.example.util.AddressAutocompleteService.sanitizeAddress(customer.address)
+        val needsGeocode = cleanAddress.isNotBlank() &&
+            com.example.util.AddressAutocompleteService.isMissingOrDefaultCoordinate(customer.latitude, customer.longitude)
+        if (!needsGeocode) {
+            return if (cleanAddress != customer.address) customer.copy(address = cleanAddress) else customer
+        }
+        val geocoded = runCatching {
+            com.example.util.AddressAutocompleteService.geocodeAddress(cleanAddress)
+        }.getOrNull()
+        return customer.copy(
+            address = cleanAddress.ifBlank { customer.address.trim() },
+            latitude = geocoded?.latitude ?: if (customer.latitude != 0.0) customer.latitude else com.example.util.AddressAutocompleteService.DEFAULT_BIAS_LAT,
+            longitude = geocoded?.longitude ?: if (customer.longitude != 0.0) customer.longitude else com.example.util.AddressAutocompleteService.DEFAULT_BIAS_LON
+        )
+    }
+
     fun addCustomer(customer: FirestoreCustomer) {
         viewModelScope.launch {
             _mutationState.value = CustomerMutationState.Saving
-            repository.addCustomer(currentUserId, customer)
+            val resolved = resolveCustomerCoordinates(customer)
+            repository.addCustomer(currentUserId, resolved)
                 .onSuccess {
                     _mutationState.value = CustomerMutationState.Success(
-                        "Added ${customer.name.trim()} to $storageLabel"
+                        "Added ${resolved.name.trim()} to $storageLabel"
                     )
                 }
                 .onFailure { error ->
@@ -106,10 +124,11 @@ class CustomerManagementViewModel(
     fun updateCustomer(customer: FirestoreCustomer) {
         viewModelScope.launch {
             _mutationState.value = CustomerMutationState.Saving
-            repository.updateCustomer(currentUserId, customer)
+            val resolved = resolveCustomerCoordinates(customer)
+            repository.updateCustomer(currentUserId, resolved)
                 .onSuccess {
                     _mutationState.value = CustomerMutationState.Success(
-                        "Updated ${customer.name.trim()} in $storageLabel"
+                        "Updated ${resolved.name.trim()} in $storageLabel"
                     )
                 }
                 .onFailure { error ->

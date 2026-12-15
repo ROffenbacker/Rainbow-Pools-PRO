@@ -114,6 +114,14 @@ class LocalNoGoogleAuthTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Device-Local Mode (No Google Account Required)").assertIsDisplayed()
         composeRule.onNodeWithTag("account_dialog_google_signin_btn").assertIsDisplayed()
+        composeRule.onNodeWithText("Close").performClick()
+        composeRule.waitForIdle()
+
+        // Tapping header cloud upload button when signed out also opens the Google Sign-In prompt for 1-tap upload
+        composeRule.onNodeWithTag("top_action_cloud_sync").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Device-Local Mode (No Google Account Required)").assertIsDisplayed()
+        composeRule.onNodeWithText("Connect Google & Upload").assertIsDisplayed()
     }
 
     @Test

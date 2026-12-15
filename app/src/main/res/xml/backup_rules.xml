@@ -4,5 +4,10 @@
     <include domain="database" path="pool_pro_crm.db-wal"/>
     <include domain="database" path="pool_pro_crm.db-shm"/>
     <include domain="file" path="."/>
+    <exclude domain="file" path="crm_auto_backup.json"/>
+    <exclude domain="file" path="local_ssl"/>
     <include domain="sharedpref" path="."/>
+    <exclude domain="sharedpref" path="rainbow_email_prefs.xml"/>
+    <exclude domain="sharedpref" path="rainbow_local_ssl_tokens_enc.xml"/>
+    <exclude domain="sharedpref" path="rainbow_local_ssl_tokens_priv.xml"/>
 </full-backup-content>

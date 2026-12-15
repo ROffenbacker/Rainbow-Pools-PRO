@@ -55,6 +55,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.model.FirestoreCustomer
 import com.example.data.model.Technician
+import com.example.ui.components.PoolEquipmentSelectorSection
 
 private val ROUTE_DAYS = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
 private val POOL_SYSTEMS = listOf("Chlorine", "Saltwater", "Mineral")
@@ -102,6 +103,21 @@ fun AdminCustomerFormDialog(
     }
     var notes by rememberSaveable(initialCustomer?.id) { mutableStateOf(initialCustomer?.notes ?: "") }
     var isActive by rememberSaveable(initialCustomer?.id) { mutableStateOf(initialCustomer?.isActive ?: true) }
+    var resolvedLat by remember(initialCustomer?.id) {
+        mutableStateOf(
+            initialCustomer?.latitude?.takeIf {
+                !com.example.util.AddressAutocompleteService.isMissingOrDefaultCoordinate(it, initialCustomer.longitude)
+            }
+        )
+    }
+    var resolvedLon by remember(initialCustomer?.id) {
+        mutableStateOf(
+            initialCustomer?.longitude?.takeIf {
+                !com.example.util.AddressAutocompleteService.isMissingOrDefaultCoordinate(initialCustomer.latitude, it)
+            }
+        )
+    }
+    var resolvedSource by remember(initialCustomer?.id) { mutableStateOf<String?>(null) }
 
     var techMenuExpanded by remember { mutableStateOf(false) }
 
@@ -175,15 +191,27 @@ fun AdminCustomerFormDialog(
                             .fillMaxWidth()
                             .testTag("admin_cust_input_name")
                     )
-                    OutlinedTextField(
-                        value = address,
-                        onValueChange = { address = it },
-                        label = { Text("Service Address *") },
+                    com.example.ui.components.AddressAutocompleteField(
+                        address = address,
+                        onAddressChange = { next ->
+                            address = next
+                            resolvedLat = null
+                            resolvedLon = null
+                            resolvedSource = null
+                        },
+                        onLocationResolved = { formatted, lat, lon, source ->
+                            address = formatted
+                            resolvedLat = lat
+                            resolvedLon = lon
+                            resolvedSource = source
+                        },
+                        label = "Service Address *",
                         isError = addressError != null && address.isNotEmpty(),
-                        supportingText = addressError?.let { { Text(it) } },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("admin_cust_input_address")
+                        errorText = addressError,
+                        verifiedLatitude = resolvedLat,
+                        verifiedLongitude = resolvedLon,
+                        verifiedSource = resolvedSource,
+                        testTag = "admin_cust_input_address"
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -359,13 +387,10 @@ fun AdminCustomerFormDialog(
                                 .testTag("admin_cust_input_pet")
                         )
                     }
-                    OutlinedTextField(
-                        value = equipmentNotes,
-                        onValueChange = { equipmentNotes = it },
-                        label = { Text("Equipment Specs") },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("admin_cust_input_equipment")
+                    PoolEquipmentSelectorSection(
+                        equipmentNotes = equipmentNotes,
+                        onEquipmentNotesChange = { equipmentNotes = it },
+                        testTagPrefix = "admin_cust_equip"
                     )
                     OutlinedTextField(
                         value = notes,
@@ -424,14 +449,22 @@ fun AdminCustomerFormDialog(
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
                         onClick = {
+                            val cleanAddress = com.example.util.AddressAutocompleteService.sanitizeAddress(address)
+                            val addressChanged = initialCustomer != null &&
+                                !com.example.util.AddressAutocompleteService.sanitizeAddress(initialCustomer.address)
+                                    .equals(cleanAddress, ignoreCase = true)
+                            val saveLat = resolvedLat ?: if (addressChanged) 0.0 else (initialCustomer?.latitude ?: 0.0)
+                            val saveLon = resolvedLon ?: if (addressChanged) 0.0 else (initialCustomer?.longitude ?: 0.0)
                             val base = initialCustomer ?: FirestoreCustomer(
-                                latitude = 27.9506,
-                                longitude = -82.4572
+                                latitude = saveLat,
+                                longitude = saveLon
                             )
                             onSave(
                                 base.copy(
                                     name = name.trim(),
-                                    address = address.trim(),
+                                    address = cleanAddress,
+                                    latitude = saveLat,
+                                    longitude = saveLon,
                                     phone = phone.trim(),
                                     email = email.trim(),
                                     poolGallons = parsedGallons ?: 15000,

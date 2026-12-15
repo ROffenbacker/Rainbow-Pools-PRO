@@ -12,10 +12,47 @@
 #   public *;
 #}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Keep line numbers & clean source file attribute for crash diagnostics
+-keepattributes SourceFile,LineNumberTable,Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations
+-renamesourcefileattribute SourceFile
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Firestore & Room data models (preserve fields/constructors for CustomClassMapper & Room)
+-keep class com.example.data.model.** { *; }
+-keep class com.example.data.local.** { *; }
+-keep @androidx.annotation.Keep class * { *; }
+-keepclassmembers class * {
+    @androidx.annotation.Keep *;
+    @com.google.firebase.firestore.PropertyName *;
+    @com.google.firebase.firestore.DocumentId *;
+    @com.google.firebase.firestore.ServerTimestamp *;
+}
+
+# JavaMail / Android Activation (SMTP direct email dispatch)
+-keep class javax.mail.** { *; }
+-keep class com.sun.mail.** { *; }
+-keep class javax.activation.** { *; }
+-keep class com.sun.activation.** { *; }
+-dontwarn javax.mail.**
+-dontwarn com.sun.mail.**
+-dontwarn javax.activation.**
+-dontwarn java.awt.**
+-dontwarn java.beans.**
+
+# Jetpack Credential Manager & Google Identity
+-keep class androidx.credentials.** { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }
+
+# Firebase AI Logic & App Check
+-keep class com.google.firebase.ai.** { *; }
+-keep class com.google.firebase.appcheck.** { *; }
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**
+
+# AndroidX WorkManager workers instantiated via reflection
+-keep class com.example.service.OfflineSyncWorker { *; }
+-keep class * extends androidx.work.CoroutineWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+
+

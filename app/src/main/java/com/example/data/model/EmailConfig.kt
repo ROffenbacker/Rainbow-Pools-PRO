@@ -57,14 +57,24 @@ data class EmailConfig(
     val useSsl: Boolean = EmailProviderPreset.GMAIL.defaultUseSsl,
     val appPassword: String = "",
     val directSendEnabled: Boolean = true,
-    val providerPreset: EmailProviderPreset = EmailProviderPreset.GMAIL
+    val providerPreset: EmailProviderPreset = EmailProviderPreset.GMAIL,
+    val allowAdminEmailInBulk: Boolean = false
 ) {
     val isConfiguredForDirectSend: Boolean
-        get() = directSendEnabled &&
-            senderEmail.trim().contains("@") &&
-            appPassword.isNotBlank() &&
-            smtpHost.isNotBlank() &&
-            smtpPort > 0
+        get() {
+            val cleanSender = senderEmail.trim()
+            val atIdx = cleanSender.indexOf('@')
+            val dotAfterAt = if (atIdx > 0) cleanSender.indexOf('.', atIdx + 1) else -1
+            val validSender = atIdx > 0 &&
+                dotAfterAt > atIdx + 1 &&
+                dotAfterAt < cleanSender.length - 1 &&
+                !cleanSender.any { it.isWhitespace() }
+            return directSendEnabled &&
+                validSender &&
+                appPassword.replace(" ", "").isNotBlank() &&
+                smtpHost.trim().isNotBlank() &&
+                smtpPort in 1..65535
+        }
 
     companion object {
         const val DEFAULT_SENDER_EMAIL = "Robert.Offenbacker@gmail.com"

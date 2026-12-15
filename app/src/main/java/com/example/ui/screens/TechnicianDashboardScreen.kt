@@ -63,6 +63,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -101,6 +102,8 @@ import com.example.data.model.Technician
 import com.example.data.model.TechnicianWeeklySummary
 import com.example.data.model.WeeklyTargetMode
 import com.example.ui.MainViewModel
+import com.example.ui.NavigationDestination
+import com.example.ui.components.TechnicianProfileDialog
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -123,8 +126,88 @@ fun TechnicianDashboardScreen(
     val includeSaturday by viewModel.includeSaturdayTarget.collectAsState()
     val hasAdminAccess by viewModel.hasAdminAccess.collectAsState()
 
+    val allCustomers by viewModel.allCustomers.collectAsState()
+    val allRouteStops by viewModel.allRouteStops.collectAsState()
+    val allReports by viewModel.visibleReports.collectAsState()
+    var activeProfileTech by remember { mutableStateOf<Technician?>(null) }
+    var techToEdit by remember { mutableStateOf<Technician?>(null) }
+    var techToChangePin by remember { mutableStateOf<Technician?>(null) }
+
     BackHandler {
         onNavigateBack()
+    }
+
+    activeProfileTech?.let { profileTech ->
+        TechnicianProfileDialog(
+            technician = profileTech,
+            allCustomers = allCustomers,
+            allRouteStops = allRouteStops,
+            allReports = allReports,
+            hasAdminAccess = hasAdminAccess,
+            onDismiss = { activeProfileTech = null },
+            onJumpToTechRoute = { techName ->
+                viewModel.setRouteTechFilter(techName)
+                viewModel.navigateTo(NavigationDestination.ROUTE)
+            },
+            onSelectCustomer = { cust -> viewModel.openCustomerProfile(cust) },
+            onEditTechnician = if (hasAdminAccess) { { techToEdit = profileTech } } else null,
+            onChangePin = if (hasAdminAccess) { { techToChangePin = profileTech } } else null
+        )
+    }
+
+    techToEdit?.let { editing ->
+        TechnicianEditDialog(
+            technician = editing,
+            title = "Edit Technician Details",
+            onDismiss = { techToEdit = null },
+            onSave = { updatedTech ->
+                viewModel.saveTechnician(updatedTech)
+                techToEdit = null
+            }
+        )
+    }
+
+    techToChangePin?.let { targetTech ->
+        var newPin by remember(targetTech.id) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { techToChangePin = null },
+            title = { Text("Change PIN for ${targetTech.name}", fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    Text("Enter a new 4-digit numeric login PIN:")
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = newPin,
+                        onValueChange = { if (it.length <= 4 && it.all { c -> c.isDigit() }) newPin = it },
+                        label = { Text("New 4-Digit PIN") },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword
+                        ),
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dashboard_change_pin_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.saveTechnician(targetTech.copy(pin = newPin))
+                        techToChangePin = null
+                    },
+                    enabled = newPin.length == 4,
+                    modifier = Modifier.testTag("dashboard_save_pin_button")
+                ) {
+                    Text("Save PIN")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { techToChangePin = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     TechnicianDashboardContent(
@@ -142,6 +225,7 @@ fun TechnicianDashboardScreen(
         onShiftWeek = { viewModel.shiftDashboardWeek(it) },
         onResetWeekToCurrent = { viewModel.resetDashboardWeekToCurrent() },
         onSelectTechFilter = { viewModel.setDashboardTechFilter(it) },
+        onOpenTechProfile = { tech -> activeProfileTech = tech },
         onUpdateTargetSettings = { newGoal, newMode, newIncludeSat ->
             viewModel.setDailyPoolTarget(newGoal)
             viewModel.setWeeklyTargetMode(newMode)
@@ -177,7 +261,8 @@ fun TechnicianDashboardContent(
     onOpenCustomerProfile: (Customer) -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
-    hasAdminAccess: Boolean = currentTechnician.isLead
+    hasAdminAccess: Boolean = currentTechnician.isLead,
+    onOpenTechProfile: (Technician) -> Unit = {}
 ) {
     var showEditTargetDialog by remember { mutableStateOf(false) }
 
@@ -301,10 +386,9 @@ fun TechnicianDashboardContent(
                             .fillMaxWidth()
                             .background(
                                 Brush.linearGradient(
-                                    colors = listOf(
-                                        Color(0xFF0B1F4D),
-                                        Color(0xFF026AA7),
-                                        Color(0xFF009CDE)
+                                    colors = com.example.ui.theme.resolveCardHeroGradientColors(
+                                        com.example.ui.theme.LocalAppThemeMode.current,
+                                        com.example.ui.theme.LocalIsDarkTheme.current
                                     )
                                 )
                             )
@@ -398,14 +482,40 @@ fun TechnicianDashboardContent(
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     val viewerLabel = summary.technicianFilterName ?: "All Technicians"
-                                    Text(
-                                        text = viewerLabel,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFE0F7FA),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    val inspectedTech = allTechnicians.firstOrNull {
+                                        it.name.equals(techFilter, ignoreCase = true)
+                                    } ?: currentTechnician
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = viewerLabel,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFFE0F7FA),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        Surface(
+                                            onClick = { onOpenTechProfile(inspectedTech) },
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = Color.White.copy(alpha = 0.2f),
+                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                                            modifier = Modifier.testTag("dashboard_open_tech_profile_btn")
+                                        ) {
+                                            Text(
+                                                text = "360° Profile",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
                                     Text(
                                         text = "${summary.totalServiced} of ${summary.totalTarget} pools",
                                         style = MaterialTheme.typography.headlineSmall,
@@ -565,7 +675,7 @@ fun TechnicianDashboardContent(
                         title = "Today",
                         value = "${summary.todayServiced}/${summary.todayTarget}",
                         subtitle = if (summary.todayServiced >= summary.todayTarget && summary.todayTarget > 0) "Goal hit" else "Pools done",
-                        accentColor = Color(0xFF0288D1),
+                        accentColor = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("kpi_today_progress")
@@ -1243,18 +1353,23 @@ private fun DayBreakdownCard(
 
             // Serviced Pools List
             if (day.servicedPools.isNotEmpty()) {
+                val isDark = com.example.ui.theme.LocalIsDarkTheme.current
                 Text(
                     text = "Completed Pools (${day.servicedPools.size})",
                     style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF15803D)
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (isDark) Color(0xFF34D399) else Color(0xFF15803D)
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     day.servicedPools.forEach { pool ->
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFFF0FDF4),
-                            border = BorderStroke(1.dp, Color(0xFFBBF7D0)),
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isDark) Color(0xFF064E3B).copy(alpha = 0.35f) else Color(0xFFF0FDF4),
+                            border = BorderStroke(
+                                1.75.dp,
+                                if (isDark) Color(0xFF34D399).copy(alpha = 0.72f) else Color(0xFF16A34A).copy(alpha = 0.75f)
+                            ),
+                            shadowElevation = 3.dp,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -1262,25 +1377,33 @@ private fun DayBreakdownCard(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.CheckCircle,
-                                    contentDescription = "Serviced",
-                                    tint = Color(0xFF16A34A),
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (isDark) Color(0xFF059669) else Color(0xFF16A34A),
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Filled.CheckCircle,
+                                            contentDescription = "Serviced",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
+                                }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = pool.customerName,
                                         style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF14532D),
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (isDark) Color(0xFFD1FAE5) else Color(0xFF14532D),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = "${pool.sourceLabel} • ${timeFormatter.format(Date(pool.timestamp))}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFF166534)
+                                        color = if (isDark) Color(0xFF6EE7B7) else Color(0xFF166534)
                                     )
                                 }
                             }
@@ -1291,56 +1414,71 @@ private fun DayBreakdownCard(
 
             // Remaining Pending Pools
             if (day.pendingCustomers.isNotEmpty()) {
+                val isDark = com.example.ui.theme.LocalIsDarkTheme.current
+                val themeMode = com.example.ui.theme.LocalAppThemeMode.current
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 Text(
                     text = "Remaining Scheduled (${day.pendingCustomers.size})",
                     style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.primary
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     day.pendingCustomers.forEach { customer ->
+                        val vTheme = getCustomerVisualTheme(customer, isDark, themeMode)
                         Surface(
                             onClick = { onOpenCustomerProfile(customer) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                1.75.dp,
+                                vTheme.borderColor.copy(alpha = if (isDark) 0.80f else 0.82f)
+                            ),
+                            shadowElevation = 3.dp,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(vTheme.cardTint, MaterialTheme.colorScheme.surface)
+                                        )
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Schedule,
-                                    contentDescription = "Scheduled",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = vTheme.primaryColor,
+                                    border = BorderStroke(1.dp, vTheme.accentStripe),
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "#${customer.stopOrder}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Black,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = customer.name,
                                         style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "Stop #${customer.stopOrder} • ${customer.poolGallons} gal",
+                                        text = "${customer.poolType} • ${"%,d".format(customer.poolGallons)} gal",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = vTheme.onContainer,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { onLogWaterChemistry(customer) },
-                                    modifier = Modifier.minimumInteractiveComponentSize()
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.WaterDrop,
-                                        contentDescription = "Log Water Chemistry",
-                                        tint = MaterialTheme.colorScheme.secondary
                                     )
                                 }
                                 FilledTonalButton(

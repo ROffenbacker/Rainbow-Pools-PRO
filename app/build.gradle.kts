@@ -18,8 +18,8 @@ android {
     applicationId = "com.aistudio.poolcrm.vqrkz"
     minSdk = 24
     targetSdk = 36
-    versionCode = 19
-    versionName = "19.0"
+    versionCode = 146
+    versionName = "146.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     val envProps = Properties().apply {
@@ -29,10 +29,17 @@ android {
         envFile.inputStream().use { load(it) }
       }
     }
-    manifestPlaceholders["MAPS_API_KEY"] =
+    val resolvedMapsApiKey = (
       System.getenv("MAPS_API_KEY")?.takeIf { it.isNotBlank() }
         ?: envProps.getProperty("MAPS_API_KEY")?.takeIf { it.isNotBlank() }
-        ?: "MY_MAPS_API_KEY"
+        ?: ""
+      ).trim().takeUnless { it == "MY_MAPS_API_KEY" || it.startsWith("YOUR_") } ?: ""
+    manifestPlaceholders["MAPS_API_KEY"] = resolvedMapsApiKey.ifBlank { "UNCONFIGURED" }
+    buildConfigField(
+      "String",
+      "OPTIONAL_MAPS_API_KEY",
+      "\"${resolvedMapsApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+    )
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -57,6 +64,7 @@ android {
     release {
       isCrunchPngs = false
       isMinifyEnabled = false
+      isShrinkResources = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -76,7 +84,12 @@ android {
     compose = true
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      all { it.jvmArgs("--add-opens=java.base/java.net=ALL-UNNAMED") }
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = false
@@ -142,7 +155,7 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
-  // implementation(libs.okhttp)
+  implementation(libs.okhttp)
   implementation(libs.androidx.fragment.ktx)
   implementation(libs.androidx.biometric)
   implementation(libs.play.services.location)
@@ -150,6 +163,7 @@ dependencies {
   implementation(libs.maps.compose)
   implementation(libs.android.mail)
   implementation(libs.android.activation)
+  implementation(libs.androidx.work.runtime.ktx)
   // implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
@@ -164,8 +178,52 @@ dependencies {
   androidTestImplementation(libs.androidx.runner)
   debugImplementation(libs.androidx.compose.ui.test.manifest)
   debugImplementation(libs.androidx.compose.ui.tooling)
-  "ksp"(libs.androidx.room.compiler)
+  "kspDebug"(libs.androidx.room.compiler)
+  "kspRelease"(libs.androidx.room.compiler)
   // "ksp"(libs.moshi.kotlin.codegen)
+}
+
+class KspAwtExceptionGuard : org.gradle.api.Action<org.gradle.api.Task>, java.io.Serializable {
+  override fun execute(task: org.gradle.api.Task) {
+    install()
+  }
+
+  companion object {
+    private val safeHandler = Thread.UncaughtExceptionHandler { thread, throwable ->
+      val isBenignKspAwtTeardown =
+        thread.name.startsWith("AWT-EventQueue") &&
+          throwable is NullPointerException &&
+          (throwable.message?.contains("ksp.com.intellij.openapi") == true ||
+            throwable.stackTrace.any { it.className.startsWith("ksp.com.intellij.") })
+      if (!isBenignKspAwtTeardown) {
+        System.err.println("Exception in thread \"${thread.name}\" $throwable")
+        throwable.printStackTrace(System.err)
+      }
+    }
+
+    fun install() {
+      if (Thread.getDefaultUncaughtExceptionHandler() !== safeHandler) {
+        Thread.setDefaultUncaughtExceptionHandler(safeHandler)
+      }
+      Thread.getAllStackTraces().keys
+        .filter { it.name.startsWith("AWT-EventQueue") }
+        .forEach { awtThread ->
+          if (awtThread.uncaughtExceptionHandler !== safeHandler) {
+            awtThread.uncaughtExceptionHandler = safeHandler
+          }
+        }
+    }
+  }
+}
+
+KspAwtExceptionGuard.install()
+
+tasks.matching { it.name.startsWith("ksp") }.configureEach {
+  doFirst(KspAwtExceptionGuard())
+}
+
+composeCompiler {
+  includeTraceMarkers = false
 }
 
 tasks.withType<Test> {

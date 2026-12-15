@@ -36,9 +36,9 @@ data class CompanyChemicalParameters(
     // Salt bag weight reference
     val saltBagWeightLbs: Int = 40,
 
-    // Audit metadata
+    // Audit metadata (0L indicates an unedited default so real user edits always win sync)
     val updatedBy: String = "Robert Offenbacker",
-    val lastUpdatedTimestamp: Long = System.currentTimeMillis()
+    val lastUpdatedTimestamp: Long = 0L
 ) {
 
     // ==================== FORMATTERS ====================
@@ -265,28 +265,34 @@ data class CompanyChemicalParameters(
     }
 
     fun toMap(): Map<String, Any> {
+        val safeTargetCl = (targetChlorine.takeIf { it.isFinite() } ?: 3.0).coerceIn(0.0, 20.0)
+        val safeTargetPh = (targetPh.takeIf { it.isFinite() } ?: 7.4).coerceIn(5.0, 9.0)
+        val safeTargetAlk = targetAlkalinity.coerceIn(0, 500)
+        val safeTargetSalt = targetSalt.coerceIn(0, 10000)
+        val safeTargetCya = targetCya.coerceIn(0, 300)
+        val safeSaltBagLbs = saltBagWeightLbs.coerceIn(1, 200)
         return mapOf(
-            "liquidChlorineUnit" to liquidChlorineUnit,
-            "muriaticAcidUnit" to muriaticAcidUnit,
-            "shockUnit" to shockUnit,
-            "saltUnit" to saltUnit,
-            "bakingSodaUnit" to bakingSodaUnit,
-            "algaecideUnit" to algaecideUnit,
-            "chlorineStepGal" to chlorineStepGal,
-            "chlorineStepOz" to chlorineStepOz,
-            "acidStepGal" to acidStepGal,
-            "acidStepOz" to acidStepOz,
-            "shockStepLbs" to shockStepLbs,
-            "saltStepBags" to saltStepBags,
-            "bakingSodaStepLbs" to bakingSodaStepLbs,
-            "targetChlorine" to targetChlorine,
-            "targetPh" to targetPh,
-            "targetAlkalinity" to targetAlkalinity,
-            "targetSalt" to targetSalt,
-            "targetCya" to targetCya,
-            "saltBagWeightLbs" to saltBagWeightLbs,
-            "updatedBy" to updatedBy,
-            "lastUpdatedTimestamp" to lastUpdatedTimestamp
+            "liquidChlorineUnit" to liquidChlorineUnit.trim().take(16).ifBlank { "gal" },
+            "muriaticAcidUnit" to muriaticAcidUnit.trim().take(16).ifBlank { "gal" },
+            "shockUnit" to shockUnit.trim().take(16).ifBlank { "lbs" },
+            "saltUnit" to saltUnit.trim().take(16).ifBlank { "bags" },
+            "bakingSodaUnit" to bakingSodaUnit.trim().take(16).ifBlank { "lbs" },
+            "algaecideUnit" to algaecideUnit.trim().take(16).ifBlank { "oz" },
+            "chlorineStepGal" to (chlorineStepGal.takeIf { it.isFinite() && it > 0.0 } ?: 0.25),
+            "chlorineStepOz" to (chlorineStepOz.takeIf { it.isFinite() && it > 0.0 } ?: 16.0),
+            "acidStepGal" to (acidStepGal.takeIf { it.isFinite() && it > 0.0 } ?: 0.25),
+            "acidStepOz" to (acidStepOz.takeIf { it.isFinite() && it > 0.0 } ?: 8.0),
+            "shockStepLbs" to (shockStepLbs.takeIf { it.isFinite() && it > 0.0 } ?: 1.0),
+            "saltStepBags" to (saltStepBags.takeIf { it.isFinite() && it > 0.0 } ?: 1.0),
+            "bakingSodaStepLbs" to (bakingSodaStepLbs.takeIf { it.isFinite() && it > 0.0 } ?: 1.0),
+            "targetChlorine" to safeTargetCl,
+            "targetPh" to safeTargetPh,
+            "targetAlkalinity" to safeTargetAlk,
+            "targetSalt" to safeTargetSalt,
+            "targetCya" to safeTargetCya,
+            "saltBagWeightLbs" to safeSaltBagLbs,
+            "updatedBy" to updatedBy.trim().take(120).ifBlank { "Robert Offenbacker" },
+            "lastUpdatedTimestamp" to lastUpdatedTimestamp.coerceAtLeast(0L)
         )
     }
 
@@ -316,7 +322,7 @@ data class CompanyChemicalParameters(
                     targetCya = json.optInt("targetCya", 50),
                     saltBagWeightLbs = json.optInt("saltBagWeightLbs", 40),
                     updatedBy = json.optString("updatedBy", "Robert Offenbacker"),
-                    lastUpdatedTimestamp = json.optLong("lastUpdatedTimestamp", System.currentTimeMillis())
+                    lastUpdatedTimestamp = json.optLong("lastUpdatedTimestamp", 0L).coerceAtLeast(0L)
                 )
             } catch (e: Exception) {
                 CompanyChemicalParameters()
@@ -345,7 +351,7 @@ data class CompanyChemicalParameters(
                 targetCya = (map["targetCya"] as? Number)?.toInt() ?: 50,
                 saltBagWeightLbs = (map["saltBagWeightLbs"] as? Number)?.toInt() ?: 40,
                 updatedBy = (map["updatedBy"] as? String) ?: "Robert Offenbacker",
-                lastUpdatedTimestamp = (map["lastUpdatedTimestamp"] as? Number)?.toLong() ?: System.currentTimeMillis()
+                lastUpdatedTimestamp = ((map["lastUpdatedTimestamp"] as? Number)?.toLong() ?: 0L).coerceAtLeast(0L)
             )
         }
     }

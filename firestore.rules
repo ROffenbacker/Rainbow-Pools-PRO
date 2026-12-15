@@ -2,193 +2,187 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isAuthenticated() {
-      return request.auth != null;
-    }
-
-    function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
-    }
-
-    function isValidId(id) {
-      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
-    }
-
-    function incoming() {
-      return request.resource.data;
-    }
-
-    function existing() {
-      return resource.data;
-    }
-
-    function isValidCustomer(data, userId) {
-      return data.userId is string && data.userId == userId
-        && (!('id' in data) || (data.id is string && data.id.size() >= 1 && data.id.size() <= 128))
-        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
-        && data.address is string && data.address.size() >= 1 && data.address.size() <= 250
-        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
-        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
-        && (!('latitude' in data) || ((data.latitude is int || data.latitude is float) && data.latitude >= -90.0 && data.latitude <= 90.0))
-        && (!('longitude' in data) || ((data.longitude is int || data.longitude is float) && data.longitude >= -180.0 && data.longitude <= 180.0))
-        && (!('gateCode' in data) || (data.gateCode is string && data.gateCode.size() <= 60))
-        && (!('petWarning' in data) || (data.petWarning is string && data.petWarning.size() <= 160))
-        && (!('poolGallons' in data) || (data.poolGallons is int && data.poolGallons >= 0 && data.poolGallons <= 500000))
-        && (!('poolType' in data) || (data.poolType is string && data.poolType.size() <= 40))
-        && (!('surfaceType' in data) || (data.surfaceType is string && data.surfaceType.size() <= 40))
-        && (!('equipmentNotes' in data) || (data.equipmentNotes is string && data.equipmentNotes.size() <= 500))
-        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
-        && (!('monthlyRate' in data) || ((data.monthlyRate is int || data.monthlyRate is float) && data.monthlyRate >= 0.0 && data.monthlyRate <= 100000.0))
-        && (!('serviceDayOfWeek' in data) || (data.serviceDayOfWeek is string && data.serviceDayOfWeek.size() <= 30))
-        && (!('stopOrder' in data) || (data.stopOrder is int && data.stopOrder >= 0 && data.stopOrder <= 500))
-        && (!('assignedTechnician' in data) || (data.assignedTechnician is string && data.assignedTechnician.size() <= 100))
-        && (!('isActive' in data) || data.isActive is bool)
-        && (!('lastModified' in data) || (data.lastModified is int && data.lastModified >= 0))
-        && (!('createdAt' in data) || (data.createdAt is timestamp && data.createdAt <= request.time))
-        && (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
-    }
-
-    function isValidReport(data, userId) {
-      return data.userId == userId
-        && data.id is string
-        && data.customerId is string
-        && data.customerName is string;
-    }
-
-    function isValidInvoice(data, userId) {
-      return data.userId == userId
-        && data.id is string
-        && data.customerId is string
-        && (data.amount is int || data.amount is float);
-    }
-
-    function isValidChemical(data, userId) {
-      return data.userId == userId
-        && data.id is string
-        && data.name is string;
-    }
-
-    function isValidTech(data, userId) {
-      return data.userId == userId
-        && data.id is string
-        && data.name is string
-        && data.pin is string;
-    }
-
-    function isValidWaterChemistryReading(data, userId) {
-      return data.userId is string && data.userId == userId
-        && data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128
-        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
-        && (!('poolGallons' in data) || (data.poolGallons is int && data.poolGallons >= 0 && data.poolGallons <= 500000))
-        && (!('poolType' in data) || (data.poolType is string && data.poolType.size() <= 40))
-        && (data.ph is int || data.ph is float) && data.ph >= 0.0 && data.ph <= 14.0
-        && (data.freeChlorine is int || data.freeChlorine is float) && data.freeChlorine >= 0.0 && data.freeChlorine <= 50.0
-        && data.totalAlkalinity is int && data.totalAlkalinity >= 0 && data.totalAlkalinity <= 500
-        && (!('technicianName' in data) || (data.technicianName is string && data.technicianName.size() <= 100))
-        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
-        && (!('statusSummary' in data) || (data.statusSummary is string && data.statusSummary.size() <= 60))
-        && data.createdAt is timestamp && data.createdAt <= request.time
-        && data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
     match /users/{userId} {
-      allow read, write: if isOwner(userId);
+      allow read, write: if request.auth.uid == userId;
 
       match /customers/{customerId} {
-        allow get: if isOwner(userId) && isValidId(customerId);
-        allow list: if isOwner(userId);
-        allow create: if isOwner(userId)
-          && isValidId(customerId)
-          && incoming().keys().hasAll(['userId', 'name', 'address'])
-          && incoming().keys().hasOnly([
-            'id', 'userId', 'name', 'phone', 'email', 'address',
-            'latitude', 'longitude', 'gateCode', 'petWarning',
-            'poolGallons', 'poolType', 'surfaceType', 'equipmentNotes',
-            'notes', 'monthlyRate', 'serviceDayOfWeek', 'stopOrder',
-            'assignedTechnician', 'isActive', 'lastModified',
-            'createdAt', 'updatedAt'
-          ])
-          && isValidCustomer(incoming(), userId);
-        allow update: if isOwner(userId)
-          && isValidId(customerId)
-          && isValidCustomer(incoming(), userId)
-          && incoming().userId == existing().userId
-          && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
-          && incoming().diff(existing()).affectedKeys().hasOnly([
-            'id', 'name', 'phone', 'email', 'address',
-            'latitude', 'longitude', 'gateCode', 'petWarning',
-            'poolGallons', 'poolType', 'surfaceType', 'equipmentNotes',
-            'notes', 'monthlyRate', 'serviceDayOfWeek', 'stopOrder',
-            'assignedTechnician', 'isActive', 'lastModified', 'updatedAt'
-          ]);
-        allow delete: if isOwner(userId) && isValidId(customerId);
-      }
-
-      match /service_reports/{reportId} {
-        allow read: if isOwner(userId);
-        allow create, update: if isOwner(userId) && isValidReport(request.resource.data, userId);
-        allow delete: if isOwner(userId);
-      }
-
-      match /invoices/{invoiceId} {
-        allow read: if isOwner(userId);
-        allow create, update: if isOwner(userId) && isValidInvoice(request.resource.data, userId);
-        allow delete: if isOwner(userId);
-      }
-
-      match /chemicals/{chemId} {
-        allow read: if isOwner(userId);
-        allow create, update: if isOwner(userId) && isValidChemical(request.resource.data, userId);
-        allow delete: if isOwner(userId);
-      }
-
-      match /technicians/{techId} {
-        allow read: if isOwner(userId);
-        allow create, update: if isOwner(userId) && isValidTech(request.resource.data, userId);
-        allow delete: if isOwner(userId);
-      }
-
-      match /route_stops/{stopId} {
-        allow read, write: if isOwner(userId);
-      }
-
-      match /stripe_config/{docId} {
-        allow read, write: if isOwner(userId);
-      }
-
-      match /backups/{backupDoc} {
-        allow read, write: if isOwner(userId);
-
-        match /{subCollection}/{itemId} {
-          allow read, write: if isOwner(userId);
-        }
+        allow read, delete: if request.auth.uid == userId;
+        allow create, update: if request.auth.uid == userId
+          && request.resource.data.userId == userId
+          && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 120
+          && request.resource.data.address is string && request.resource.data.address.size() >= 1 && request.resource.data.address.size() <= 250
+          && request.resource.data.get('poolGallons', 0) >= 0 && request.resource.data.get('monthlyRate', 0) >= 0
+          && request.resource.data.keys().hasOnly(['id','userId','tenantId','name','phone','email','address','latitude','longitude','gateCode','petWarning','poolGallons','poolType','surfaceType','equipmentNotes','notes','monthlyRate','serviceDayOfWeek','stopOrder','assignedTechnician','assignedTechnicianId','propertyType','commercialFacilityName','pumpRoomCode','isActive','syncStatus','lastModified','createdAt','updatedAt'])
+          && (resource == null || (request.resource.data.userId == resource.data.get('userId', userId) && request.resource.data.get('createdAt', resource.data.get('createdAt', 0)) == resource.data.get('createdAt', request.resource.data.get('createdAt', 0))));
       }
 
       match /water_chemistry_readings/{readingId} {
-        allow get: if isOwner(userId) && isValidId(readingId);
-        allow list: if isOwner(userId);
-        allow create: if isOwner(userId)
-          && isValidId(readingId)
-          && incoming().keys().hasAll(['userId', 'customerId', 'customerName', 'ph', 'freeChlorine', 'totalAlkalinity', 'createdAt', 'updatedAt'])
-          && incoming().keys().hasOnly(['userId', 'customerId', 'customerName', 'poolGallons', 'poolType', 'ph', 'freeChlorine', 'totalAlkalinity', 'technicianName', 'notes', 'statusSummary', 'createdAt', 'updatedAt'])
-          && isValidWaterChemistryReading(incoming(), userId);
-        allow update: if isOwner(userId)
-          && isValidId(readingId)
-          && isValidWaterChemistryReading(incoming(), userId)
-          && incoming().userId == existing().userId
-          && incoming().customerId == existing().customerId
-          && incoming().createdAt == existing().createdAt
-          && incoming().diff(existing()).affectedKeys().hasOnly(['customerName', 'poolGallons', 'poolType', 'ph', 'freeChlorine', 'totalAlkalinity', 'technicianName', 'notes', 'statusSummary', 'updatedAt']);
-        allow delete: if isOwner(userId) && isValidId(readingId);
+        allow read, delete: if request.auth.uid == userId;
+        allow create: if request.auth.uid == userId && request.resource.data.userId == userId
+          && request.resource.data.ph >= 0 && request.resource.data.ph <= 14
+          && request.resource.data.freeChlorine >= 0 && request.resource.data.freeChlorine <= 50
+          && request.resource.data.totalAlkalinity >= 0 && request.resource.data.totalAlkalinity <= 500
+          && request.resource.data.keys().hasOnly(['userId','customerId','customerName','poolGallons','poolType','ph','freeChlorine','totalAlkalinity','technicianName','notes','statusSummary','createdAt','updatedAt']);
+        allow update: if request.auth.uid == userId && request.resource.data.userId == resource.data.userId
+          && request.resource.data.customerId == resource.data.customerId && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.ph >= 0 && request.resource.data.ph <= 14
+          && request.resource.data.freeChlorine >= 0 && request.resource.data.freeChlorine <= 50
+          && request.resource.data.totalAlkalinity >= 0 && request.resource.data.totalAlkalinity <= 500
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['customerName','poolGallons','poolType','ph','freeChlorine','totalAlkalinity','technicianName','notes','statusSummary','updatedAt']);
+      }
+
+      match /settings/{sid} {
+        allow get: if request.auth.uid == userId && sid in ['chemical_parameters','ai_gateway','ai_gateway_usage'];
+        allow create, update: if request.auth.uid == userId && sid == 'chemical_parameters'
+          && request.resource.data.get('targetPh', 7.4) >= 5 && request.resource.data.get('targetPh', 7.4) <= 9
+          && request.resource.data.keys().hasOnly(['liquidChlorineUnit','muriaticAcidUnit','shockUnit','saltUnit','bakingSodaUnit','algaecideUnit','chlorineStepGal','chlorineStepOz','acidStepGal','acidStepOz','shockStepLbs','saltStepBags','bakingSodaStepLbs','targetChlorine','targetPh','targetAlkalinity','targetSalt','targetCya','saltBagWeightLbs','updatedBy','lastUpdatedTimestamp']);
+        allow create, update: if request.auth.uid == userId && sid in ['ai_gateway','ai_gateway_usage'] && request.resource.data.get('secretKey', '') == '';
+      }
+
+      match /tech_live_locations/{techId} {
+        allow read, delete: if request.auth.uid == userId;
+        allow create, update: if request.auth.uid == userId && request.resource.data.userId == userId
+          && request.resource.data.latitude >= -90 && request.resource.data.latitude <= 90
+          && request.resource.data.longitude >= -180 && request.resource.data.longitude <= 180
+          && request.resource.data.keys().hasOnly(['userId','technicianId','technicianName','latitude','longitude','speedMph','totalMilesDrivenToday','isTrackingActive','lastUpdatedTimestamp']);
+      }
+
+      match /backups/{bdoc} {
+        allow read, delete: if request.auth.uid == userId && bdoc in ['desktop_state','latest'];
+        allow create, update: if request.auth.uid == userId && bdoc == 'desktop_state' && request.resource.data.get('userId', userId) == userId
+          && request.resource.data.keys().hasOnly(['userId','workOrdersJson','routeNotesJson','route_notes','routeNotesUpdatedAt','updatedAtMillis','updatedAt']);
+        allow create, update: if request.auth.uid == userId && bdoc == 'latest'
+          && request.resource.data.get('syncMode', 'FULL_BATCH') in ['FULL_BATCH','DELTA_BATCH']
+          && request.resource.data.get('platformUpgradesJson', '').size() <= 250000
+          && request.resource.data.keys().hasOnly(['lastBackupTimestamp','customerCount','reportCount','invoiceCount','chemicalCount','technicianCount','routeStopCount','waterChemistryCount','bodyOfWaterCount','poolEquipmentCount','workOrdersCount','workOrdersJson','routeNotesCount','routeNotesJson','companyParametersJson','directFundingJson','weeklyTargetsJson','platformUpgradesJson','syncMode','uploadedDeltaCount','backupBy','status']);
+
+        match /{sub}/{itemId} {
+          allow read, delete: if request.auth.uid == userId && bdoc == 'latest' && sub in ['customers','reports','service_reports','invoices','chemicals','technicians','route_stops','stripe_config','water_chemistry_readings','bodies_of_water','pool_equipment','service_qa_reviews','automation_rules','automation_executions'];
+          allow create, update: if request.auth.uid == userId && bdoc == 'latest' && sub in ['customers','reports','service_reports','invoices','chemicals','technicians','route_stops','stripe_config','water_chemistry_readings','bodies_of_water','pool_equipment','service_qa_reviews','automation_rules','automation_executions']
+            && request.resource.data.get('secretKey', '') == '' && !('smtpPassword' in request.resource.data) && !('appPassword' in request.resource.data);
+        }
+      }
+
+      match /chat_channels/{channelId} {
+        allow read, delete: if request.auth.uid == userId;
+        allow create: if request.auth.uid == userId && request.resource.data.userId == userId
+          && request.resource.data.keys().hasOnly(['userId','tenantId','name','channelType','topic','createdById','createdByName','memberIds','memberNames','lastMessagePreview','lastMessageSender','lastMessageAt','createdAtMillis','updatedAt']);
+        allow update: if request.auth.uid == userId && request.resource.data.userId == resource.data.userId && request.resource.data.createdAtMillis == resource.data.createdAtMillis
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','topic','memberIds','memberNames','lastMessagePreview','lastMessageSender','lastMessageAt','updatedAt']);
+      }
+
+      match /chat_messages/{messageId} {
+        allow read, delete: if request.auth.uid == userId;
+        allow create: if request.auth.uid == userId && request.resource.data.userId == userId && request.resource.data.text is string && request.resource.data.text.size() <= 1000
+          && request.resource.data.keys().hasOnly(['userId','tenantId','channelId','senderId','senderName','senderTruck','text','replyToMessageId','replyToSender','replyToPreview','reactions','timestampMillis','updatedAt']);
+        allow update: if request.auth.uid == userId && request.resource.data.userId == resource.data.userId && request.resource.data.timestampMillis == resource.data.timestampMillis
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions','updatedAt']);
+      }
+
+      match /{col}/{docId} {
+        allow read, delete: if request.auth.uid == userId && col in ['service_reports','invoices','chemicals','technicians','route_stops','route_dispatch','bodies_of_water','pool_equipment','service_qa_reviews','automation_rules','automation_executions','stripe_config','tenant_memberships'];
+        allow create, update: if request.auth.uid == userId && col in ['service_reports','invoices','chemicals','technicians','route_stops','route_dispatch','bodies_of_water','pool_equipment','service_qa_reviews','automation_rules','automation_executions','stripe_config','tenant_memberships']
+          && request.resource.data.get('userId', userId) == userId
+          && (resource == null || request.resource.data.get('userId', userId) == resource.data.get('userId', userId))
+          && request.resource.data.get('secretKey', '') == '' && !('smtpPassword' in request.resource.data)
+          && request.resource.data.get('amount', 0) >= 0 && request.resource.data.get('photoDataUrl', '').size() <= 250000
+          && request.resource.data.get('pH', 7.4) >= 0 && request.resource.data.get('pH', 7.4) <= 14;
       }
     }
 
-    match /company_settings/{settingId} {
-      allow read, write: if isAuthenticated();
+    match /tenants/{tenantId} {
+      allow get: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.status == 'ACTIVE';
+      allow read, write: if get(/databases/$(database)/documents/platform_admin/access/admins/$(request.auth.uid)).data.isActive == true;
+      allow create: if request.resource.data.id == tenantId && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.get('isFoundingTenant', false) == false
+        && request.resource.data.get('subscriptionTier', 'SOLO') == 'SOLO'
+        && request.resource.data.get('subscriptionStatus', 'TRIALING') == 'TRIALING';
+      allow update: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER']
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['subscriptionTier','subscriptionStatus','limits','isFoundingTenant','billingProvider','externalCustomerId','currentPeriodEnd','ownerUid']);
+
+      match /members/{memberUid} {
+        allow get: if request.auth.uid == memberUid;
+        allow read, write: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER'];
+        allow create: if request.auth.uid == memberUid && request.resource.data.tenantId == tenantId && request.resource.data.userId == memberUid
+          && request.resource.data.role == 'COMPANY_OWNER' && get(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid;
+        allow create: if request.auth.uid == memberUid && request.resource.data.tenantId == tenantId && request.resource.data.userId == memberUid
+          && request.resource.data.status == 'ACTIVE'
+          && get(/databases/$(database)/documents/tenants/$(tenantId)/invitations/$(request.resource.data.inviteId)).data.status == 'PENDING'
+          && get(/databases/$(database)/documents/tenants/$(tenantId)/invitations/$(request.resource.data.inviteId)).data.role == request.resource.data.role
+          && get(/databases/$(database)/documents/tenants/$(tenantId)/invitations/$(request.resource.data.inviteId)).data.get('email', '') in ['', request.auth.token.get('email', '')];
+      }
+
+      match /invitations/{inviteId} {
+        allow get: if resource.data.status == 'PENDING' && resource.data.get('email', '') in ['', request.auth.token.get('email', '')];
+        allow read, write: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER'];
+        allow update: if resource.data.status == 'PENDING' && request.resource.data.status == 'ACCEPTED'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','acceptedByUid','acceptedAt'])
+          && request.resource.data.acceptedByUid == request.auth.uid && resource.data.get('email', '') in ['', request.auth.token.get('email', '')];
+      }
+
+      match /audit_logs/{logId} {
+        allow read: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER'];
+        allow create: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.status == 'ACTIVE' && request.resource.data.actorUid == request.auth.uid;
+      }
+
+      match /customers/{customerId} {
+        allow read: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.status == 'ACTIVE';
+        allow write: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER'];
+
+        match /{subCol}/{subId} {
+          allow read, create, update: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.status == 'ACTIVE' && subCol in ['bodies_of_water','pool_equipment'];
+          allow delete: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER'] && subCol in ['bodies_of_water','pool_equipment'];
+        }
+      }
+
+      match /automation_executions/{executionId} {
+        allow read: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER'];
+        allow create: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.status == 'ACTIVE'
+          && (request.resource.data.status in ['AWAITING_APPROVAL','PENDING_APPROVAL'] || (request.resource.data.status == 'QUEUED' && request.resource.data.get('requiresAuthorization', false) == false));
+        allow update: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER']
+          && !(resource.data.status in ['SUCCEEDED','EXECUTED','FAILED','FAILED_PERMANENT','CANCELLED','REJECTED']);
+
+        match /attempts/{attemptId} {
+          allow read: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER'];
+          allow create: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.status == 'ACTIVE';
+        }
+      }
+
+      match /settings/{settingKey} {
+        allow get: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.status == 'ACTIVE' && settingKey != 'cloud_telemetry';
+        allow read: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER'];
+        allow create, update: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER'] && settingKey != 'cloud_telemetry';
+        allow create, update: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.status == 'ACTIVE' && settingKey == 'ai_gateway_usage';
+      }
+
+      match /{col}/{docId} {
+        allow read: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.status == 'ACTIVE'
+          && col in ['service_reports','pool_equipment','service_qa_reviews','route_stops','route_dispatch','water_chemistry_readings','chemicals','work_orders','technicians','automation_rules','chat_channels','chat_messages'];
+        allow read: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER']
+          && col in ['invoices','cloud_backups','notification_audit','portal_approvals'];
+        allow create, update: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.status == 'ACTIVE'
+          && col in ['service_reports','pool_equipment','route_stops','route_dispatch','water_chemistry_readings','chemicals','work_orders','chat_channels','chat_messages']
+          && request.resource.data.get('pH', 7.4) >= 0 && request.resource.data.get('pH', 7.4) <= 14
+          && request.resource.data.get('filterPressurePsi', 0) >= 0 && request.resource.data.get('filterPressurePsi', 0) <= 150
+          && request.resource.data.get('flowRateGpm', 0) >= 0 && request.resource.data.get('flowRateGpm', 0) <= 10000;
+        allow create: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.status == 'ACTIVE' && col == 'service_qa_reviews' && request.resource.data.get('nonPunitivePolicyEnforced', true) == true;
+        allow create, update: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER']
+          && col in ['invoices','technicians','automation_rules','service_qa_reviews'] && request.resource.data.get('amount', 0) >= 0;
+        allow delete: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER']
+          && col in ['invoices','service_reports','pool_equipment','service_qa_reviews','route_stops','route_dispatch','water_chemistry_readings','chemicals','work_orders','technicians','automation_rules','chat_channels','chat_messages'];
+      }
     }
 
-    match /{document=**} {
-      allow read, write: if false;
+    match /platform_admin/{cat}/{col}/{id} {
+      allow read: if request.auth != null && cat == 'announcements' && col == 'items';
+      allow read: if get(/databases/$(database)/documents/platform_admin/access/admins/$(request.auth.uid)).data.isActive == true;
+      allow create: if get(/databases/$(database)/documents/platform_admin/access/admins/$(request.auth.uid)).data.isActive == true && (cat != 'audit_logs' || request.resource.data.actorUid == request.auth.uid);
+      allow update, delete: if get(/databases/$(database)/documents/platform_admin/access/admins/$(request.auth.uid)).data.isActive == true && cat != 'audit_logs';
+    }
+
+    match /platform_admin/feature_flags/{id} {
+      allow read: if request.auth != null;
+      allow write: if get(/databases/$(database)/documents/platform_admin/access/admins/$(request.auth.uid)).data.isActive == true;
     }
   }
 }

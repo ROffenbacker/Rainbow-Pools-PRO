@@ -26,6 +26,15 @@ interface TechnicianDao {
     @Query("SELECT * FROM technicians WHERE pin = :pin AND isActive = 1 LIMIT 1")
     suspend fun getTechnicianByPin(pin: String): Technician?
 
+    @Query("SELECT * FROM technicians WHERE tenantId = :tenantId AND isActive = 1 ORDER BY isLead DESC, name ASC")
+    fun getAllActiveTechniciansForTenant(tenantId: String): Flow<List<Technician>>
+
+    @Query("SELECT * FROM technicians WHERE tenantId = :tenantId ORDER BY isLead DESC, name ASC")
+    fun getAllTechniciansForTenant(tenantId: String): Flow<List<Technician>>
+
+    @Query("SELECT * FROM technicians WHERE tenantId = :tenantId")
+    suspend fun getAllTechniciansDirectForTenant(tenantId: String): List<Technician>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTechnician(technician: Technician)
 

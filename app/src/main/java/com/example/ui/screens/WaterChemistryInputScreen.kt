@@ -93,6 +93,9 @@ import com.example.ui.MainViewModel
 import com.example.ui.SaveChemistryState
 import com.example.ui.WaterChemistryHistoryUiState
 import com.example.ui.WaterChemistryViewModel
+import com.example.ui.components.InteractiveSpectrumSlider
+import com.example.ui.components.LsiSpectrumGaugeCard
+import com.example.ui.components.calculatePoolLsiValue
 import com.example.ui.theme.ChemBalanced
 import com.example.ui.theme.ChemCritical
 import com.example.ui.theme.ChemWarning
@@ -103,6 +106,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 import java.text.SimpleDateFormat
 import java.util.Locale
 import kotlin.math.roundToInt
+
+private val DECIMAL_CHEM_INPUT_REGEX = Regex("^\\d{0,2}(\\.\\d{0,2})?$")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -132,6 +137,9 @@ fun WaterChemistryInputScreen(
                         onLocalDataChanged = {
                             app.repository.updatePendingSyncCount()
                             app.repository.scheduleAutoBackup()
+                            if (!app.repository.isOnline()) {
+                                app.repository.scheduleBackgroundReconnectSync()
+                            }
                         }
                     ),
                     currentUserId = currentUserId
@@ -240,6 +248,13 @@ fun WaterChemistryInputScreen(
         )
     }
 
+    val liveLsiValue = remember(effectivePh, effectiveAlkalinity) {
+        calculatePoolLsiValue(
+            ph = effectivePh,
+            alkalinity = effectiveAlkalinity
+        )
+    }
+
     val isFormValid = selectedCustomer != null &&
         phError == null &&
         chlorineError == null &&
@@ -284,10 +299,9 @@ fun WaterChemistryInputScreen(
                             .fillMaxWidth()
                             .background(
                                 Brush.linearGradient(
-                                    colors = listOf(
-                                        Color(0xFF0B2562),
-                                        Color(0xFF026AA7),
-                                        Color(0xFF009CDE)
+                                    colors = com.example.ui.theme.resolveCardHeroGradientColors(
+                                        com.example.ui.theme.LocalAppThemeMode.current,
+                                        com.example.ui.theme.LocalIsDarkTheme.current
                                     )
                                 )
                             )
@@ -599,6 +613,14 @@ fun WaterChemistryInputScreen(
                 }
             }
 
+            // 3b. Live Langelier Saturation Index (LSI) Spectrum Gauge
+            item {
+                LsiSpectrumGaugeCard(
+                    lsiValue = liveLsiValue,
+                    subtitle = "Estimated at 300 ppm CH • 40 ppm CYA • 82°F"
+                )
+            }
+
             // 4. pH Input Card
             item {
                 ChemistryParameterInputCard(
@@ -606,9 +628,9 @@ fun WaterChemistryInputScreen(
                     idealRange = stringResource(R.string.water_chem_ph_hint),
                     valueText = phText,
                     onValueTextChange = { input ->
-                        if (input.isEmpty() || input.matches(Regex("^\\d{0,2}(\\.\\d{0,2})?$"))) {
+                        if (input.isEmpty() || input.matches(DECIMAL_CHEM_INPUT_REGEX)) {
                             phText = input
-                            waterChemViewModel.clearSaveState()
+                            if (saveState !is SaveChemistryState.Idle) waterChemViewModel.clearSaveState()
                         }
                     },
                     onStepDown = {
@@ -632,33 +654,47 @@ fun WaterChemistryInputScreen(
                     unitSuffix = "pH",
                     inputTestTag = "chemistry_ph_input",
                     minusTestTag = "chemistry_ph_minus",
-                    plusTestTag = "chemistry_ph_plus"
+                    plusTestTag = "chemistry_ph_plus",
+                    currentNumericValue = parsedPh ?: 7.4,
+                    minRange = 6.8,
+                    maxRange = 8.2,
+                    idealStart = 7.2,
+                    idealEnd = 7.6,
+                    sliderStep = 0.1,
+                    sliderTestTag = "chemistry_ph_slider",
+                    onSlideValueChange = { next ->
+                        phText = String.format(Locale.US, "%.1f", next)
+                        waterChemViewModel.clearSaveState()
+                    }
                 )
             }
 
             // 5. Free Chlorine Input Card
             item {
+                val fcTarget = companyParams.targetChlorine.coerceIn(0.5, 15.0)
+                val fcIdealMin = maxOf(1.5, fcTarget - 1.0)
+                val fcIdealMax = fcTarget + 1.5
                 ChemistryParameterInputCard(
                     title = stringResource(R.string.water_chem_chlorine_label),
-                    idealRange = stringResource(R.string.water_chem_chlorine_hint),
+                    idealRange = "Company Target: ${String.format(Locale.US, "%.1f", fcTarget)} ppm (${String.format(Locale.US, "%.1f", fcIdealMin)}–${String.format(Locale.US, "%.1f", fcIdealMax)})",
                     valueText = chlorineText,
                     onValueTextChange = { input ->
-                        if (input.isEmpty() || input.matches(Regex("^\\d{0,2}(\\.\\d{0,2})?$"))) {
+                        if (input.isEmpty() || input.matches(DECIMAL_CHEM_INPUT_REGEX)) {
                             chlorineText = input
-                            waterChemViewModel.clearSaveState()
+                            if (saveState !is SaveChemistryState.Idle) waterChemViewModel.clearSaveState()
                         }
                     },
                     onStepDown = {
-                        val next = (((parsedChlorine ?: 3.0) - 0.5).coerceIn(0.0, 50.0) * 10.0).roundToInt() / 10.0
+                        val next = (((parsedChlorine ?: fcTarget) - 0.5).coerceIn(0.0, 12.0) * 10.0).roundToInt() / 10.0
                         chlorineText = String.format(Locale.US, "%.1f", next)
                         waterChemViewModel.clearSaveState()
                     },
                     onStepUp = {
-                        val next = (((parsedChlorine ?: 3.0) + 0.5).coerceIn(0.0, 50.0) * 10.0).roundToInt() / 10.0
+                        val next = (((parsedChlorine ?: fcTarget) + 0.5).coerceIn(0.0, 12.0) * 10.0).roundToInt() / 10.0
                         chlorineText = String.format(Locale.US, "%.1f", next)
                         waterChemViewModel.clearSaveState()
                     },
-                    presets = listOf("0.5", "1.5", "3.0", "5.0", "10.0"),
+                    presets = listOf("0.0", "2.0", "3.0", "5.0", "8.0", "10.0"),
                     onPresetSelected = { preset ->
                         chlorineText = preset
                         waterChemViewModel.clearSaveState()
@@ -669,7 +705,18 @@ fun WaterChemistryInputScreen(
                     unitSuffix = "ppm",
                     inputTestTag = "chemistry_chlorine_input",
                     minusTestTag = "chemistry_chlorine_minus",
-                    plusTestTag = "chemistry_chlorine_plus"
+                    plusTestTag = "chemistry_chlorine_plus",
+                    currentNumericValue = parsedChlorine ?: fcTarget,
+                    minRange = 0.0,
+                    maxRange = maxOf(10.0, fcIdealMax + 2.0),
+                    idealStart = fcIdealMin,
+                    idealEnd = fcIdealMax,
+                    sliderStep = 0.5,
+                    sliderTestTag = "chemistry_chlorine_slider",
+                    onSlideValueChange = { next ->
+                        chlorineText = String.format(Locale.US, "%.1f", next)
+                        waterChemViewModel.clearSaveState()
+                    }
                 )
             }
 
@@ -682,7 +729,7 @@ fun WaterChemistryInputScreen(
                     onValueTextChange = { input ->
                         if (input.isEmpty() || (input.length <= 3 && input.all { it.isDigit() })) {
                             alkalinityText = input
-                            waterChemViewModel.clearSaveState()
+                            if (saveState !is SaveChemistryState.Idle) waterChemViewModel.clearSaveState()
                         }
                     },
                     onStepDown = {
@@ -706,150 +753,58 @@ fun WaterChemistryInputScreen(
                     unitSuffix = "ppm",
                     inputTestTag = "chemistry_alkalinity_input",
                     minusTestTag = "chemistry_alkalinity_minus",
-                    plusTestTag = "chemistry_alkalinity_plus"
+                    plusTestTag = "chemistry_alkalinity_plus",
+                    currentNumericValue = (parsedAlkalinity ?: 100).toDouble(),
+                    minRange = 40.0,
+                    maxRange = 160.0,
+                    idealStart = 80.0,
+                    idealEnd = 120.0,
+                    sliderStep = 10.0,
+                    sliderTestTag = "chemistry_alkalinity_slider",
+                    onSlideValueChange = { next ->
+                        alkalinityText = next.roundToInt().toString()
+                        waterChemViewModel.clearSaveState()
+                    }
                 )
             }
 
-            // 7. Technician Notes & Save Button
+            // 7. Service-Report-Only Policy Notice & Navigation CTA
             item {
                 ElevatedCard(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("chemistry_service_only_card")
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        OutlinedTextField(
-                            value = notesText,
-                            onValueChange = {
-                                if (it.length <= 1000) {
-                                    notesText = it
-                                    waterChemViewModel.clearSaveState()
-                                }
-                            },
-                            label = { Text(stringResource(R.string.water_chem_notes_label)) },
-                            placeholder = { Text(stringResource(R.string.water_chem_notes_hint)) },
-                            minLines = 2,
-                            maxLines = 4,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("chemistry_notes_input")
+                        Text(
+                            text = "Chemical logs are saved inside Service Reports during regular pool visits.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-
-                        AnimatedVisibility(visible = saveState is SaveChemistryState.Success || saveState is SaveChemistryState.Error) {
-                            when (val state = saveState) {
-                                is SaveChemistryState.Success -> {
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = ChemBalanced.copy(alpha = 0.12f),
-                                        border = BorderStroke(1.dp, ChemBalanced.copy(alpha = 0.4f)),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("chemistry_save_success_banner")
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(12.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.CloudDone,
-                                                contentDescription = null,
-                                                tint = ChemBalanced,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = "Saved chemistry readings for ${state.customerName} to Firestore.",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
-                                    }
-                                }
-                                is SaveChemistryState.Error -> {
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = MaterialTheme.colorScheme.errorContainer,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("chemistry_save_error_banner")
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(12.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.ErrorOutline,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onErrorContainer,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = state.message,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onErrorContainer
-                                            )
-                                        }
-                                    }
-                                }
-                                else -> Unit
-                            }
-                        }
-
-                        Button(
-                            onClick = {
-                                val customer = selectedCustomer ?: return@Button
-                                val ph = parsedPh ?: return@Button
-                                val cl = parsedChlorine ?: return@Button
-                                val alk = parsedAlkalinity ?: return@Button
-                                waterChemViewModel.saveReading(
-                                    customer = customer,
-                                    ph = ph,
-                                    freeChlorine = cl,
-                                    totalAlkalinity = alk,
-                                    technicianName = currentTech.name,
-                                    notes = notesText
-                                )
-                            },
-                            enabled = isFormValid && saveState !is SaveChemistryState.Saving,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                                .testTag("chemistry_save_button")
-                        ) {
-                            if (saveState is SaveChemistryState.Saving) {
-                                CircularProgressIndicator(
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(20.dp),
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
+                        if (selectedCustomer != null) {
+                            Button(
+                                onClick = {
+                                    mainViewModel.startServiceForCustomer(selectedCustomer)
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
+                                    .testTag("chemistry_open_service_report_btn")
+                            ) {
                                 Text(
-                                    text = stringResource(R.string.water_chem_saving),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Filled.CloudDone,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = stringResource(R.string.water_chem_save_button),
+                                    text = "Open Service Report for ${selectedCustomer.name}",
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 15.sp
+                                    fontSize = 14.sp
                                 )
                             }
                         }
@@ -1041,13 +996,23 @@ private fun ChemistryParameterInputCard(
     unitSuffix: String,
     inputTestTag: String,
     minusTestTag: String,
-    plusTestTag: String
+    plusTestTag: String,
+    currentNumericValue: Double,
+    minRange: Double,
+    maxRange: Double,
+    idealStart: Double,
+    idealEnd: Double,
+    sliderStep: Double,
+    sliderTestTag: String,
+    onSlideValueChange: (Double) -> Unit
 ) {
     val statusColor = when (status) {
         ChemLevelStatus.BALANCED -> ChemBalanced
         ChemLevelStatus.LOW -> ChemWarning
         ChemLevelStatus.HIGH -> ChemCritical
     }
+    val minCaption = if (minRange % 1.0 == 0.0) "${minRange.toInt()}" else String.format(Locale.US, "%.1f", minRange)
+    val maxCaption = if (maxRange % 1.0 == 0.0) "${maxRange.toInt()}" else String.format(Locale.US, "%.1f", maxRange)
 
     ElevatedCard(
         shape = RoundedCornerShape(16.dp),
@@ -1069,34 +1034,61 @@ private fun ChemistryParameterInputCard(
                         text = title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = idealRange,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = statusColor.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, statusColor.copy(alpha = 0.45f))
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = status.name,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = statusColor,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                    ) {
+                        Text(
+                            text = unitSuffix,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = statusColor.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, statusColor.copy(alpha = 0.45f))
+                    ) {
+                        Text(
+                            text = status.name,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = statusColor,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
                 }
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 FilledTonalIconButton(
                     onClick = onStepDown,
@@ -1115,13 +1107,20 @@ private fun ChemistryParameterInputCard(
                     onValueChange = onValueTextChange,
                     singleLine = true,
                     isError = errorMessage != null,
-                    supportingText = errorMessage?.let { { Text(it) } },
-                    suffix = { Text(unitSuffix, fontWeight = FontWeight.SemiBold) },
+                    placeholder = {
+                        Text(
+                            text = unitSuffix,
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
                     shape = RoundedCornerShape(12.dp),
-                    textStyle = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
+                    textStyle = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        textAlign = TextAlign.Center,
+                        fontFeatureSettings = "tnum"
                     ),
                     modifier = Modifier
                         .weight(1f)
@@ -1141,6 +1140,30 @@ private fun ChemistryParameterInputCard(
                 }
             }
 
+            InteractiveSpectrumSlider(
+                value = currentNumericValue,
+                minRange = minRange,
+                maxRange = maxRange,
+                idealStart = idealStart,
+                idealEnd = idealEnd,
+                step = sliderStep,
+                status = status,
+                onValueChange = onSlideValueChange,
+                minLabel = minCaption,
+                maxLabel = maxCaption,
+                sliderTestTag = sliderTestTag
+            )
+
+            if (errorMessage != null) {
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
+
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1152,9 +1175,11 @@ private fun ChemistryParameterInputCard(
                         onClick = { onPresetSelected(preset) },
                         label = {
                             Text(
-                                text = preset,
+                                text = "$preset $unitSuffix",
                                 style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     )

@@ -17,9 +17,11 @@ import com.example.data.model.SyncStatus
 import com.example.data.model.Technician
 import com.example.data.model.WaterChemistryReading
 import com.example.data.model.WaterChemistryReadingEntity
+import com.example.data.model.WeeklyProgressCalculator
 import com.example.data.model.toEntity
 import com.example.data.repository.PoolRepository
 import com.example.util.BackupManager
+import com.example.util.RouteOptimizer
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import kotlinx.coroutines.flow.first
@@ -47,6 +49,10 @@ class PoolDatabasePersistenceTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
+        (context as? com.example.PoolApplication)?.repository?.close()
+        File(context.filesDir, "crm_auto_backup.json").delete()
+        context.getSharedPreferences("sync_tombstones", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("company_settings", Context.MODE_PRIVATE).edit().clear().commit()
         if (FirebaseApp.getApps(context).isEmpty()) {
             FirebaseApp.initializeApp(
                 context,
@@ -330,49 +336,53 @@ class PoolDatabasePersistenceTest {
     @Test
     fun `submitServiceReport persists report and marks customer RouteStop complete in Room`() = runBlocking {
         val repo = PoolRepository(context, db)
-        val cust = Customer(
-            id = "cust_stop_test",
-            name = "Stop Test Owner",
-            phone = "555-1111",
-            email = "stop@test.com",
-            address = "100 Pool Ln",
-            latitude = 27.9,
-            longitude = -82.4,
-            serviceDayOfWeek = "Thursday",
-            stopOrder = 2
-        )
-        repo.saveCustomer(cust)
-        val stop = RouteStop(
-            id = "stop_thurs_1",
-            customerId = cust.id,
-            dayOfWeek = "Thursday",
-            stopOrder = 2,
-            isCompleted = false
-        )
-        repo.saveRouteStop(stop)
+        try {
+            val cust = Customer(
+                id = "cust_stop_test",
+                name = "Stop Test Owner",
+                phone = "555-1111",
+                email = "stop@test.com",
+                address = "100 Pool Ln",
+                latitude = 27.9,
+                longitude = -82.4,
+                serviceDayOfWeek = "Thursday",
+                stopOrder = 2
+            )
+            repo.saveCustomer(cust)
+            val stop = RouteStop(
+                id = "stop_thurs_1",
+                customerId = cust.id,
+                dayOfWeek = "Thursday",
+                stopOrder = 2,
+                isCompleted = false
+            )
+            repo.saveRouteStop(stop)
 
-        val report = ServiceReport(
-            id = "rep_stop_test",
-            customerId = cust.id,
-            customerName = cust.name,
-            address = cust.address,
-            waterTempF = 85,
-            algaecideOz = 4.0,
-            photoProofLabel = "Gate latched",
-            technicianNotes = "All good"
-        )
-        repo.submitServiceReport(report, markStopAsComplete = true)
+            val report = ServiceReport(
+                id = "rep_stop_test",
+                customerId = cust.id,
+                customerName = cust.name,
+                address = cust.address,
+                waterTempF = 85,
+                algaecideOz = 4.0,
+                photoProofLabel = "Gate latched",
+                technicianNotes = "All good"
+            )
+            repo.submitServiceReport(report, markStopAsComplete = true)
 
-        val savedReport = db.serviceReportDao().getReportById("rep_stop_test")
-        assertNotNull(savedReport)
-        assertEquals(85, savedReport!!.waterTempF)
-        assertEquals(4.0, savedReport.algaecideOz, 0.001)
-        assertEquals("Gate latched", savedReport.photoProofLabel)
+            val savedReport = db.serviceReportDao().getReportById("rep_stop_test")
+            assertNotNull(savedReport)
+            assertEquals(85, savedReport!!.waterTempF)
+            assertEquals(4.0, savedReport.algaecideOz, 0.001)
+            assertEquals("Gate latched", savedReport.photoProofLabel)
 
-        val updatedStop = db.routeStopDao().getStopById("stop_thurs_1")
-        assertNotNull(updatedStop)
-        assertTrue(updatedStop!!.isCompleted)
-        assertEquals("All good", updatedStop.notes)
+            val updatedStop = db.routeStopDao().getStopById("stop_thurs_1")
+            assertNotNull(updatedStop)
+            assertTrue(updatedStop!!.isCompleted)
+            assertEquals("All good", updatedStop.notes)
+        } finally {
+            repo.close()
+        }
     }
 
     @Test
@@ -590,9 +600,22 @@ class PoolDatabasePersistenceTest {
         v4Helper.writableDatabase.close()
         v4Helper.close()
 
-        // Open with Room v5 + MIGRATION_4_5
+        // Open with Room v10 + migration chain from v4 -> v5 -> v6 -> v7 -> v8 -> v9 -> v10
         val migratedDb = Room.databaseBuilder(context, PoolDatabase::class.java, dbName)
-            .addMigrations(PoolDatabase.MIGRATION_4_5)
+            .addMigrations(
+                PoolDatabase.MIGRATION_4_5,
+                PoolDatabase.MIGRATION_5_6,
+                PoolDatabase.MIGRATION_6_7,
+                PoolDatabase.MIGRATION_7_8,
+                PoolDatabase.MIGRATION_8_9,
+                PoolDatabase.MIGRATION_9_10,
+                PoolDatabase.MIGRATION_10_11,
+                PoolDatabase.MIGRATION_11_12,
+                PoolDatabase.MIGRATION_12_13,
+                PoolDatabase.MIGRATION_13_14,
+                PoolDatabase.MIGRATION_14_15,
+                PoolDatabase.MIGRATION_15_16
+            )
             .allowMainThreadQueries()
             .build()
 
@@ -619,6 +642,306 @@ class PoolDatabasePersistenceTest {
         } finally {
             migratedDb.close()
             dbFile.delete()
+        }
+    }
+
+    @Test
+    fun `MIGRATION_6_7 preserves technicians invoices and stripeConfig and enables home starting point columns`() = runBlocking {
+        val dbName = "test_migration_v6_v7.db"
+        val dbFile = context.getDatabasePath(dbName)
+        dbFile.delete()
+
+        val helperConfig = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(dbName)
+            .callback(object : SupportSQLiteOpenHelper.Callback(6) {
+                override fun onCreate(sqDb: SupportSQLiteDatabase) {
+                    sqDb.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS `customers` (
+                            `id` TEXT NOT NULL, `name` TEXT NOT NULL, `phone` TEXT NOT NULL, `email` TEXT NOT NULL,
+                            `address` TEXT NOT NULL, `latitude` REAL NOT NULL, `longitude` REAL NOT NULL,
+                            `gateCode` TEXT NOT NULL, `petWarning` TEXT NOT NULL, `poolGallons` INTEGER NOT NULL,
+                            `poolType` TEXT NOT NULL, `surfaceType` TEXT NOT NULL, `equipmentNotes` TEXT NOT NULL,
+                            `notes` TEXT NOT NULL, `monthlyRate` REAL NOT NULL, `serviceDayOfWeek` TEXT NOT NULL,
+                            `stopOrder` INTEGER NOT NULL, `assignedTechnician` TEXT NOT NULL,
+                            `isActive` INTEGER NOT NULL, `syncStatus` TEXT NOT NULL, `lastModified` INTEGER NOT NULL,
+                            PRIMARY KEY(`id`)
+                        )
+                        """.trimIndent()
+                    )
+                    sqDb.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS `route_stops` (
+                            `id` TEXT NOT NULL, `customerId` TEXT NOT NULL, `dayOfWeek` TEXT NOT NULL,
+                            `stopOrder` INTEGER NOT NULL, `isCompleted` INTEGER NOT NULL,
+                            `completedAt` INTEGER, `notes` TEXT NOT NULL, `syncStatus` TEXT NOT NULL,
+                            `lastModified` INTEGER NOT NULL, PRIMARY KEY(`id`)
+                        )
+                        """.trimIndent()
+                    )
+                    sqDb.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS `service_reports` (
+                            `id` TEXT NOT NULL, `customerId` TEXT NOT NULL, `customerName` TEXT NOT NULL,
+                            `address` TEXT NOT NULL, `serviceTimestamp` INTEGER NOT NULL, `technicianName` TEXT NOT NULL,
+                            `freeChlorine` REAL NOT NULL, `totalChlorine` REAL NOT NULL, `pH` REAL NOT NULL,
+                            `totalAlkalinity` INTEGER NOT NULL, `calciumHardness` INTEGER NOT NULL,
+                            `cyanuricAcid` INTEGER NOT NULL, `saltPpm` INTEGER NOT NULL, `waterTempF` INTEGER NOT NULL,
+                            `waterClarity` TEXT NOT NULL, `liquidChlorineOz` REAL NOT NULL, `muriaticAcidOz` REAL NOT NULL,
+                            `trichlorTabsCount` INTEGER NOT NULL, `shockLbs` REAL NOT NULL,
+                            `bakingSodaLbs` REAL NOT NULL, `saltLbs` REAL NOT NULL, `algaecideOz` REAL NOT NULL,
+                            `skimmerBasketsEmptied` INTEGER NOT NULL, `pumpBasketEmptied` INTEGER NOT NULL,
+                            `surfaceSkimmed` INTEGER NOT NULL, `wallsBrushed` INTEGER NOT NULL,
+                            `vacuumedOrRoboticChecked` INTEGER NOT NULL, `filterBackwashed` INTEGER NOT NULL,
+                            `filterPressurePsi` INTEGER NOT NULL, `equipmentInspected` INTEGER NOT NULL,
+                            `gateLockedOnDeparture` INTEGER NOT NULL, `technicianNotes` TEXT NOT NULL,
+                            `photoProofLabel` TEXT NOT NULL, `photoUri` TEXT NOT NULL,
+                            `sentToCustomerTimestamp` INTEGER, `syncStatus` TEXT NOT NULL,
+                            `lastModified` INTEGER NOT NULL, PRIMARY KEY(`id`)
+                        )
+                        """.trimIndent()
+                    )
+                    sqDb.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS `invoices` (
+                            `id` TEXT NOT NULL, `invoiceNumber` TEXT NOT NULL, `customerId` TEXT NOT NULL,
+                            `customerName` TEXT NOT NULL, `customerEmail` TEXT NOT NULL, `amount` REAL NOT NULL,
+                            `description` TEXT NOT NULL, `issueDate` INTEGER NOT NULL, `dueDate` INTEGER NOT NULL,
+                            `status` TEXT NOT NULL, `stripeCheckoutUrl` TEXT NOT NULL,
+                            `stripePaymentIntentId` TEXT NOT NULL, `paymentMethod` TEXT NOT NULL,
+                            `paidDate` INTEGER, `syncStatus` TEXT NOT NULL, `lastModified` INTEGER NOT NULL,
+                            PRIMARY KEY(`id`)
+                        )
+                        """.trimIndent()
+                    )
+                    sqDb.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS `stripe_config` (
+                            `id` INTEGER NOT NULL, `stripeAccountId` TEXT NOT NULL, `publishableKey` TEXT NOT NULL,
+                            `secretKey` TEXT NOT NULL, `isConnected` INTEGER NOT NULL, `isLiveMode` INTEGER NOT NULL,
+                            `autoInvoicingEnabled` INTEGER NOT NULL, `sendReceiptOnPayment` INTEGER NOT NULL,
+                            `biometricLockEnabled` INTEGER NOT NULL, `masterPin` TEXT NOT NULL, `companyName` TEXT NOT NULL,
+                            `companyEmail` TEXT NOT NULL, `companyPhone` TEXT NOT NULL, `syncStatus` TEXT NOT NULL,
+                            `lastModified` INTEGER NOT NULL, PRIMARY KEY(`id`)
+                        )
+                        """.trimIndent()
+                    )
+                    sqDb.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS `technicians` (
+                            `id` TEXT NOT NULL, `name` TEXT NOT NULL, `pin` TEXT NOT NULL, `phone` TEXT NOT NULL,
+                            `email` TEXT NOT NULL, `truckNumber` TEXT NOT NULL, `assignedDays` TEXT NOT NULL,
+                            `isActive` INTEGER NOT NULL, `isLead` INTEGER NOT NULL, PRIMARY KEY(`id`)
+                        )
+                        """.trimIndent()
+                    )
+                    sqDb.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS `chemical_inventory` (
+                            `id` TEXT NOT NULL, `name` TEXT NOT NULL, `category` TEXT NOT NULL,
+                            `quantity` REAL NOT NULL, `unit` TEXT NOT NULL, `reorderThreshold` REAL NOT NULL,
+                            `location` TEXT NOT NULL, `lastRestocked` INTEGER NOT NULL, PRIMARY KEY(`id`)
+                        )
+                        """.trimIndent()
+                    )
+                    sqDb.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS `water_chemistry_readings` (
+                            `id` TEXT NOT NULL, `userId` TEXT NOT NULL, `customerId` TEXT NOT NULL,
+                            `customerName` TEXT NOT NULL, `poolGallons` INTEGER NOT NULL, `poolType` TEXT NOT NULL,
+                            `ph` REAL NOT NULL, `freeChlorine` REAL NOT NULL, `totalAlkalinity` INTEGER NOT NULL,
+                            `technicianName` TEXT NOT NULL, `notes` TEXT NOT NULL, `statusSummary` TEXT NOT NULL,
+                            `createdAtMillis` INTEGER NOT NULL, `updatedAtMillis` INTEGER NOT NULL,
+                            `syncStatus` TEXT NOT NULL, `lastModified` INTEGER NOT NULL, PRIMARY KEY(`id`)
+                        )
+                        """.trimIndent()
+                    )
+                    sqDb.execSQL(
+                        """
+                        INSERT INTO `technicians` VALUES (
+                            'tech_v6', 'Alex Martinez', '2222', '555-2222', 'alex@pool.com',
+                            'Truck #2', 'Tuesday,Thursday', 1, 0
+                        )
+                        """.trimIndent()
+                    )
+                    sqDb.execSQL(
+                        """
+                        INSERT INTO `invoices` VALUES (
+                            'inv_v6', 'INV-6001', 'cust_1', 'Pool Client', 'client@test.com', 195.0,
+                            'Monthly Pool Service', 1700000000000, 1702592000000, 'PAID', '', 'pi_v6',
+                            'Stripe Card', 1700100000000, 'SYNCED', 1700100000000
+                        )
+                        """.trimIndent()
+                    )
+                    sqDb.execSQL(
+                        """
+                        INSERT INTO `stripe_config` VALUES (
+                            1, 'acct_v6', 'pk_live_v6', 'sk_live_v6', 1, 1, 1, 1, 0, '9999',
+                            'V6 Pools LLC', 'billing@v6pools.com', '813-555-9999', 'SYNCED', 1700100000000
+                        )
+                        """.trimIndent()
+                    )
+                }
+
+                override fun onUpgrade(sqDb: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            })
+            .build()
+
+        val v6Helper = FrameworkSQLiteOpenHelperFactory().create(helperConfig)
+        v6Helper.writableDatabase.close()
+        v6Helper.close()
+
+        val migratedDb = Room.databaseBuilder(context, PoolDatabase::class.java, dbName)
+            .addMigrations(
+                PoolDatabase.MIGRATION_6_7,
+                PoolDatabase.MIGRATION_7_8,
+                PoolDatabase.MIGRATION_8_9,
+                PoolDatabase.MIGRATION_9_10,
+                PoolDatabase.MIGRATION_10_11,
+                PoolDatabase.MIGRATION_11_12,
+                PoolDatabase.MIGRATION_12_13,
+                PoolDatabase.MIGRATION_13_14,
+                PoolDatabase.MIGRATION_14_15,
+                PoolDatabase.MIGRATION_15_16
+            )
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            val loadedInvoice = migratedDb.invoiceDao().getInvoiceById("inv_v6")
+            assertNotNull(loadedInvoice)
+            assertEquals("PAID", loadedInvoice!!.status)
+            assertEquals(195.0, loadedInvoice.amount, 0.001)
+
+            val loadedStripe = migratedDb.stripeConfigDao().getConfigDirect()
+            assertNotNull(loadedStripe)
+            assertEquals("V6 Pools LLC", loadedStripe!!.companyName)
+            assertEquals("acct_v6", loadedStripe.stripeAccountId)
+
+            val existingTech = migratedDb.technicianDao().getAllTechniciansDirect().first { it.id == "tech_v6" }
+            assertEquals("", existingTech.homeAddress)
+            assertNull(existingTech.startLat)
+            assertNull(existingTech.startLon)
+
+            val updatedTech = existingTech.copy(
+                homeAddress = "101 Brandon Blvd, Brandon, FL",
+                startLat = 27.9378,
+                startLon = -82.2859,
+                lastModified = 1710000000000L
+            )
+            migratedDb.technicianDao().insertTechnician(updatedTech)
+            val reloadedTech = migratedDb.technicianDao().getAllTechniciansDirect().first { it.id == "tech_v6" }
+            assertEquals("101 Brandon Blvd, Brandon, FL", reloadedTech.homeAddress)
+            assertEquals(27.9378, reloadedTech.startLat!!, 0.0001)
+            assertEquals(-82.2859, reloadedTech.startLon!!, 0.0001)
+        } finally {
+            migratedDb.close()
+            dbFile.delete()
+        }
+    }
+
+    @Test
+    fun `RouteOptimizer uses technician home starting point without capping real local distance over 6 miles`() {
+        val northStop = Customer(
+            id = "c_north",
+            name = "North Pool",
+            phone = "555-1001",
+            email = "north@test.com",
+            address = "North St",
+            latitude = 28.05,
+            longitude = -82.45
+        )
+        val southStop = Customer(
+            id = "c_south",
+            name = "South Pool",
+            phone = "555-1002",
+            email = "south@test.com",
+            address = "South St",
+            latitude = 27.88,
+            longitude = -82.45
+        )
+
+        // Starting ~8+ miles from northStop (actual > 6 miles, < 25 miles) should preserve full distance
+        val techHomeLat = 27.93
+        val techHomeLon = -82.30
+        val legDist = RouteOptimizer.calculateDistanceMiles(techHomeLat, techHomeLon, northStop.latitude, northStop.longitude)
+        assertTrue("Expected real leg > 6.0 miles, got $legDist", legDist > 6.0)
+
+        val totalDist = RouteOptimizer.calculateTotalPathDistance(techHomeLat, techHomeLon, listOf(northStop))
+        assertTrue("Expected uncapped total path > 6.0 miles, got $totalDist", totalDist > 6.0)
+
+        val optFromSouthHome = RouteOptimizer.optimizeRoute(
+            startLat = 27.87,
+            startLon = -82.45,
+            stops = listOf(northStop, southStop)
+        )
+        assertEquals("c_south", optFromSouthHome.orderedCustomers.first().id)
+
+        val optFromNorthHome = RouteOptimizer.optimizeRoute(
+            startLat = 28.06,
+            startLon = -82.45,
+            stops = listOf(northStop, southStop)
+        )
+        assertEquals("c_north", optFromNorthHome.orderedCustomers.first().id)
+    }
+
+    @Test
+    fun `submitServiceReport automatically checks off route stop even when markStopAsComplete param defaults`() = runBlocking {
+        val repo = PoolRepository(context, db)
+        try {
+            val customer = Customer(
+                id = "cust_auto_check",
+                name = "Tuesday Auto Pool",
+                phone = "555-2001",
+                email = "tuesday@test.com",
+                address = "200 Oak Dr, Brandon, FL",
+                latitude = 27.9378,
+                longitude = -82.2859,
+                serviceDayOfWeek = "Tuesday",
+                stopOrder = 1,
+                assignedTechnician = "Robert Offenbacker"
+            )
+            db.customerDao().insertCustomer(customer)
+
+            val existingStop = RouteStop(
+                id = "stop_cust_auto_check",
+                customerId = customer.id,
+                dayOfWeek = "Tuesday",
+                stopOrder = 1,
+                isCompleted = false,
+                completedAt = null
+            )
+            db.routeStopDao().insertStop(existingStop)
+
+            val now = System.currentTimeMillis()
+            val report = ServiceReport(
+                id = "rep_auto_check_1",
+                customerId = customer.id,
+                customerName = customer.name,
+                address = customer.address,
+                serviceTimestamp = now,
+                technicianName = "Robert Offenbacker",
+                freeChlorine = 3.2,
+                pH = 7.4,
+                totalAlkalinity = 100
+            )
+            repo.submitServiceReport(report)
+
+            val updatedStop = db.routeStopDao().getStopsByCustomer(customer.id).firstOrNull()
+            assertNotNull(updatedStop)
+            assertTrue(updatedStop!!.isCompleted)
+            assertNotNull(updatedStop.completedAt)
+
+            val status = WeeklyProgressCalculator.evaluateStopCompletion(
+                customer = customer,
+                dayOfWeek = "Tuesday",
+                allRouteStops = listOf(updatedStop),
+                allReports = listOf(report),
+                referenceTimeMillis = now
+            )
+            assertTrue(status.isCheckedOff)
+        } finally {
+            repo.close()
         }
     }
 }

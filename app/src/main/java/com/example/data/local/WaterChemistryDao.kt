@@ -25,6 +25,27 @@ interface WaterChemistryDao {
     @Query("SELECT * FROM water_chemistry_readings WHERE syncStatus != 'SYNCED'")
     suspend fun getPendingSyncReadings(): List<WaterChemistryReadingEntity>
 
+    @Query("SELECT COUNT(*) FROM water_chemistry_readings WHERE syncStatus != 'SYNCED'")
+    suspend fun getPendingSyncCount(): Int
+
+    @Query("SELECT * FROM water_chemistry_readings WHERE tenantId = :tenantId ORDER BY createdAtMillis DESC")
+    fun observeAllReadingsForTenant(tenantId: String): Flow<List<WaterChemistryReadingEntity>>
+
+    @Query("SELECT * FROM water_chemistry_readings WHERE tenantId = :tenantId AND createdAtMillis >= :sinceTimestamp ORDER BY createdAtMillis DESC")
+    fun observeRecentReadingsForTenant(tenantId: String, sinceTimestamp: Long): Flow<List<WaterChemistryReadingEntity>>
+
+    @Query("SELECT COUNT(*) FROM water_chemistry_readings WHERE tenantId = :tenantId")
+    fun observeReadingCountForTenant(tenantId: String): Flow<Int>
+
+    @Query("SELECT * FROM water_chemistry_readings WHERE tenantId = :tenantId AND customerId = :customerId ORDER BY createdAtMillis DESC")
+    fun observeReadingsForCustomerForTenant(tenantId: String, customerId: String): Flow<List<WaterChemistryReadingEntity>>
+
+    @Query("SELECT * FROM water_chemistry_readings WHERE tenantId = :tenantId ORDER BY createdAtMillis DESC")
+    suspend fun getAllReadingsDirectForTenant(tenantId: String): List<WaterChemistryReadingEntity>
+
+    @Query("SELECT * FROM water_chemistry_readings WHERE tenantId = :tenantId AND syncStatus != 'SYNCED'")
+    suspend fun getPendingSyncReadingsForTenant(tenantId: String): List<WaterChemistryReadingEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertReading(reading: WaterChemistryReadingEntity)
 

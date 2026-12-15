@@ -89,8 +89,40 @@ class DirectEmailGraphicsTest {
         )
         assertTrue(html.contains("INV-2045"))
         assertTrue(html.contains("$165.00"))
-        assertTrue(html.contains("Pay Securely Online"))
+        assertTrue(html.contains("Zelle") && html.contains("Cash App"))
         assertTrue(html.contains("mailto:Robert.Offenbacker@gmail.com"))
+    }
+
+    @Test
+    fun directEmailSender_convertsInlineBase64CompanyLogoToMimeCidAttachment() {
+        val props = java.util.Properties()
+        val session = javax.mail.Session.getInstance(props)
+        val tinyPngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        val html = """<html><body><img src="data:image/png;base64,$tinyPngBase64" alt="Company Logo" /></body></html>"""
+        val config = EmailConfig(
+            senderEmail = "Robert.Offenbacker@gmail.com",
+            senderName = "Rainbow Pools Unlimited LLC",
+            replyToEmail = "Robert.Offenbacker@gmail.com",
+            smtpHost = "smtp.gmail.com",
+            smtpPort = 465,
+            useSsl = true,
+            appPassword = "abcdefghijklmnop",
+            directSendEnabled = true,
+            providerPreset = EmailProviderPreset.GMAIL
+        )
+        val mime = DirectEmailSender.buildMimeMessage(
+            session = session,
+            config = config,
+            toEmail = "customer@example.com",
+            subject = "Branded Logo Test",
+            plainText = "Branded logo test",
+            htmlBody = html,
+            inlineImages = emptyList()
+        )
+        val raw = java.io.ByteArrayOutputStream().also { mime.writeTo(it) }.toString("UTF-8")
+        assertTrue("Expected multipart/related for inline logo CID", raw.contains("multipart/related"))
+        assertTrue("Expected cid:inline_brand_img_1 rewrite in HTML", raw.contains("cid:inline_brand_img_1"))
+        assertTrue("Expected Content-ID header for inline logo", raw.contains("<inline_brand_img_1>"))
     }
 
     @Test
@@ -157,7 +189,68 @@ class DirectEmailGraphicsTest {
         assertTrue("Contains multipart/related", rawOutput.contains("multipart/related"))
         assertTrue("Contains multipart/alternative", rawOutput.contains("multipart/alternative"))
         assertTrue("Contains Content-ID for inline graphic", rawOutput.contains("Content-ID: <${ReportShareHelper.POOL_PROOF_CID}>"))
+        assertTrue("Contains base64 transfer encoding for inline PNG", rawOutput.contains("Content-Transfer-Encoding: base64"))
         assertTrue("Contains sender From header", rawOutput.contains("Robert.Offenbacker@gmail.com"))
         assertTrue("Contains To header", rawOutput.contains("elena@example.com"))
+        assertEquals(null, props.getProperty("mail.smtp.socketFactory.class"))
+        assertEquals("false", props.getProperty("mail.smtp.quitwait"))
+    }
+
+    @Test
+    fun directEmailSender_validatesRecipientsAndReportsSkippedBulkAddresses() {
+        assertTrue(DirectEmailSender.isValidEmailAddress("customer@example.com"))
+        assertTrue(DirectEmailSender.isValidEmailAddress("first.last+pool@sub.domain.co"))
+        assertFalse(DirectEmailSender.isValidEmailAddress(""))
+        assertFalse(DirectEmailSender.isValidEmailAddress("bad@"))
+        assertFalse(DirectEmailSender.isValidEmailAddress("missingtld@gmail"))
+        assertFalse(DirectEmailSender.isValidEmailAddress("has space@gmail.com"))
+
+        val parsed = DirectEmailSender.parseValidRecipients("alice@example.com; Jane Doe <bob@example.com>, bad@, alice@example.com")
+        assertEquals(2, parsed.size)
+        assertEquals("alice@example.com", parsed[0].address)
+        assertEquals("bob@example.com", parsed[1].address)
+
+        val extracted = DirectEmailSender.extractValidEmailStrings("\"Pool Owner\" <owner@tampa.org>; spouse@tampa.org.")
+        assertEquals(listOf("owner@tampa.org", "spouse@tampa.org"), extracted)
+
+        assertFalse(
+            "Sender email without domain TLD must not be considered ready",
+            EmailConfig(senderEmail = "bad@gmail", appPassword = "abcd efgh ijkl mnop").isConfiguredForDirectSend
+        )
+        assertFalse(
+            "Whitespace-only app password must not be considered ready",
+            EmailConfig(senderEmail = "owner@gmail.com", appPassword = "    ").isConfiguredForDirectSend
+        )
+        assertFalse(
+            "Disabled direct send must not be considered ready",
+            EmailConfig(senderEmail = "owner@gmail.com", appPassword = "abcdefghijklmnop", directSendEnabled = false).isConfiguredForDirectSend
+        )
+
+        val config = EmailConfig(
+            senderEmail = "Robert.Offenbacker@gmail.com",
+            senderName = "Rainbow Pools Unlimited LLC",
+            appPassword = "abcd efgh ijkl mnop",
+            directSendEnabled = true
+        )
+        val batchResult = kotlinx.coroutines.runBlocking {
+            DirectEmailSender.sendBatchHtmlEmails(
+                config = config,
+                items = listOf(
+                    BulkEmailItem(
+                        id = "bad_1",
+                        recipientEmail = "not-an-email@",
+                        recipientName = "Bad Address Pool",
+                        subject = "Notice",
+                        plainText = "Hello",
+                        htmlBody = "<p>Hello</p>"
+                    )
+                ),
+                pacingDelayMs = 0L
+            )
+        }
+        assertEquals(0, batchResult.sentCount)
+        assertEquals(0, batchResult.failedCount)
+        assertEquals(1, batchResult.skippedCount)
+        assertTrue(batchResult.firstError.contains("Invalid email format"))
     }
 }

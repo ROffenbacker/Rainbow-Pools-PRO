@@ -132,7 +132,12 @@ class ChemistryHistoryChartCardTest {
         composeRule.onNodeWithTag("chem_history_4w_canvas").assertIsDisplayed()
         composeRule.onNodeWithTag("chem_history_selected_callout").assertIsDisplayed()
 
-        // Switch metric to pH -> ideal range label appears
+        // Default metric is Cl + pH -> both Chlorine and pH ideal ranges appear immediately
+        composeRule.onNodeWithTag("chem_chart_metric_cl_ph").assertIsDisplayed()
+        composeRule.onNodeWithText("Chlorine (2.0–4.0 ppm)").assertIsDisplayed()
+        composeRule.onNodeWithText("pH (7.2–7.6)").assertIsDisplayed()
+
+        // Switch metric to pH -> ideal pH range label appears
         composeRule.onNodeWithTag("chem_chart_metric_ph").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Ideal: 7.2–7.6").assertIsDisplayed()

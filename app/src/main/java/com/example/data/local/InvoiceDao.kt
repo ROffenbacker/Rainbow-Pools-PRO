@@ -1,6 +1,7 @@
 package com.example.data.local
 
 import androidx.room.Dao
+import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -28,6 +29,31 @@ interface InvoiceDao {
     @Query("SELECT * FROM invoices WHERE syncStatus != 'SYNCED'")
     suspend fun getPendingSyncInvoices(): List<Invoice>
 
+    @Query("SELECT COUNT(*) FROM invoices WHERE syncStatus != 'SYNCED'")
+    suspend fun getPendingSyncCount(): Int
+
+    @Query("SELECT * FROM invoices WHERE tenantId = :tenantId ORDER BY issueDate DESC")
+    fun getAllInvoicesForTenant(tenantId: String): Flow<List<Invoice>>
+
+    /**
+     * Returns all open/unpaid invoices regardless of age plus paid invoices issued on or after
+     * [sinceTimestamp], keeping active receivables 100% visible while capping archived paid history.
+     */
+    @Query("SELECT * FROM invoices WHERE tenantId = :tenantId AND (UPPER(status) != 'PAID' OR issueDate >= :sinceTimestamp) ORDER BY issueDate DESC")
+    fun getRecentOrOpenInvoicesForTenant(tenantId: String, sinceTimestamp: Long): Flow<List<Invoice>>
+
+    @Query("SELECT COUNT(*) FROM invoices WHERE tenantId = :tenantId")
+    fun getInvoiceCountForTenant(tenantId: String): Flow<Int>
+
+    @Query("SELECT * FROM invoices WHERE tenantId = :tenantId AND customerId = :customerId ORDER BY issueDate DESC")
+    fun getInvoicesForCustomerForTenant(tenantId: String, customerId: String): Flow<List<Invoice>>
+
+    @Query("SELECT * FROM invoices WHERE tenantId = :tenantId")
+    suspend fun getAllInvoicesDirectForTenant(tenantId: String): List<Invoice>
+
+    @Query("SELECT * FROM invoices WHERE tenantId = :tenantId AND syncStatus != 'SYNCED'")
+    suspend fun getPendingSyncInvoicesForTenant(tenantId: String): List<Invoice>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertInvoice(invoice: Invoice)
 
@@ -46,4 +72,7 @@ interface InvoiceDao {
         syncStatus: com.example.data.model.SyncStatus = com.example.data.model.SyncStatus.PENDING_SYNC,
         lastModified: Long = System.currentTimeMillis()
     )
+
+    @Delete
+    suspend fun deleteInvoice(invoice: Invoice)
 }

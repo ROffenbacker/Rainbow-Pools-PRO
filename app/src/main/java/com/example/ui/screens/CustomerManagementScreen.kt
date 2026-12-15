@@ -1,6 +1,12 @@
 package com.example.ui.screens
 
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +29,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CloudDone
@@ -33,6 +41,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Phone
@@ -67,9 +76,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -150,10 +162,12 @@ fun CustomerManagementScreen(
         }
     }
 
+    val activeTechnicians = remember(allTechnicians) { allTechnicians.filter { it.isActive } }
+
     CustomerManagementContent(
         uiState = uiState,
         isMutating = mutationState is CustomerMutationState.Saving,
-        technicians = allTechnicians,
+        technicians = activeTechnicians,
         localFallbackCustomers = localCustomers,
         onNavigateBack = onNavigateBack,
         onRetry = { customerViewModel.retry() },
@@ -184,6 +198,63 @@ fun CustomerManagementContent(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var statusFilter by rememberSaveable { mutableStateOf(ClientStatusFilter.ALL) }
     var dayFilter by rememberSaveable { mutableStateOf("ALL") }
+    val focusManager = LocalFocusManager.current
+    val screenContext = LocalContext.current
+    val adminVoiceSearchLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+            if (!spoken.isNullOrBlank()) {
+                searchQuery = spoken
+            }
+        }
+    }
+
+    val successCustomers = (uiState as? CustomerManagementUiState.Success)?.customers
+    val indexedAdminCustomers = remember(successCustomers) {
+        successCustomers?.map { client ->
+            val fields = buildCustomerSearchFields(
+                name = client.name,
+                address = client.address,
+                phone = client.phone,
+                email = client.email,
+                assignedTechnician = client.assignedTechnician,
+                gateCode = client.gateCode,
+                notes = client.notes,
+                poolType = client.poolType,
+                serviceDayOfWeek = client.serviceDayOfWeek,
+                monthlyRate = client.monthlyRate
+            )
+            Triple(client, fields, client.serviceDayOfWeek.lowercase())
+        }.orEmpty()
+    }
+    val filteredAdminCustomers = remember(indexedAdminCustomers, searchQuery, statusFilter, dayFilter) {
+        if (indexedAdminCustomers.isEmpty()) return@remember emptyList()
+        val hasQuery = searchQuery.isNotBlank()
+        val dayTarget = if (dayFilter == "ALL") "" else dayFilter.lowercase()
+        val scored = ArrayList<Pair<Int, FirestoreCustomer>>(indexedAdminCustomers.size)
+        for ((client, fields, dayLower) in indexedAdminCustomers) {
+            val matchesStatus = when (statusFilter) {
+                ClientStatusFilter.ALL -> true
+                ClientStatusFilter.ACTIVE -> client.isActive
+                ClientStatusFilter.INACTIVE -> !client.isActive
+            }
+            if (!matchesStatus) continue
+            if (dayTarget.isNotEmpty() && dayLower != dayTarget) continue
+            val score = if (hasQuery) scoreCustomerSearch(fields, searchQuery) else 0
+            if (score >= 0) {
+                scored.add(score to client)
+            }
+        }
+        if (hasQuery && scored.size > 1) {
+            scored.sortWith(compareBy<Pair<Int, FirestoreCustomer>> { it.first }.thenBy { it.second.name.lowercase() })
+        }
+        scored.map { it.second }
+    }
 
     var showFormDialog by remember { mutableStateOf(false) }
     var editingCustomer by remember { mutableStateOf<FirestoreCustomer?>(null) }
@@ -202,27 +273,54 @@ fun CustomerManagementContent(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item {
+            item(key = "admin_header") {
                 AdminCustomerHeaderCard(
                     customers = (uiState as? CustomerManagementUiState.Success)?.customers.orEmpty(),
                     onNavigateBack = onNavigateBack
                 )
             }
 
-            item {
+            item(key = "admin_search_bar") {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     placeholder = { Text(stringResource(R.string.cust_mgmt_search_hint)) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear search")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { searchQuery = "" },
+                                    modifier = Modifier.testTag("admin_customer_search_clear")
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear search")
+                                }
+                            }
+                            IconButton(
+                                onClick = {
+                                    runCatching {
+                                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak customer name, #gate, or filter")
+                                        }
+                                        adminVoiceSearchLauncher.launch(intent)
+                                    }.onFailure {
+                                        Toast.makeText(screenContext, "Voice search not available on this device", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                modifier = Modifier.testTag("admin_customer_search_voice")
+                            ) {
+                                Icon(
+                                    Icons.Default.Mic,
+                                    contentDescription = "Voice search",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
                             }
                         }
                     },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -230,7 +328,7 @@ fun CustomerManagementContent(
                 )
             }
 
-            item {
+            item(key = "admin_filters") {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -327,29 +425,14 @@ fun CustomerManagementContent(
                 }
 
                 is CustomerManagementUiState.Success -> {
-                    val filtered = uiState.customers.filter { client ->
-                        val q = searchQuery.trim()
-                        val matchesQuery = q.isEmpty() ||
-                            client.name.contains(q, ignoreCase = true) ||
-                            client.address.contains(q, ignoreCase = true) ||
-                            client.phone.contains(q, ignoreCase = true) ||
-                            client.email.contains(q, ignoreCase = true) ||
-                            client.assignedTechnician.contains(q, ignoreCase = true)
+                    val filtered = filteredAdminCustomers
 
-                        val matchesStatus = when (statusFilter) {
-                            ClientStatusFilter.ALL -> true
-                            ClientStatusFilter.ACTIVE -> client.isActive
-                            ClientStatusFilter.INACTIVE -> !client.isActive
-                        }
-
-                        val matchesDay = dayFilter == "ALL" ||
-                            client.serviceDayOfWeek.equals(dayFilter, ignoreCase = true)
-
-                        matchesQuery && matchesStatus && matchesDay
-                    }
+                    val hasActiveFilters = searchQuery.isNotBlank() ||
+                        statusFilter != ClientStatusFilter.ALL ||
+                        dayFilter != "ALL"
 
                     if (filtered.isEmpty()) {
-                        item {
+                        item(key = "admin_empty_card") {
                             AdminEmptyClientsCard(
                                 hasCloudRecords = uiState.customers.isNotEmpty(),
                                 localCount = localFallbackCustomers.size,
@@ -358,16 +441,26 @@ fun CustomerManagementContent(
                                     editingCustomer = null
                                     showFormDialog = true
                                 },
-                                onImportLocal = onImportLocalCustomers
+                                onImportLocal = onImportLocalCustomers,
+                                onClearFilters = if (uiState.customers.isNotEmpty() && hasActiveFilters) {
+                                    {
+                                        searchQuery = ""
+                                        statusFilter = ClientStatusFilter.ALL
+                                        dayFilter = "ALL"
+                                    }
+                                } else {
+                                    null
+                                }
                             )
                         }
                     } else {
-                        item {
+                        item(key = "admin_count") {
                             Text(
                                 text = "Showing ${filtered.size} of ${uiState.customers.size} Client(s)",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("admin_customer_count_label")
                             )
                         }
                         items(filtered, key = { it.id }) { client ->
@@ -583,15 +676,18 @@ private fun AdminClientCard(
         if (ts != null) "Synced ${dateFormatter.format(ts.toDate())}" else "Firestore Profile"
     }
     val initials = remember(customer.name) {
-        customer.name.trim().split(" ").filter { it.isNotBlank() }
-            .take(2).joinToString("") { it.first().uppercase() }.ifBlank { "CL" }
+        getCustomerInitials(customer.name)
     }
-    val visualTheme = remember(customer.id, customer.name, customer.poolType, customer.surfaceType, customer.poolGallons) {
+    val isDark = com.example.ui.theme.LocalIsDarkTheme.current
+    val themeMode = com.example.ui.theme.LocalAppThemeMode.current
+    val visualTheme = remember(customer.id, customer.name, customer.poolType, customer.surfaceType, customer.poolGallons, isDark, themeMode) {
         buildCustomerVisualTheme(
             keySeed = customer.id.ifBlank { "${customer.name}_${customer.address}" },
             poolType = customer.poolType,
             surfaceType = customer.surfaceType,
-            poolGallons = customer.poolGallons
+            poolGallons = customer.poolGallons,
+            isDark = isDark,
+            themeMode = themeMode
         )
     }
 
@@ -601,16 +697,16 @@ private fun AdminClientCard(
             containerColor = if (customer.isActive) {
                 MaterialTheme.colorScheme.surface
             } else {
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f)
             }
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (customer.isActive) 6.dp else 2.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (customer.isActive) 8.dp else 3.dp),
         border = BorderStroke(
-            width = if (customer.isActive) 2.dp else 1.dp,
+            width = if (customer.isActive) 2.5.dp else 1.75.dp,
             color = if (customer.isActive) {
-                visualTheme.primaryColor.copy(alpha = 0.7f)
+                visualTheme.borderColor.copy(alpha = if (isDark) 0.88f else 0.92f)
             } else {
-                MaterialTheme.colorScheme.outlineVariant
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
             }
         ),
         modifier = Modifier
@@ -639,77 +735,111 @@ private fun AdminClientCard(
                     )
                     .padding(horizontal = 14.dp, vertical = 11.dp)
             ) {
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.2f),
-                        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.85f)),
-                        modifier = Modifier.size(44.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = initials,
-                                color = Color.White,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 15.sp
-                            )
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.White.copy(alpha = 0.2f),
+                            border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.85f)),
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = initials,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 14.sp
+                                )
+                            }
                         }
-                    }
 
-                    Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
 
-                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = customer.name,
-                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
                             fontWeight = FontWeight.ExtraBold,
                             color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.LocationOn,
-                                contentDescription = null,
-                                modifier = Modifier.size(13.dp),
-                                tint = Color.White.copy(alpha = 0.88f)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (customer.isActive) Color(0xFFF5BD02) else Color.White.copy(alpha = 0.92f)
+                        ) {
                             Text(
-                                text = customer.address,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.92f),
+                                text = "$${customer.monthlyRate.toInt()}/mo",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Black,
+                                color = if (customer.isActive) Color(0xFF0B2562) else Color(0xFF334155),
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color.White.copy(alpha = 0.95f)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Icon(
+                            imageVector = Icons.Default.LocationOn,
+                            contentDescription = null,
+                            modifier = Modifier.size(13.dp),
+                            tint = Color.White.copy(alpha = 0.88f)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "$${customer.monthlyRate.toInt()}/mo",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Black,
-                            color = if (customer.isActive) visualTheme.onContainer else Color(0xFF334155),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            text = customer.address,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.94f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
 
+            // Crisp Header-to-Body Accent Rule
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(
+                        if (customer.isActive) {
+                            Brush.horizontalGradient(
+                                listOf(visualTheme.accentStripe, Color(0xFFF5BD02), visualTheme.accentStripe)
+                            )
+                        } else {
+                            Brush.horizontalGradient(listOf(Color(0xFF64748B), Color(0xFF94A3B8)))
+                        }
+                    )
+            )
+
             Column(modifier = Modifier.padding(14.dp)) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, visualTheme.primaryColor.copy(alpha = 0.24f)),
+                    color = if (isDark) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f) else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(
+                        1.25.dp,
+                        if (customer.isActive) {
+                            visualTheme.borderColor.copy(alpha = if (isDark) 0.48f else 0.42f)
+                        } else {
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                        }
+                    ),
+                    shadowElevation = 1.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     FlowRow(
@@ -739,9 +869,10 @@ private fun AdminClientCard(
 
                 if (customer.phone.isNotBlank() || customer.email.isNotBlank()) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         if (customer.phone.isNotBlank()) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -749,7 +880,7 @@ private fun AdminClientCard(
                                     imageVector = Icons.Default.Phone,
                                     contentDescription = null,
                                     modifier = Modifier.size(14.dp),
-                                    tint = visualTheme.primaryColor
+                                    tint = visualTheme.onContainer
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
@@ -760,15 +891,12 @@ private fun AdminClientCard(
                             }
                         }
                         if (customer.email.isNotBlank()) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f, fill = false)
-                            ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     imageVector = Icons.Default.Email,
                                     contentDescription = null,
                                     modifier = Modifier.size(14.dp),
-                                    tint = visualTheme.primaryColor
+                                    tint = visualTheme.onContainer
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
@@ -783,7 +911,14 @@ private fun AdminClientCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+                androidx.compose.material3.HorizontalDivider(
+                    thickness = 1.dp,
+                    color = (if (customer.isActive) visualTheme.borderColor else MaterialTheme.colorScheme.outline).copy(
+                        alpha = if (isDark) 0.28f else 0.22f
+                    )
+                )
+                Spacer(modifier = Modifier.height(10.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -791,19 +926,22 @@ private fun AdminClientCard(
                 ) {
                     FilledTonalButton(
                         onClick = onEdit,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
                             .testTag("edit_customer_btn_${customer.id}"),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Edit", fontWeight = FontWeight.Bold)
+                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Edit", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
 
                     OutlinedButton(
                         onClick = onToggleActive,
+                        border = BorderStroke(1.25.dp, visualTheme.borderColor.copy(alpha = 0.55f)),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -813,16 +951,23 @@ private fun AdminClientCard(
                         Icon(
                             imageVector = if (customer.isActive) Icons.Default.PauseCircle else Icons.Default.PlayCircle,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(17.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (customer.isActive) "Pause" else "Activate", fontWeight = FontWeight.SemiBold)
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = if (customer.isActive) "Pause" else "Activate",
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
 
                     OutlinedButton(
                         onClick = onDelete,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+                        contentPadding = PaddingValues(0.dp),
                         modifier = Modifier
+                            .width(48.dp)
                             .height(48.dp)
                             .testTag("delete_customer_btn_${customer.id}"),
                         shape = RoundedCornerShape(12.dp)
@@ -861,7 +1006,8 @@ private fun AdminEmptyClientsCard(
     localCount: Int,
     isMutating: Boolean,
     onAddNew: () -> Unit,
-    onImportLocal: () -> Unit
+    onImportLocal: () -> Unit,
+    onClearFilters: (() -> Unit)? = null
 ) {
     Card(
         shape = RoundedCornerShape(18.dp),
@@ -900,6 +1046,20 @@ private fun AdminEmptyClientsCard(
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(16.dp))
+            if (onClearFilters != null) {
+                OutlinedButton(
+                    onClick = onClearFilters,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("admin_clear_search_filters_btn")
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Clear Search & Filters")
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
             Button(
                 onClick = onAddNew,
                 modifier = Modifier

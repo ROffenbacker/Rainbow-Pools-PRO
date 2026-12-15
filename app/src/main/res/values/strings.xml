@@ -33,7 +33,7 @@
     <string name="cust_mgmt_delete_title">Delete Client Profile</string>
     <string name="cust_mgmt_empty_title">No Clients Found Yet</string>
     <string name="chem_chart_4w_title">4-Week Chemical Trend</string>
-    <string name="chem_chart_4w_empty">No chemical readings recorded in the past 4 weeks yet. Log a test or submit this visit to chart trends.</string>
+    <string name="chem_chart_4w_empty">No chemical readings recorded in the past 4 weeks yet. Submit a Service Report during a regular visit to chart trends.</string>
     <string name="email_settings_title">Direct Email &amp; Graphic Reports</string>
     <string name="email_settings_subtitle">Send the full 4-tier dark-navy &amp; cyan visual service report directly from your own email instead of stripped device share intents.</string>
     <string name="email_settings_save_btn">Save Email Setup</string>
@@ -42,4 +42,15 @@
     <string name="web_admin_portal_url">https://gen-lang-client-0208933751.web.app</string>
     <string name="web_admin_portal_title">Desktop Web Admin Portal</string>
     <string name="web_admin_portal_subtitle">Manage customers, route maps, technicians, chemical targets, reports, and invoices on any desktop browser for free.</string>
+    <string name="route_eta_live_traffic">Live Traffic</string>
+    <string name="route_eta_estimated_no_key">Est. • Add Maps Key</string>
+    <string name="route_eta_estimated_offline">Est. • Offline</string>
+    <string name="route_eta_calculating">Updating ETAs…</string>
+    <string name="route_eta_refresh">Refresh traffic ETAs</string>
+    <string name="route_eta_use_gps">Use GPS</string>
+    <string name="route_eta_origin_gps">Live GPS</string>
+    <string name="route_eta_traffic_light">Clear traffic</string>
+    <string name="route_eta_traffic_moderate">Moderate traffic</string>
+    <string name="route_eta_traffic_heavy">Heavy traffic</string>
+    <string name="route_eta_done">Done</string>
 </resources>

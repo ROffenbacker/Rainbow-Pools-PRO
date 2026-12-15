@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BlurOn
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -60,6 +61,7 @@ import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Pool
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.RestartAlt
@@ -71,6 +73,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -79,11 +82,13 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -106,8 +111,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -119,9 +126,15 @@ import coil.compose.AsyncImage
 import com.example.data.model.CompanyChemicalParameters
 import com.example.data.model.Customer
 import com.example.data.model.ServiceReport
+import com.example.data.model.WorkOrder
 import com.example.ui.MainViewModel
 import com.example.ui.NavigationDestination
+import com.example.ui.components.AssignedRepairsQuickBanner
 import com.example.ui.components.ChemistryHistoryChartCard
+import com.example.ui.components.InteractiveDosageSlider
+import com.example.ui.components.InteractiveSpectrumSlider
+import com.example.ui.components.RepairServiceReportDialog
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.util.ChemLevelStatus
 import com.example.util.ChemicalCalculator
 import com.example.util.ChemicalDosagePlan
@@ -171,8 +184,10 @@ fun ServiceReportScreen(
     val salt by viewModel.saltPpm.collectAsState()
     val clarity by viewModel.waterClarity.collectAsState()
     val filterPsi by viewModel.filterPsi.collectAsState()
+    val flowRateGpm by viewModel.flowRateGpm.collectAsState()
+    val activeBodyOfWaterId by viewModel.activeBodyOfWaterId.collectAsState()
+    val allBodiesOfWater by viewModel.allBodiesOfWater.collectAsState()
     val filterBackwash by viewModel.filterBackwashed.collectAsState()
-    val notes by viewModel.techNotes.collectAsState()
 
     val liquidChlorine by viewModel.liquidChlorineOz.collectAsState()
     val muriaticAcid by viewModel.muriaticAcidOz.collectAsState()
@@ -183,12 +198,16 @@ fun ServiceReportScreen(
     val companyParams by viewModel.companyParameters.collectAsState()
     val emailConfig by viewModel.emailConfig.collectAsState()
     val isSendingEmail by viewModel.isSendingEmail.collectAsState()
+    val isSavingReport by viewModel.isSavingServiceReport.collectAsState()
+    val syncInfo by viewModel.syncInfo.collectAsState()
     val currentTech by viewModel.currentTechnician.collectAsState()
+    val visibleWorkOrders by viewModel.visibleWorkOrders.collectAsState()
 
     var showUnitSettingsDialog by remember { mutableStateOf(false) }
-    var showSwitchPoolDialog by remember { mutableStateOf(false) }
     var showPreviewDialog by remember { mutableStateOf(false) }
+    var showAddBodyDialog by remember { mutableStateOf(false) }
     var pendingEmailFallbackReport by remember { mutableStateOf<ServiceReport?>(null) }
+    var activeRepairForReport by remember { mutableStateOf<WorkOrder?>(null) }
 
     val skimmers by viewModel.skimmersChecked.collectAsState()
     val pumpBasket by viewModel.pumpBasketChecked.collectAsState()
@@ -224,6 +243,37 @@ fun ServiceReportScreen(
         }
     }
 
+    activeRepairForReport?.let { wo ->
+        RepairServiceReportDialog(
+            workOrder = wo,
+            defaultTechName = currentTech.name,
+            onDismiss = { activeRepairForReport = null },
+            onSaveDraft = { report ->
+                viewModel.saveRepairServiceReport(wo.id, report, markComplete = false) {
+                    activeRepairForReport = null
+                }
+            },
+            onCompleteRepair = { report ->
+                viewModel.saveRepairServiceReport(wo.id, report, markComplete = true) {
+                    activeRepairForReport = null
+                }
+            },
+            onEmailRepairReport = { updatedWo ->
+                viewModel.emailRepairServiceReport(
+                    context = context,
+                    workOrder = updatedWo,
+                    onNeedsCredentials = {
+                        Toast.makeText(
+                            context,
+                            "Configure SMTP sender credentials in Settings to send emails directly.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                )
+            }
+        )
+    }
+
     val scopedCustomer = customer?.takeIf { c ->
         hasAdminAccess || allCustomers.any { it.id == c.id }
     }
@@ -231,8 +281,12 @@ fun ServiceReportScreen(
     if (scopedCustomer == null) {
         NoPoolSelectedHub(
             allCustomers = allCustomers,
+            visibleWorkOrders = visibleWorkOrders,
             onSelectCustomer = { chosen ->
                 viewModel.startServiceForCustomer(chosen)
+            },
+            onOpenRepairReport = { wo ->
+                activeRepairForReport = wo
             },
             modifier = modifier
         )
@@ -270,10 +324,57 @@ fun ServiceReportScreen(
         ).count { it }
     }
 
+    val customerOpenRepairs = remember(visibleWorkOrders, currentCustomer.id) {
+        visibleWorkOrders.filter {
+            val st = it.status.trim().uppercase()
+            it.customerId == currentCustomer.id &&
+                st != "COMPLETED" && st != "BILLED" && st != "ARCHIVED" && st != "CANCELLED"
+        }
+    }
+    val customerBodies = remember(allBodiesOfWater, currentCustomer.id) {
+        allBodiesOfWater.filter { it.customerId == currentCustomer.id }
+    }
+    val isCommercialProperty = remember(currentCustomer.propertyType, customerBodies.size) {
+        currentCustomer.propertyType.equals("COMMERCIAL", ignoreCase = true) || customerBodies.isNotEmpty()
+    }
+    val selectedBody = remember(customerBodies, activeBodyOfWaterId) {
+        customerBodies.firstOrNull { it.id == activeBodyOfWaterId } ?: customerBodies.firstOrNull()
+    }
+    val customerReports = remember(allReports, currentCustomer.id) {
+        allReports.filter { it.customerId == currentCustomer.id }
+    }
+    var showFlagIssueDialog by remember { mutableStateOf(false) }
+    val lastVisitSnapshot = remember(currentCustomer, allReports) {
+        com.example.util.FieldTechWorkflowHelper.buildLastVisitSnapshot(
+            customer = currentCustomer,
+            allReports = allReports
+        )
+    }
+
+    if (showFlagIssueDialog) {
+        com.example.ui.components.FlagEquipmentIssueDialog(
+            customer = currentCustomer,
+            onDismiss = { showFlagIssueDialog = false },
+            onSubmitIssue = { category, priority, notes, photoUri ->
+                viewModel.flagFieldEquipmentIssue(
+                    customer = currentCustomer,
+                    category = category,
+                    priority = priority,
+                    notes = notes,
+                    photoUri = photoUri
+                ) { success ->
+                    if (success) {
+                        showFlagIssueDialog = false
+                    }
+                }
+            }
+        )
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 116.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. EXECUTIVE COMMAND CENTER HERO + SESSION TELEMETRY STRIP
@@ -286,23 +387,73 @@ fun ServiceReportScreen(
                     completedTasks = completedCount,
                     totalTasks = checklistItems.size,
                     hasPhoto = !currentPhotoUri.isNullOrBlank(),
-                    onSwitchPoolClick = { showSwitchPoolDialog = true },
                     onNavigateClick = {
-                        val gmmIntentUri = Uri.parse("geo:0,0?q=${Uri.encode(currentCustomer.address)}")
-                        val mapIntent = Intent(Intent.ACTION_VIEW, gmmIntentUri).apply {
-                            setPackage("com.google.android.apps.maps")
-                        }
-                        if (mapIntent.resolveActivity(context.packageManager) != null) {
-                            context.startActivity(mapIntent)
-                        } else {
-                            val browserIntent = Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse("https://www.google.com/maps/search/?api=1&query=${Uri.encode(currentCustomer.address)}")
-                            )
-                            context.startActivity(browserIntent)
-                        }
+                        com.example.util.IntentSafety.safeOpenMapsQuery(context, currentCustomer.address)
                     }
                 )
+            }
+
+            // 1a. OFFLINE / QUEUED SYNC STATUS BANNER (reassures tech that report, readings & photos save locally)
+            if (!syncInfo.isOnline || syncInfo.pendingCount > 0) {
+                item(key = "service_report_offline_banner") {
+                    com.example.ui.components.OfflineSyncBanner(
+                        syncInfo = syncInfo,
+                        onSyncNow = { viewModel.syncCloudNow() }
+                    )
+                }
+            }
+
+            // 1a-snapshot. LAST VISIT SNAPSHOT + ONE-TAP FLAG EQUIPMENT ISSUE
+            item(key = "last_visit_snapshot_strip") {
+                com.example.ui.components.LastVisitSnapshotCard(
+                    customer = currentCustomer,
+                    snapshot = lastVisitSnapshot,
+                    onFlagIssueClick = { showFlagIssueDialog = true }
+                )
+            }
+
+            // 1a-commercial. COMMERCIAL MULTI-BODY SWITCHER, FLOW GPM / FILTER PSI TELEMETRY & DAILY COMPLIANCE LOG
+            if (isCommercialProperty) {
+                item(key = "commercial_body_switcher") {
+                    com.example.ui.components.CommercialBodySwitcherStrip(
+                        customer = currentCustomer,
+                        bodiesOfWater = customerBodies,
+                        selectedBodyId = selectedBody?.id.orEmpty(),
+                        onSelectBody = { body -> viewModel.selectBodyOfWater(body) },
+                        onAddBodyClick = if (hasAdminAccess) {
+                            { showAddBodyDialog = true }
+                        } else null
+                    )
+                }
+                item(key = "commercial_telemetry_compliance") {
+                    com.example.ui.components.CommercialTelemetryComplianceCard(
+                        selectedBody = selectedBody,
+                        flowRateGpm = flowRateGpm,
+                        filterPressurePsi = filterPsi,
+                        onFlowRateChange = { viewModel.flowRateGpm.value = it },
+                        onFilterPsiChange = { viewModel.filterPsi.value = it }
+                    )
+                }
+                item(key = "commercial_daily_compliance_log") {
+                    com.example.ui.components.DailyComplianceLogCard(
+                        reports = customerReports,
+                        bodiesOfWater = customerBodies,
+                        selectedBodyId = selectedBody?.id.orEmpty()
+                    )
+                }
+            }
+
+            // 1b. SEPARATE ASSIGNED REPAIR / WORK ORDER SERVICE REPORTS FOR THIS ACCOUNT
+            if (customerOpenRepairs.isNotEmpty()) {
+                item {
+                    AssignedRepairsQuickBanner(
+                        workOrders = customerOpenRepairs,
+                        onOpenRepairReport = { wo -> activeRepairForReport = wo },
+                        onQuickStartWorkOrder = { wo ->
+                            viewModel.startAssignedWorkOrder(wo)
+                        }
+                    )
+                }
             }
 
             // 1b. PAST 4 WEEKS CHEMICAL READINGS CHART (pH, Free Chlorine, Total Alkalinity)
@@ -312,11 +463,12 @@ fun ServiceReportScreen(
                     customerName = currentCustomer.name,
                     serviceReports = allReports,
                     waterReadings = allWaterReadings,
+                    companyParams = companyParams,
                     onOpenWaterLab = { viewModel.openWaterChemistryForCustomer(currentCustomer) }
                 )
             }
 
-            // 2. DIGITAL PHOTOMETER LAB: WATER CHEMISTRY + SPECTRUM GAUGES + LSI + SECONDARY TESTS
+            // 2. DIGITAL PHOTOMETER LAB: WATER CHEMISTRY + SPECTRUM GAUGES + SECONDARY TESTS
             item {
                 ChemistryLabCard(
                     fc = fc,
@@ -326,62 +478,18 @@ fun ServiceReportScreen(
                     cyanuricAcid = cyanuricAcid,
                     salt = salt,
                     lsiValue = lsiValue,
-                    clarity = clarity,
-                    filterPsi = filterPsi,
-                    filterBackwash = filterBackwash,
                     isSaltwater = isSaltwater,
+                    companyParams = companyParams,
                     onFcChange = { viewModel.freeChlorine.value = it },
                     onPhChange = { viewModel.phLevel.value = it },
                     onAlkChange = { viewModel.alkalinity.value = it },
                     onCalciumChange = { viewModel.calciumHardness.value = it },
                     onCyaChange = { viewModel.cyanuricAcid.value = it },
-                    onSaltChange = { viewModel.saltPpm.value = it },
-                    onClarityChange = { viewModel.waterClarity.value = it },
-                    onFilterPsiChange = { viewModel.filterPsi.value = it },
-                    onBackwashToggle = { viewModel.filterBackwashed.value = !filterBackwash }
+                    onSaltChange = { viewModel.saltPpm.value = it }
                 )
             }
 
-            // 3. SMART DOSAGE RX & GEMINI AI CLINICAL TREATMENT PLAN
-            item {
-                AiWaterDoctorCard(
-                    customer = currentCustomer,
-                    dosagePlan = dosagePlan,
-                    fc = fc,
-                    ph = ph,
-                    alk = alk,
-                    salt = salt,
-                    companyParams = companyParams,
-                    viewModel = viewModel,
-                    onApplyRecommendedDoses = { recChlorineOz, recAcidOz, recBicarbLbs, recSaltLbs ->
-                        var appliedCount = 0
-                        if (recChlorineOz > 0.0) {
-                            viewModel.liquidChlorineOz.value = recChlorineOz
-                            appliedCount++
-                        }
-                        if (recAcidOz > 0.0) {
-                            viewModel.muriaticAcidOz.value = recAcidOz
-                            appliedCount++
-                        }
-                        if (recBicarbLbs > 0.0) {
-                            viewModel.bakingSodaLbs.value = recBicarbLbs
-                            appliedCount++
-                        }
-                        if (recSaltLbs > 0.0) {
-                            viewModel.saltLbs.value = recSaltLbs
-                            appliedCount++
-                        }
-                        val msg = if (appliedCount > 0) {
-                            "Applied $appliedCount recommended chemical dose(s) below."
-                        } else {
-                            "Water is already within target balance range."
-                        }
-                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                    }
-                )
-            }
-
-            // 4. INTERACTIVE CHEMICAL DOSING STATION
+            // 3. INTERACTIVE CHEMICAL DOSING STATION
             item {
                 ChemicalDosingStation(
                     companyParams = companyParams,
@@ -392,32 +500,62 @@ fun ServiceReportScreen(
                     bicarb = bicarb,
                     saltLbs = saltLbs,
                     isSaltwater = isSaltwater,
+                    poolGallons = currentCustomer.poolGallons,
+                    dosagePlan = dosagePlan,
                     showUnitSettingsButton = hasAdminAccess,
                     onOpenUnitSettings = { showUnitSettingsDialog = true },
                     onIncrementChlorine = { viewModel.incrementLiquidChlorine() },
                     onDecrementChlorine = { viewModel.decrementLiquidChlorine() },
                     onQuickAddChlorine = { ozToAdd -> viewModel.liquidChlorineOz.value += ozToAdd },
+                    onSetChlorine = { viewModel.liquidChlorineOz.value = it },
                     onClearChlorine = { viewModel.liquidChlorineOz.value = 0.0 },
                     onIncrementAcid = { viewModel.incrementMuriaticAcid() },
                     onDecrementAcid = { viewModel.decrementMuriaticAcid() },
                     onQuickAddAcid = { ozToAdd -> viewModel.muriaticAcidOz.value += ozToAdd },
+                    onSetAcid = { viewModel.muriaticAcidOz.value = it },
                     onClearAcid = { viewModel.muriaticAcidOz.value = 0.0 },
                     onIncrementTabs = { viewModel.incrementTrichlorTabs() },
                     onDecrementTabs = { viewModel.decrementTrichlorTabs() },
                     onQuickAddTabs = { count -> viewModel.trichlorTabs.value += count },
+                    onSetTabs = { viewModel.trichlorTabs.value = it },
                     onClearTabs = { viewModel.trichlorTabs.value = 0 },
                     onIncrementShock = { viewModel.incrementShock() },
                     onDecrementShock = { viewModel.decrementShock() },
                     onQuickAddShock = { lbs -> viewModel.shockLbs.value += lbs },
+                    onSetShock = { viewModel.shockLbs.value = it },
                     onClearShock = { viewModel.shockLbs.value = 0.0 },
                     onIncrementBicarb = { viewModel.incrementBakingSoda() },
                     onDecrementBicarb = { viewModel.decrementBakingSoda() },
                     onQuickAddBicarb = { lbs -> viewModel.bakingSodaLbs.value += lbs },
+                    onSetBicarb = { viewModel.bakingSodaLbs.value = it },
                     onClearBicarb = { viewModel.bakingSodaLbs.value = 0.0 },
                     onIncrementSalt = { viewModel.incrementSalt() },
                     onDecrementSalt = { viewModel.decrementSalt() },
                     onQuickAddSalt = { lbs -> viewModel.saltLbs.value += lbs },
-                    onClearSalt = { viewModel.saltLbs.value = 0.0 }
+                    onSetSalt = { viewModel.saltLbs.value = it },
+                    onClearSalt = { viewModel.saltLbs.value = 0.0 },
+                    onClearAllDoses = {
+                        viewModel.liquidChlorineOz.value = 0.0
+                        viewModel.muriaticAcidOz.value = 0.0
+                        viewModel.trichlorTabs.value = 0
+                        viewModel.shockLbs.value = 0.0
+                        viewModel.bakingSodaLbs.value = 0.0
+                        viewModel.saltLbs.value = 0.0
+                    },
+                    onApplySuggestedDoses = {
+                        if (dosagePlan.recommendedChlorineOz > 0.0) {
+                            viewModel.liquidChlorineOz.value = dosagePlan.recommendedChlorineOz
+                        }
+                        if (dosagePlan.recommendedAcidOz > 0.0) {
+                            viewModel.muriaticAcidOz.value = dosagePlan.recommendedAcidOz
+                        }
+                        if (dosagePlan.recommendedBicarbLbs > 0.0) {
+                            viewModel.bakingSodaLbs.value = dosagePlan.recommendedBicarbLbs
+                        }
+                        if (isSaltwater && dosagePlan.recommendedSaltLbs > 0.0) {
+                            viewModel.saltLbs.value = dosagePlan.recommendedSaltLbs
+                        }
+                    }
                 )
             }
 
@@ -435,7 +573,6 @@ fun ServiceReportScreen(
                     equipmentInspected = equipmentInspected,
                     filterBackwash = filterBackwash,
                     gateLocked = gateLocked,
-                    filterPsi = filterPsi,
                     onToggleAll = { shouldCheckAll ->
                         viewModel.skimmersChecked.value = shouldCheckAll
                         viewModel.pumpBasketChecked.value = shouldCheckAll
@@ -472,14 +609,142 @@ fun ServiceReportScreen(
                 )
             }
 
-            // 7. TECHNICIAN NOTES & GEMINI DRAFTER
-            item {
+            // 7. TECHNICIAN NOTES & GEMINI DRAFTER (isolated state scope to prevent full-screen recomposition while typing)
+            item(key = "tech_notes_card") {
                 TechNotesStudioCard(
-                    notes = notes,
                     customer = currentCustomer,
-                    viewModel = viewModel,
-                    onNotesChange = { viewModel.techNotes.value = it }
+                    viewModel = viewModel
                 )
+            }
+
+            // 7b. PREDICTIVE SERVICE DURATION & VISIT TIME LOGGER
+            item(key = "visit_duration_learning_card") {
+                val visitDurationMins by viewModel.serviceDurationMinutes.collectAsState()
+                val visitStartMillis by viewModel.activeServiceVisitStartMillis.collectAsState()
+                val allTechs by viewModel.allTechnicians.collectAsState()
+                val durationPrediction = remember(currentCustomer, allReports, allTechs) {
+                    com.example.util.RouteOptimizer.predictStopServiceDuration(
+                        customer = currentCustomer,
+                        historicalReports = allReports,
+                        allTechnicians = allTechs
+                    )
+                }
+                ElevatedCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("visit_duration_learning_card"),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.elevatedCardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Service Visit Duration & Historical Learning",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    text = "Standard: ${durationPrediction.standardEstimateMinutes} min (${durationPrediction.poolTierLabel}) • Learned: ${durationPrediction.learnedEstimateMinutes} min",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = "$visitDurationMins min",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Black,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                        .testTag("visit_duration_minutes_badge")
+                                )
+                            }
+                        }
+
+                        if (durationPrediction.factorBreakdownLabel.isNotBlank()) {
+                            Text(
+                                text = "Learning factors: ${durationPrediction.factorBreakdownLabel}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    viewModel.serviceDurationMinutes.value =
+                                        (visitDurationMins - 5).coerceAtLeast(com.example.util.RouteOptimizer.MIN_VALID_SERVICE_MINUTES)
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .height(38.dp)
+                                    .testTag("visit_duration_minus_5_btn")
+                            ) {
+                                Text("-5m", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                            listOf(18, 25, 35, 45, 60).forEach { preset ->
+                                val isSelected = visitDurationMins == preset
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { viewModel.serviceDurationMinutes.value = preset },
+                                    label = {
+                                        Text("${preset}m", fontSize = 11.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
+                                    },
+                                    modifier = Modifier.testTag("visit_duration_chip_$preset")
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    viewModel.serviceDurationMinutes.value =
+                                        (visitDurationMins + 5).coerceAtMost(com.example.util.RouteOptimizer.MAX_VALID_SERVICE_MINUTES)
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .height(38.dp)
+                                    .testTag("visit_duration_plus_5_btn")
+                            ) {
+                                Text("+5m", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                        }
+
+                        if (visitStartMillis > 0L) {
+                            TextButton(
+                                onClick = {
+                                    val elapsedMins = ((System.currentTimeMillis() - visitStartMillis) / 60_000L).toInt()
+                                        .coerceIn(
+                                            com.example.util.RouteOptimizer.MIN_VALID_SERVICE_MINUTES,
+                                            com.example.util.RouteOptimizer.MAX_VALID_SERVICE_MINUTES
+                                        )
+                                    viewModel.serviceDurationMinutes.value = elapsedMins
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.testTag("visit_duration_use_elapsed_btn")
+                            ) {
+                                Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Use Elapsed On-Site Timer", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
             }
 
             // 8. PREVIEW & COMPLETE / EMAIL SERVICE REPORT
@@ -488,6 +753,7 @@ fun ServiceReportScreen(
                     customer = currentCustomer,
                     completedTasks = completedCount,
                     totalTasks = checklistItems.size,
+                    isSaving = isSavingReport,
                     onPreviewReport = { showPreviewDialog = true },
                     onSaveAndSend = {
                         viewModel.saveServiceReport { report ->
@@ -505,18 +771,107 @@ fun ServiceReportScreen(
                 )
             }
         }
-    }
 
-    if (showSwitchPoolDialog) {
-        SwitchActivePoolDialog(
-            customers = allCustomers,
-            currentCustomerId = currentCustomer.id,
-            onDismiss = { showSwitchPoolDialog = false },
-            onSelect = { selected ->
-                viewModel.startServiceForCustomer(selected)
-                showSwitchPoolDialog = false
+        // Sticky Thumb-Zone Action Bar for zero-friction one-handed mobile field service
+        Surface(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+                .testTag("service_thumb_zone_bar"),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            tonalElevation = 8.dp,
+            shadowElevation = 12.dp,
+            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Quick Camera / Photo Proof
+                FilledTonalIconButton(
+                    onClick = {
+                        takePhotoLauncher.launch(null)
+                    },
+                    modifier = Modifier
+                        .size(46.dp)
+                        .testTag("thumb_zone_camera_btn")
+                ) {
+                    Icon(
+                        imageVector = if (currentPhotoUri.isNullOrBlank()) Icons.Default.CameraAlt else Icons.Default.CheckCircle,
+                        contentDescription = "Quick photo proof",
+                        tint = if (currentPhotoUri.isNullOrBlank()) MaterialTheme.colorScheme.primary else Color(0xFF10B981)
+                    )
+                }
+
+                // Quick Preview
+                FilledTonalIconButton(
+                    onClick = { showPreviewDialog = true },
+                    modifier = Modifier
+                        .size(46.dp)
+                        .testTag("thumb_zone_preview_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Visibility,
+                        contentDescription = "Preview Report",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                // Primary Finish & Send Button (Fill available width)
+                Button(
+                    onClick = {
+                        viewModel.saveServiceReport { report ->
+                            viewModel.markReportSent(report.id)
+                            viewModel.dispatchServiceReportEmail(
+                                context = context,
+                                report = report,
+                                customerEmail = currentCustomer.email,
+                                onNeedsCredentials = {
+                                    pendingEmailFallbackReport = report
+                                }
+                            )
+                        }
+                    },
+                    enabled = !isSavingReport,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
+                        .testTag("thumb_zone_finish_btn")
+                ) {
+                    if (isSavingReport) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Send,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isSavingReport) "Saving Report..." else "Complete & Send ($completedCount/${checklistItems.size})",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.5.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-        )
+        }
     }
 
     if (hasAdminAccess && showUnitSettingsDialog) {
@@ -534,7 +889,30 @@ fun ServiceReportScreen(
         )
     }
 
+    if (hasAdminAccess && showAddBodyDialog) {
+        com.example.ui.components.AddEditBodyOfWaterDialog(
+            customerId = currentCustomer.id,
+            tenantId = currentCustomer.tenantId,
+            existingBody = null,
+            onDismiss = { showAddBodyDialog = false },
+            onSave = { newBody ->
+                viewModel.saveBodyOfWater(newBody)
+                viewModel.selectBodyOfWater(newBody)
+                showAddBodyDialog = false
+            }
+        )
+    }
+
     if (showPreviewDialog) {
+        val previewNotes by viewModel.techNotes.collectAsState()
+        val activeBranding by viewModel.activeBranding.collectAsState()
+        val stripeCfg by viewModel.stripeConfig.collectAsState()
+        val resolvedBrandPhone = activeBranding.supportPhone.ifBlank {
+            stripeCfg?.companyPhone.orEmpty().ifBlank { "(813) 701-4485" }
+        }
+        val resolvedBrandName = activeBranding.companyName.ifBlank {
+            emailConfig.senderName.ifBlank { stripeCfg?.companyName.orEmpty().ifBlank { "Rainbow Pools Unlimited LLC" } }
+        }
         ServiceReportPreviewDialog(
             customer = currentCustomer,
             fc = fc,
@@ -546,6 +924,9 @@ fun ServiceReportScreen(
             lsiValue = lsiValue,
             clarity = clarity,
             filterPsi = filterPsi,
+            flowRateGpm = flowRateGpm,
+            bodyOfWaterId = selectedBody?.id.orEmpty(),
+            bodyOfWaterName = selectedBody?.name.orEmpty(),
             liquidChlorineOz = liquidChlorine,
             muriaticAcidOz = muriaticAcid,
             tabs = tabs,
@@ -557,13 +938,15 @@ fun ServiceReportScreen(
             gateLocked = gateLocked,
             hasPhoto = !currentPhotoUri.isNullOrBlank(),
             photoUri = currentPhotoUri.orEmpty(),
-            notes = notes,
+            notes = previewNotes,
             companyParams = companyParams,
-            senderEmail = emailConfig.senderEmail,
-            senderName = emailConfig.senderName,
+            senderEmail = activeBranding.supportEmail.ifBlank { emailConfig.senderEmail },
+            senderName = resolvedBrandName,
+            companyPhone = resolvedBrandPhone,
+            branding = activeBranding,
             technicianName = currentTech.name,
             directEmailReady = emailConfig.isConfiguredForDirectSend,
-            isSendingEmail = isSendingEmail,
+            isSendingEmail = isSendingEmail || isSavingReport,
             onDismiss = { showPreviewDialog = false },
             onSendNow = {
                 showPreviewDialog = false
@@ -620,7 +1003,6 @@ fun ServiceCommandCenterHero(
     completedTasks: Int,
     totalTasks: Int,
     hasPhoto: Boolean,
-    onSwitchPoolClick: () -> Unit,
     onNavigateClick: () -> Unit
 ) {
     Card(
@@ -636,10 +1018,9 @@ fun ServiceCommandCenterHero(
                 .fillMaxWidth()
                 .background(
                     Brush.linearGradient(
-                        colors = listOf(
-                            Color(0xFF0B1F4D),
-                            Color(0xFF0369A1),
-                            Color(0xFF0084C7)
+                        colors = com.example.ui.theme.resolveCardHeroGradientColors(
+                            com.example.ui.theme.LocalAppThemeMode.current,
+                            com.example.ui.theme.LocalIsDarkTheme.current
                         )
                     )
                 )
@@ -676,25 +1057,6 @@ fun ServiceCommandCenterHero(
                                 maxLines = 1
                             )
                         }
-                    }
-
-                    OutlinedButton(
-                        onClick = onSwitchPoolClick,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.65f)),
-                        shape = RoundedCornerShape(20.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        modifier = Modifier.height(32.dp)
-                    ) {
-                        Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Switch Pool",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false
-                        )
                     }
                 }
 
@@ -952,26 +1314,22 @@ fun ChemistryLabCard(
     cyanuricAcid: Int,
     salt: Int,
     lsiValue: Double,
-    clarity: String,
-    filterPsi: Int,
-    filterBackwash: Boolean,
     isSaltwater: Boolean,
+    companyParams: CompanyChemicalParameters = CompanyChemicalParameters(),
     onFcChange: (Double) -> Unit,
     onPhChange: (Double) -> Unit,
     onAlkChange: (Int) -> Unit,
     onCalciumChange: (Int) -> Unit,
     onCyaChange: (Int) -> Unit,
-    onSaltChange: (Int) -> Unit,
-    onClarityChange: (String) -> Unit,
-    onFilterPsiChange: (Int) -> Unit,
-    onBackwashToggle: () -> Unit
+    onSaltChange: (Int) -> Unit
 ) {
     var showSecondaryReadings by remember { mutableStateOf(false) }
+    val isDark = LocalIsDarkTheme.current
 
     val lsiBalanced = lsiValue in -0.30..0.30
     val lsiLabel = when {
         lsiValue < -0.30 -> "LSI ${String.format(Locale.US, "%+.2f", lsiValue)} • Corrosive"
-        lsiValue > 0.30 -> "LSI ${String.format(Locale.US, "%+.2f", lsiValue)} • Scale Risk"
+        lsiValue > 0.30 -> "LSI ${String.format(Locale.US, "%+.2f", lsiValue)} • Scale"
         else -> "LSI ${String.format(Locale.US, "%+.2f", lsiValue)} • Ideal"
     }
 
@@ -999,18 +1357,18 @@ fun ChemistryLabCard(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFE0F2FE)),
+                            .background(if (isDark) Color(0xFF0C4A6E) else Color(0xFFE0F2FE)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             Icons.Default.Science,
                             contentDescription = null,
-                            tint = Color(0xFF0284C7),
+                            tint = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7),
                             modifier = Modifier.size(20.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Water Chemistry Lab",
                             style = MaterialTheme.typography.titleMedium,
@@ -1022,7 +1380,8 @@ fun ChemistryLabCard(
                             text = "Digital Photometer & LSI Balance",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -1031,8 +1390,16 @@ fun ChemistryLabCard(
 
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = if (lsiBalanced) Color(0xFFECFDF5) else Color(0xFFFEF3C7),
-                    border = BorderStroke(1.dp, if (lsiBalanced) Color(0xFFA7F3D0) else Color(0xFFFDE68A))
+                    color = when {
+                        lsiBalanced && isDark -> Color(0xFF064E3B).copy(alpha = 0.65f)
+                        lsiBalanced -> Color(0xFFECFDF5)
+                        isDark -> Color(0xFF78350F).copy(alpha = 0.65f)
+                        else -> Color(0xFFFEF3C7)
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        if (lsiBalanced) Color(0xFF34D399).copy(alpha = 0.55f) else Color(0xFFFBBF24).copy(alpha = 0.55f)
+                    )
                 ) {
                     Text(
                         text = lsiLabel,
@@ -1041,8 +1408,14 @@ fun ChemistryLabCard(
                             fontFeatureSettings = "tnum"
                         ),
                         fontWeight = FontWeight.ExtraBold,
-                        color = if (lsiBalanced) Color(0xFF059669) else Color(0xFFB45309),
+                        color = when {
+                            lsiBalanced && isDark -> Color(0xFF6EE7B7)
+                            lsiBalanced -> Color(0xFF059669)
+                            isDark -> Color(0xFFFDE68A)
+                            else -> Color(0xFFB45309)
+                        },
                         maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
@@ -1050,78 +1423,98 @@ fun ChemistryLabCard(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // 1. Free Chlorine (FC)
+            // 1. Free Chlorine (FC) — respects synced Company Target
+            val fcTarget = companyParams.targetChlorine.coerceIn(0.5, 15.0)
+            val fcIdealMin = maxOf(1.5, fcTarget - 1.0)
+            val fcIdealMax = fcTarget + 1.5
             ChemistryMeterRow(
                 label = "Free Chlorine (FC)",
                 currentValue = fc,
                 valueDisplay = "$fc ppm",
-                status = ChemicalCalculator.getChlorineStatus(fc),
-                idealText = "Ideal: 2.0 - 4.0 ppm",
+                status = ChemicalCalculator.getChlorineStatus(fc, fcTarget),
+                idealText = "Company Target: ${String.format(Locale.US, "%.1f", fcTarget)} ppm (${String.format(Locale.US, "%.1f", fcIdealMin)}–${String.format(Locale.US, "%.1f", fcIdealMax)})",
                 minRange = 0.0,
-                maxRange = 6.0,
-                idealStart = 2.0,
-                idealEnd = 4.0,
-                quickPresets = listOf(1.0, 2.0, 3.0, 4.0, 5.0),
-                onQuickSelect = { onFcChange(it) },
+                maxRange = maxOf(10.0, fcIdealMax + 2.0),
+                idealStart = fcIdealMin,
+                idealEnd = fcIdealMax,
+                quickPresets = listOf(0.0, 2.0, 3.0, 5.0, 8.0, 10.0),
+                onQuickSelect = { onFcChange(it.coerceIn(0.0, 12.0)) },
                 onDecrement = { onFcChange(maxOf(0.0, String.format(Locale.US, "%.1f", fc - 0.5).toDouble())) },
-                onIncrement = { onFcChange(String.format(Locale.US, "%.1f", fc + 0.5).toDouble()) }
+                onIncrement = { onFcChange(minOf(12.0, String.format(Locale.US, "%.1f", fc + 0.5).toDouble())) },
+                step = 0.5,
+                sliderTestTag = "chem_slider_fc"
             )
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
             // 2. pH Level
+            val phTarget = companyParams.targetPh.coerceIn(6.8, 8.2)
+            val phIdealMin = maxOf(7.0, phTarget - 0.2)
+            val phIdealMax = minOf(8.0, phTarget + 0.25)
             ChemistryMeterRow(
                 label = "pH Level",
                 currentValue = ph,
                 valueDisplay = "$ph",
-                status = ChemicalCalculator.getPhStatus(ph),
-                idealText = "Ideal: 7.2 - 7.6",
+                status = ChemicalCalculator.getPhStatus(ph, phTarget),
+                idealText = "Target: ${String.format(Locale.US, "%.1f", phTarget)} (${String.format(Locale.US, "%.1f", phIdealMin)}–${String.format(Locale.US, "%.1f", phIdealMax)})",
                 minRange = 6.8,
                 maxRange = 8.2,
-                idealStart = 7.2,
-                idealEnd = 7.6,
+                idealStart = phIdealMin,
+                idealEnd = phIdealMax,
                 quickPresets = listOf(7.0, 7.2, 7.4, 7.6, 7.8),
                 onQuickSelect = { onPhChange(it) },
                 onDecrement = { onPhChange(maxOf(6.8, String.format(Locale.US, "%.1f", ph - 0.1).toDouble())) },
-                onIncrement = { onPhChange(minOf(8.4, String.format(Locale.US, "%.1f", ph + 0.1).toDouble())) }
+                onIncrement = { onPhChange(minOf(8.4, String.format(Locale.US, "%.1f", ph + 0.1).toDouble())) },
+                step = 0.1,
+                sliderTestTag = "chem_slider_ph"
             )
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
             // 3. Total Alkalinity (TA)
+            val alkTarget = companyParams.targetAlkalinity.coerceIn(60, 160)
+            val alkIdealMin = maxOf(70, alkTarget - 20)
+            val alkIdealMax = alkTarget + 25
             ChemistryMeterRow(
                 label = "Total Alkalinity (TA)",
                 currentValue = alk.toDouble(),
                 valueDisplay = "$alk ppm",
-                status = ChemicalCalculator.getAlkalinityStatus(alk),
-                idealText = "Ideal: 80 - 120 ppm",
+                status = ChemicalCalculator.getAlkalinityStatus(alk, alkTarget),
+                idealText = "Target: $alkTarget ppm ($alkIdealMin–$alkIdealMax)",
                 minRange = 40.0,
-                maxRange = 160.0,
-                idealStart = 80.0,
-                idealEnd = 120.0,
+                maxRange = maxOf(160.0, alkIdealMax + 35.0),
+                idealStart = alkIdealMin.toDouble(),
+                idealEnd = alkIdealMax.toDouble(),
                 quickPresets = listOf(60.0, 80.0, 100.0, 120.0, 140.0),
                 onQuickSelect = { onAlkChange(it.toInt()) },
                 onDecrement = { onAlkChange(maxOf(40, alk - 10)) },
-                onIncrement = { onAlkChange(alk + 10) }
+                onIncrement = { onAlkChange(alk + 10) },
+                step = 10.0,
+                sliderTestTag = "chem_slider_ta"
             )
 
             // 4. Salt Level (Saltwater pools)
             if (isSaltwater) {
+                val saltTarget = companyParams.targetSalt.coerceIn(2500, 4500)
+                val saltIdealMin = maxOf(2500, saltTarget - 400)
+                val saltIdealMax = saltTarget + 400
                 HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 ChemistryMeterRow(
                     label = "Solar Pool Salt",
                     currentValue = salt.toDouble(),
                     valueDisplay = "$salt ppm",
-                    status = ChemicalCalculator.getSaltStatus(salt),
-                    idealText = "Ideal: 2700 - 3400 ppm",
+                    status = ChemicalCalculator.getSaltStatus(salt, saltTarget),
+                    idealText = "Target: $saltTarget ppm ($saltIdealMin–$saltIdealMax)",
                     minRange = 2000.0,
-                    maxRange = 4000.0,
-                    idealStart = 2700.0,
-                    idealEnd = 3400.0,
+                    maxRange = maxOf(4000.0, saltIdealMax + 400.0),
+                    idealStart = saltIdealMin.toDouble(),
+                    idealEnd = saltIdealMax.toDouble(),
                     quickPresets = listOf(2500.0, 2800.0, 3100.0, 3400.0, 3700.0),
                     onQuickSelect = { onSaltChange(it.toInt()) },
                     onDecrement = { onSaltChange(maxOf(1000, salt - 100)) },
-                    onIncrement = { onSaltChange(salt + 100) }
+                    onIncrement = { onSaltChange(salt + 100) },
+                    step = 100.0,
+                    sliderTestTag = "chem_slider_salt"
                 )
             }
 
@@ -1179,7 +1572,9 @@ fun ChemistryLabCard(
                         quickPresets = listOf(150.0, 250.0, 300.0, 350.0, 450.0),
                         onQuickSelect = { onCalciumChange(it.toInt()) },
                         onDecrement = { onCalciumChange(maxOf(50, calciumHardness - 25)) },
-                        onIncrement = { onCalciumChange(minOf(600, calciumHardness + 25)) }
+                        onIncrement = { onCalciumChange(minOf(600, calciumHardness + 25)) },
+                        step = 25.0,
+                        sliderTestTag = "chem_slider_ch"
                     )
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -1202,179 +1597,9 @@ fun ChemistryLabCard(
                         quickPresets = listOf(20.0, 30.0, 40.0, 50.0, 70.0),
                         onQuickSelect = { onCyaChange(it.toInt()) },
                         onDecrement = { onCyaChange(maxOf(0, cyanuricAcid - 10)) },
-                        onIncrement = { onCyaChange(minOf(120, cyanuricAcid + 10)) }
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Water Clarity Visual Selector (2x2 Grid prevents crowding)
-            Text(
-                text = "Water Clarity Visual Status",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-
-            val clarityOptions = listOf(
-                Triple("Crystal Clear", "Crystal Clear", Icons.Default.WaterDrop),
-                Triple("Slightly Hazy", "Slightly Hazy", Icons.Default.BlurOn),
-                Triple("Cloudy", "Cloudy", Icons.Default.Cloud),
-                Triple("Algae Visible", "Algae Visible", Icons.Default.Warning)
-            )
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                clarityOptions.chunked(2).forEach { rowPair ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        rowPair.forEach { (key, label, iconVec) ->
-                            val isSelected = clarity.equals(key, ignoreCase = true)
-                            val activeColor = when (key) {
-                                "Crystal Clear" -> Color(0xFF0284C7)
-                                "Slightly Hazy" -> Color(0xFFD97706)
-                                "Cloudy" -> Color(0xFF475569)
-                                else -> Color(0xFFDC2626)
-                            }
-                            Surface(
-                                onClick = { onClarityChange(key) },
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (isSelected) activeColor else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isSelected) activeColor else MaterialTheme.colorScheme.outlineVariant
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(40.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center,
-                                    modifier = Modifier.padding(horizontal = 8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = iconVec,
-                                        contentDescription = null,
-                                        tint = if (isSelected) Color.White else activeColor,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Filter PSI & Backwash Control Card
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                border = BorderStroke(
-                    1.dp,
-                    if (filterPsi > 20) Color(0xFFFCA5A5) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                Icons.Default.Speed,
-                                contentDescription = null,
-                                tint = if (filterPsi > 20) Color(0xFFDC2626) else Color(0xFF0284C7),
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                Text(
-                                    text = "Filter Pressure: $filterPsi PSI",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = if (filterPsi > 20) "High PSI — Backwash Recommended" else "Clean Operating Range (8-18 PSI)",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                    color = if (filterPsi > 20) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            IconButton(
-                                onClick = { onFilterPsiChange(maxOf(4, filterPsi - 1)) },
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surface)
-                            ) {
-                                Icon(Icons.Default.Remove, contentDescription = "Decrease PSI", modifier = Modifier.size(16.dp))
-                            }
-                            IconButton(
-                                onClick = { onFilterPsiChange(filterPsi + 1) },
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surface)
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = "Increase PSI", modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    FilterChip(
-                        selected = filterBackwash,
-                        onClick = onBackwashToggle,
-                        leadingIcon = {
-                            if (filterBackwash) {
-                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(15.dp))
-                            }
-                        },
-                        label = {
-                            Text(
-                                text = if (filterBackwash) "Filter Backwashed & Rinsed" else "Mark Filter Backwashed / Rinsed",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFF059669),
-                            selectedLabelColor = Color.White,
-                            selectedLeadingIconColor = Color.White
-                        ),
-                        modifier = Modifier.fillMaxWidth()
+                        onIncrement = { onCyaChange(minOf(120, cyanuricAcid + 10)) },
+                        step = 10.0,
+                        sliderTestTag = "chem_slider_cya"
                     )
                 }
             }
@@ -1396,386 +1621,180 @@ fun ChemistryMeterRow(
     quickPresets: List<Double>,
     onQuickSelect: (Double) -> Unit,
     onDecrement: () -> Unit,
-    onIncrement: () -> Unit
+    onIncrement: () -> Unit,
+    step: Double = 0.0,
+    sliderTestTag: String? = null
 ) {
-    val span = (maxRange - minRange).coerceAtLeast(0.01)
-    val rawFraction = ((currentValue - minRange) / span).toFloat().coerceIn(0f, 1f)
-    val animatedPos by animateFloatAsState(targetValue = rawFraction, label = "chemMeterPos")
-    val idealStartFrac = ((idealStart - minRange) / span).toFloat().coerceIn(0f, 1f)
-    val idealEndFrac = ((idealEnd - minRange) / span).toFloat().coerceIn(0f, 1f)
+    val isDark = LocalIsDarkTheme.current
+
+    val badgeBg = when (status) {
+        ChemLevelStatus.BALANCED -> if (isDark) Color(0xFF064E3B).copy(alpha = 0.65f) else Color(0xFFDCFCE7)
+        ChemLevelStatus.LOW -> if (isDark) Color(0xFF78350F).copy(alpha = 0.65f) else Color(0xFFFEF3C7)
+        ChemLevelStatus.HIGH -> if (isDark) Color(0xFF7F1D1D).copy(alpha = 0.65f) else Color(0xFFFEE2E2)
+    }
+    val badgeFg = when (status) {
+        ChemLevelStatus.BALANCED -> if (isDark) Color(0xFF6EE7B7) else Color(0xFF15803D)
+        ChemLevelStatus.LOW -> if (isDark) Color(0xFFFDE68A) else Color(0xFFB45309)
+        ChemLevelStatus.HIGH -> if (isDark) Color(0xFFFCA5A5) else Color(0xFFB91C1C)
+    }
+
+    val minCaption = if (minRange % 1.0 == 0.0) "${minRange.toInt()}" else String.format(Locale.US, "%.1f", minRange)
+    val maxCaption = if (maxRange % 1.0 == 0.0) "${maxRange.toInt()}" else String.format(Locale.US, "%.1f", maxRange)
 
     Column(modifier = Modifier.fillMaxWidth()) {
+        // Tier 1: Full-width Parameter Title, Ideal Range, and Status Pill (never squeezed by +/- buttons)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = when (status) {
-                            ChemLevelStatus.BALANCED -> Color(0xFFDCFCE7)
-                            ChemLevelStatus.LOW -> Color(0xFFFEF3C7)
-                            ChemLevelStatus.HIGH -> Color(0xFFFEE2E2)
-                        }
-                    ) {
-                        Text(
-                            text = when (status) {
-                                ChemLevelStatus.BALANCED -> "BALANCED"
-                                ChemLevelStatus.LOW -> "LOW"
-                                ChemLevelStatus.HIGH -> "HIGH"
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                            fontWeight = FontWeight.ExtraBold,
-                            color = when (status) {
-                                ChemLevelStatus.BALANCED -> Color(0xFF15803D)
-                                ChemLevelStatus.LOW -> Color(0xFFB45309)
-                                ChemLevelStatus.HIGH -> Color(0xFFB91C1C)
-                            },
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Text(
                     text = idealText,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onDecrement,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                ) {
-                    Icon(Icons.Default.Remove, contentDescription = "Decrease", modifier = Modifier.size(16.dp))
-                }
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = badgeBg
+            ) {
                 Text(
-                    text = valueDisplay,
-                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                    text = when (status) {
+                        ChemLevelStatus.BALANCED -> "BALANCED"
+                        ChemLevelStatus.LOW -> "LOW"
+                        ChemLevelStatus.HIGH -> "HIGH"
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     fontWeight = FontWeight.ExtraBold,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .widthIn(min = 72.dp)
-                        .padding(horizontal = 6.dp)
+                    color = badgeFg,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                 )
-                IconButton(
-                    onClick = onIncrement,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = "Increase", modifier = Modifier.size(16.dp))
-                }
             }
         }
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Photometer Color Spectrum Bar with Ideal Zone & Position Indicator
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(14.dp)
+        // Tier 2: Dedicated Full-Width Stepper Bar so Plus/Minus Buttons Never Cut Off Any Text
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.42f else 0.55f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            val barHeight = 6.dp.toPx()
-            val barTop = (size.height - barHeight) / 2f
-            val corner = CornerRadius(barHeight / 2f, barHeight / 2f)
-
-            drawRoundRect(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(
-                        Color(0xFFF59E0B),
-                        Color(0xFF10B981),
-                        Color(0xFF10B981),
-                        Color(0xFFEF4444)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                FilledTonalIconButton(
+                    onClick = onDecrement,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Remove,
+                        contentDescription = "Decrease $label",
+                        modifier = Modifier.size(18.dp)
                     )
-                ),
-                topLeft = Offset(0f, barTop),
-                size = Size(size.width, barHeight),
-                cornerRadius = corner
-            )
+                }
 
-            // Ideal zone highlight frame
-            val zoneLeft = size.width * idealStartFrac
-            val zoneRight = size.width * idealEndFrac
-            drawRoundRect(
-                color = Color(0xFF047857).copy(alpha = 0.25f),
-                topLeft = Offset(zoneLeft, barTop - 2.dp.toPx()),
-                size = Size((zoneRight - zoneLeft).coerceAtLeast(4f), barHeight + 4.dp.toPx()),
-                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
-            )
+                Text(
+                    text = valueDisplay,
+                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 10.dp)
+                )
 
-            // Needle pin
-            val indicatorX = (size.width * animatedPos).coerceIn(6.dp.toPx(), size.width - 6.dp.toPx())
-            val centerY = size.height / 2f
-            drawCircle(
-                color = Color(0xFF0B2562),
-                radius = 6.dp.toPx(),
-                center = Offset(indicatorX, centerY)
-            )
-            drawCircle(
-                color = Color.White,
-                radius = 3.dp.toPx(),
-                center = Offset(indicatorX, centerY)
-            )
+                FilledTonalIconButton(
+                    onClick = onIncrement,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Add,
+                        contentDescription = "Increase $label",
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
-        // Quick Preset Chips (Active value highlighted)
+        // Tier 3: Interactive Slideable Photometer Spectrum Bar with Ideal Zone & Haptic Ticks
+        InteractiveSpectrumSlider(
+            value = currentValue,
+            minRange = minRange,
+            maxRange = maxRange,
+            idealStart = idealStart,
+            idealEnd = idealEnd,
+            step = step,
+            status = status,
+            onValueChange = onQuickSelect,
+            minLabel = minCaption,
+            maxLabel = maxCaption,
+            sliderTestTag = sliderTestTag
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Tier 4: Quick Preset Chips (Active value highlighted, uniform spacing & height)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             quickPresets.forEach { preset ->
                 val isSelectedPreset = kotlin.math.abs(currentValue - preset) < 0.05
                 Surface(
-                    shape = RoundedCornerShape(7.dp),
+                    shape = RoundedCornerShape(8.dp),
                     color = if (isSelectedPreset) Color(0xFF0284C7) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                     modifier = Modifier
                         .weight(1f)
+                        .height(34.dp)
                         .clickable { onQuickSelect(preset) }
                 ) {
-                    Text(
-                        text = if (preset % 1.0 == 0.0) "${preset.toInt()}" else "$preset",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        color = if (isSelectedPreset) Color.White else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        modifier = Modifier.padding(vertical = 5.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun AiWaterDoctorCard(
-    customer: Customer,
-    dosagePlan: ChemicalDosagePlan,
-    fc: Double,
-    ph: Double,
-    alk: Int,
-    salt: Int,
-    companyParams: CompanyChemicalParameters,
-    viewModel: MainViewModel,
-    onApplyRecommendedDoses: (chlorineOz: Double, acidOz: Double, bicarbLbs: Double, saltLbs: Double) -> Unit
-) {
-    val aiDiagnosis by viewModel.aiChemistryDiagnosis.collectAsState()
-    val isDiagnosing by viewModel.isDiagnosingAiChemistry.collectAsState()
-    val gallons = customer.poolGallons
-    val isSaltwater = customer.poolType.contains("Salt", ignoreCase = true)
-
-    // Pre-calculate exact recommended values for 1-Tap Apply
-    val chlorineGap = companyParams.targetChlorine - fc
-    val recChlorineOz = if (chlorineGap > 0.3) {
-        ((chlorineGap * (gallons / 10000.0) * 10.7) / 8.0).roundToInt() * 8.0
-    } else 0.0
-
-    val phExcess = ph - companyParams.targetPh
-    val recAcidOz = if (phExcess > 0.15) {
-        ((phExcess * 5.0 * (gallons / 10000.0) * 12.0) / 8.0).roundToInt() * 8.0
-    } else 0.0
-
-    val alkDeficit = companyParams.targetAlkalinity - alk
-    val recBicarbLbs = if (alkDeficit > 15) {
-        ((alkDeficit / 10.0) * 1.5 * (gallons / 10000.0)).roundToInt().toDouble().coerceAtLeast(1.0)
-    } else 0.0
-
-    val saltDeficit = companyParams.targetSalt - salt
-    val recSaltLbs = if (isSaltwater && saltDeficit > 300) {
-        val raw = (saltDeficit / 360.0) * 30.0 * (gallons / 10000.0)
-        ((raw / 40.0).roundToInt().coerceAtLeast(1) * 40).toDouble()
-    } else 0.0
-
-    val hasRecommendedDose = recChlorineOz > 0 || recAcidOz > 0 || recBicarbLbs > 0 || recSaltLbs > 0
-
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (dosagePlan.isWaterBalanced) Color(0xFFF0FDF4) else Color(0xFFFFFBEB)
-        ),
-        border = BorderStroke(
-            1.5.dp,
-            if (dosagePlan.isWaterBalanced) Color(0xFF86EFAC) else Color(0xFFFDE68A)
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("dosage_calculator_card")
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AutoAwesome,
-                        contentDescription = null,
-                        tint = if (dosagePlan.isWaterBalanced) Color(0xFF15803D) else Color(0xFFD97706),
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Smart Dosage Rx (${gallons / 1000}k Gal)",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color(0xFF0F172A),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = if (dosagePlan.isWaterBalanced) Color(0xFFDCFCE7) else Color(0xFFFEF3C7)
-                ) {
-                    Text(
-                        text = if (dosagePlan.isWaterBalanced) "Balanced" else "Adjust Water",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        fontWeight = FontWeight.ExtraBold,
-                        color = if (dosagePlan.isWaterBalanced) Color(0xFF15803D) else Color(0xFFB45309),
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = dosagePlan.summary,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF1E293B)
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                RxAdviceLine(dosagePlan.chlorineAdvice)
-                RxAdviceLine(dosagePlan.acidAdvice)
-                RxAdviceLine(dosagePlan.alkalinityAdvice)
-                if (isSaltwater) {
-                    RxAdviceLine(dosagePlan.saltAdvice)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            if (hasRecommendedDose) {
-                FilledTonalButton(
-                    onClick = {
-                        onApplyRecommendedDoses(recChlorineOz, recAcidOz, recBicarbLbs, recSaltLbs)
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(42.dp)
-                        .testTag("apply_rx_doses_button")
-                ) {
-                    Icon(Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Apply Recommended Rx Doses Below",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-
-            Button(
-                onClick = { viewModel.diagnosePoolWithGemini(customer) },
-                enabled = !isDiagnosing,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
-                shape = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .testTag("gemini_ai_diagnosis_btn")
-            ) {
-                if (isDiagnosing) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Gemini AI Analyzing Water...", fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
-                } else {
-                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Gemini AI Rx Treatment Plan",
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-
-            if (!aiDiagnosis.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Surface(
-                    color = Color.White,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
-                    shadowElevation = 1.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Clinical Water Prescription",
-                                fontWeight = FontWeight.ExtraBold,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Color(0xFF0F172A)
-                            )
-                            IconButton(
-                                onClick = { viewModel.clearAiChemistryDiagnosis() },
-                                modifier = Modifier.size(28.dp)
-                            ) {
-                                Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.Gray, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 2.dp)) {
                         Text(
-                            text = aiDiagnosis!!,
-                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
-                            color = Color(0xFF1E293B)
+                            text = if (preset % 1.0 == 0.0) "${preset.toInt()}" else "$preset",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            color = if (isSelectedPreset) Color.White else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -1784,26 +1803,7 @@ fun AiWaterDoctorCard(
     }
 }
 
-@Composable
-private fun RxAdviceLine(text: String) {
-    Row(verticalAlignment = Alignment.Top) {
-        Icon(
-            imageVector = Icons.Default.CheckCircle,
-            contentDescription = null,
-            tint = Color(0xFF0284C7),
-            modifier = Modifier
-                .padding(top = 2.dp)
-                .size(13.dp)
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
-            color = Color(0xFF334155)
-        )
-    }
-}
-
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChemicalDosingStation(
     companyParams: CompanyChemicalParameters,
@@ -1814,108 +1814,478 @@ fun ChemicalDosingStation(
     bicarb: Double,
     saltLbs: Double,
     isSaltwater: Boolean,
+    poolGallons: Int = 15000,
+    dosagePlan: ChemicalDosagePlan? = null,
     showUnitSettingsButton: Boolean = true,
     onOpenUnitSettings: () -> Unit,
     onIncrementChlorine: () -> Unit,
     onDecrementChlorine: () -> Unit,
     onQuickAddChlorine: (Double) -> Unit,
+    onSetChlorine: (Double) -> Unit = {},
     onClearChlorine: () -> Unit,
     onIncrementAcid: () -> Unit,
     onDecrementAcid: () -> Unit,
     onQuickAddAcid: (Double) -> Unit,
+    onSetAcid: (Double) -> Unit = {},
     onClearAcid: () -> Unit,
     onIncrementTabs: () -> Unit,
     onDecrementTabs: () -> Unit,
     onQuickAddTabs: (Int) -> Unit,
+    onSetTabs: (Int) -> Unit = {},
     onClearTabs: () -> Unit,
     onIncrementShock: () -> Unit,
     onDecrementShock: () -> Unit,
     onQuickAddShock: (Double) -> Unit,
+    onSetShock: (Double) -> Unit = {},
     onClearShock: () -> Unit,
     onIncrementBicarb: () -> Unit,
     onDecrementBicarb: () -> Unit,
     onQuickAddBicarb: (Double) -> Unit,
+    onSetBicarb: (Double) -> Unit = {},
     onClearBicarb: () -> Unit,
     onIncrementSalt: () -> Unit,
     onDecrementSalt: () -> Unit,
     onQuickAddSalt: (Double) -> Unit,
-    onClearSalt: () -> Unit
+    onSetSalt: (Double) -> Unit = {},
+    onClearSalt: () -> Unit,
+    onClearAllDoses: () -> Unit = {
+        onClearChlorine()
+        onClearAcid()
+        onClearTabs()
+        onClearShock()
+        onClearBicarb()
+        onClearSalt()
+    },
+    onApplySuggestedDoses: () -> Unit = {}
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val haptic = LocalHapticFeedback.current
+
+    val activeDoses = buildList {
+        if (liquidChlorine > 0.0) add("Chlorine ${companyParams.formatLiquidChlorine(liquidChlorine)}" to Color(0xFFEAB308))
+        if (muriaticAcid > 0.0) add("Acid ${companyParams.formatMuriaticAcid(muriaticAcid)}" to Color(0xFFA855F7))
+        if (tabs > 0) add("Tabs $tabs" to Color(0xFF06B6D4))
+        if (shock > 0.0) add("Shock ${companyParams.formatShock(shock)}" to Color(0xFF10B981))
+        if (bicarb > 0.0) add("Bicarb ${companyParams.formatBakingSoda(bicarb)}" to Color(0xFF64748B))
+        if (isSaltwater && saltLbs > 0.0) add("Salt ${companyParams.formatSalt(saltLbs)}" to Color(0xFF38BDF8))
+    }
+    val dosedCount = activeDoses.size
+
+    val recommendedChips = buildList {
+        if (dosagePlan != null) {
+            if (dosagePlan.recommendedChlorineOz > 0.0) {
+                add("Chlorine ${companyParams.formatLiquidChlorine(dosagePlan.recommendedChlorineOz)}" to Color(0xFFEAB308))
+            }
+            if (dosagePlan.recommendedAcidOz > 0.0) {
+                add("Acid ${companyParams.formatMuriaticAcid(dosagePlan.recommendedAcidOz)}" to Color(0xFFA855F7))
+            }
+            if (dosagePlan.recommendedBicarbLbs > 0.0) {
+                add("Bicarb ${companyParams.formatBakingSoda(dosagePlan.recommendedBicarbLbs)}" to Color(0xFF64748B))
+            }
+            if (isSaltwater && dosagePlan.recommendedSaltLbs > 0.0) {
+                add("Salt ${companyParams.formatSalt(dosagePlan.recommendedSaltLbs)}" to Color(0xFF38BDF8))
+            }
+        }
+    }
+
+    val chlorineSliderStep = remember(companyParams) {
+        when {
+            companyParams.liquidChlorineUnit.equals("gal", ignoreCase = true) ->
+                (companyParams.chlorineStepGal * 128.0).coerceAtLeast(16.0)
+            companyParams.liquidChlorineUnit.equals("qt", ignoreCase = true) -> 16.0
+            else -> companyParams.chlorineStepOz.coerceAtLeast(8.0)
+        }
+    }
+    val acidSliderStep = remember(companyParams) {
+        when {
+            companyParams.muriaticAcidUnit.equals("gal", ignoreCase = true) ->
+                (companyParams.acidStepGal * 128.0).coerceAtLeast(16.0)
+            companyParams.muriaticAcidUnit.equals("qt", ignoreCase = true) -> 16.0
+            else -> companyParams.acidStepOz.coerceAtLeast(8.0)
+        }
+    }
+    val saltSliderStep = remember(companyParams) {
+        if (companyParams.saltUnit.equals("bags", ignoreCase = true)) {
+            (companyParams.saltStepBags * companyParams.saltBagWeightLbs).coerceAtLeast(20.0)
+        } else {
+            10.0
+        }
+    }
+
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        border = BorderStroke(1.dp, Color(0xFF0284C7).copy(alpha = 0.25f)),
-        modifier = Modifier.fillMaxWidth()
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (dosedCount > 0) {
+                Color(0xFF0284C7).copy(alpha = 0.45f)
+            } else {
+                Color(0xFF0284C7).copy(alpha = 0.24f)
+            }
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("dosing_station_card")
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
+            // Pro Station Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Chemical Dosing Station",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = Color(0xFFE0F2FE)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(Color(0xFF0284C7), Color(0xFF0EA5E9))
+                                )
+                            )
                     ) {
+                        Icon(
+                            imageVector = Icons.Default.Science,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Units: ${companyParams.liquidChlorineUnit.uppercase()} / ${companyParams.muriaticAcidUnit.uppercase()}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            text = "Chemical Dosing Station",
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF0369A1),
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${String.format(Locale.US, "%,d", poolGallons)} gal • ${companyParams.liquidChlorineUnit.uppercase()} / ${companyParams.muriaticAcidUnit.uppercase()}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                if (showUnitSettingsButton) {
-                    Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(8.dp))
 
-                    OutlinedButton(
-                        onClick = onOpenUnitSettings,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
                         shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .height(36.dp)
-                            .testTag("tune_chemical_units_button")
+                        color = if (dosedCount > 0) {
+                            if (isDark) Color(0xFF064E3B).copy(alpha = 0.72f) else Color(0xFFDCFCE7)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
+                        }
                     ) {
-                        Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Units",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
+                            text = if (dosedCount > 0) "$dosedCount Dosed" else "Ready",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (dosedCount > 0) {
+                                if (isDark) Color(0xFF6EE7B7) else Color(0xFF15803D)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             maxLines = 1,
-                            softWrap = false
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                         )
+                    }
+
+                    if (showUnitSettingsButton) {
+                        OutlinedButton(
+                            onClick = onOpenUnitSettings,
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .height(36.dp)
+                                .testTag("tune_chemical_units_button")
+                        ) {
+                            Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Units",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
+            // Smart Dosage Guide Banner (live-synced with Chemistry Lab readings above)
+            if (recommendedChips.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isDark) Color(0xFF0C4A6E).copy(alpha = 0.34f) else Color(0xFFF0F9FF),
+                    border = BorderStroke(1.dp, Color(0xFF0284C7).copy(alpha = if (isDark) 0.45f else 0.32f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Smart Dosage Guide",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Button(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onApplySuggestedDoses()
+                                },
+                                shape = RoundedCornerShape(9.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF0284C7),
+                                    contentColor = Color.White
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .testTag("apply_suggested_dosing_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DoneAll,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = "Apply All",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            recommendedChips.forEach { (chipLabel, dotColor) ->
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.72f else 0.95f),
+                                    border = BorderStroke(1.dp, dotColor.copy(alpha = 0.45f))
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(dotColor)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = chipLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 11.sp,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            } else if (dosagePlan?.isWaterBalanced == true) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isDark) Color(0xFF064E3B).copy(alpha = 0.35f) else Color(0xFFECFDF5),
+                    border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = Color(0xFF10B981),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Water balanced — slide or tap below for maintenance doses",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isDark) Color(0xFFA7F3D0) else Color(0xFF047857)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
+            // Active Dosed Summary Tray with 1-Tap Clear All
+            AnimatedVisibility(
+                visible = dosedCount > 0,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.38f else 0.50f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Logged This Visit",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            TextButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onClearAllDoses()
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .testTag("clear_all_doses_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.RestartAlt,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Clear All",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            activeDoses.forEach { (pillText, pillAccent) ->
+                                Surface(
+                                    shape = RoundedCornerShape(7.dp),
+                                    color = pillAccent.copy(alpha = if (isDark) 0.22f else 0.14f),
+                                    border = BorderStroke(1.dp, pillAccent.copy(alpha = 0.5f))
+                                ) {
+                                    Text(
+                                        text = pillText,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 11.sp,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 1. Liquid Chlorine 10.5%
             val (chlorineText, chlorineDetail) = companyParams.formatLiquidChlorineWithDetail(liquidChlorine)
+            val recChlorineOz = dosagePlan?.recommendedChlorineOz ?: 0.0
+            val isChlorineGallons = companyParams.liquidChlorineUnit.equals("gal", ignoreCase = true)
             DosingChemicalItem(
                 label = "Liquid Chlorine 10.5%",
                 amount = chlorineText,
                 subDetail = chlorineDetail,
+                currentValue = liquidChlorine,
+                maxSliderValue = 640.0,
+                sliderStep = chlorineSliderStep,
+                maxSliderLabel = companyParams.formatLiquidChlorine(maxOf(640.0, liquidChlorine)),
                 isDosed = liquidChlorine > 0.0,
                 accentColor = Color(0xFFEAB308),
-                quickAddOptions = if (companyParams.liquidChlorineUnit.equals("gal", ignoreCase = true)) {
-                    listOf(32.0 to "+¼ gal", 64.0 to "+½ gal", 128.0 to "+1 gal")
+                icon = Icons.Default.WaterDrop,
+                suggestedValue = recChlorineOz.takeIf { it > 0.0 },
+                suggestedLabel = recChlorineOz.takeIf { it > 0.0 }?.let { companyParams.formatLiquidChlorine(it) },
+                presetValueOptions = if (isChlorineGallons) {
+                    listOf(
+                        128.0 to "1 gal",
+                        192.0 to "1.5 gal",
+                        256.0 to "2 gal",
+                        320.0 to "2.5 gal",
+                        448.0 to "3.5 gal",
+                        640.0 to "5 gal"
+                    )
+                } else {
+                    emptyList()
+                },
+                quickAddOptions = if (isChlorineGallons) {
+                    emptyList()
                 } else {
                     listOf(16.0 to "+16 oz", 32.0 to "+32 oz", 64.0 to "+64 oz")
                 },
+                sliderTestTag = "dose_slider_chlorine",
+                onSlideChange = onSetChlorine,
                 onQuickAdd = onQuickAddChlorine,
+                onApplySuggested = { if (recChlorineOz > 0.0) onSetChlorine(recChlorineOz) },
                 onClear = onClearChlorine,
                 onDecrement = onDecrementChlorine,
                 onIncrement = onIncrementChlorine
@@ -1923,19 +2293,31 @@ fun ChemicalDosingStation(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            // 2. Muriatic Acid 31.45%
             val (acidText, acidDetail) = companyParams.formatMuriaticAcidWithDetail(muriaticAcid)
+            val recAcidOz = dosagePlan?.recommendedAcidOz ?: 0.0
             DosingChemicalItem(
                 label = "Muriatic Acid 31.45%",
                 amount = acidText,
                 subDetail = acidDetail,
+                currentValue = muriaticAcid,
+                maxSliderValue = 128.0,
+                sliderStep = acidSliderStep,
+                maxSliderLabel = companyParams.formatMuriaticAcid(maxOf(128.0, muriaticAcid)),
                 isDosed = muriaticAcid > 0.0,
                 accentColor = Color(0xFFA855F7),
+                icon = Icons.Default.Science,
+                suggestedValue = recAcidOz.takeIf { it > 0.0 },
+                suggestedLabel = recAcidOz.takeIf { it > 0.0 }?.let { companyParams.formatMuriaticAcid(it) },
                 quickAddOptions = if (companyParams.muriaticAcidUnit.equals("gal", ignoreCase = true)) {
                     listOf(32.0 to "+¼ gal", 64.0 to "+½ gal", 128.0 to "+1 gal")
                 } else {
                     listOf(8.0 to "+8 oz", 16.0 to "+16 oz", 32.0 to "+32 oz")
                 },
+                sliderTestTag = "dose_slider_acid",
+                onSlideChange = onSetAcid,
                 onQuickAdd = onQuickAddAcid,
+                onApplySuggested = { if (recAcidOz > 0.0) onSetAcid(recAcidOz) },
                 onClear = onClearAcid,
                 onDecrement = onDecrementAcid,
                 onIncrement = onIncrementAcid
@@ -1943,13 +2325,21 @@ fun ChemicalDosingStation(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            // 3. 3" Trichlor Tabs
             DosingChemicalItem(
                 label = "3\" Trichlor Tabs",
                 amount = "$tabs tabs",
                 subDetail = "Slow dissolve erosion feeder",
+                currentValue = tabs.toDouble(),
+                maxSliderValue = 8.0,
+                sliderStep = 1.0,
+                maxSliderLabel = "${maxOf(8, tabs)} tabs",
                 isDosed = tabs > 0,
                 accentColor = Color(0xFF06B6D4),
+                icon = Icons.Default.BlurOn,
                 quickAddOptions = listOf(1.0 to "+1 tab", 2.0 to "+2 tabs", 3.0 to "+3 tabs"),
+                sliderTestTag = "dose_slider_tabs",
+                onSlideChange = { onSetTabs(it.roundToInt()) },
                 onQuickAdd = { onQuickAddTabs(it.toInt()) },
                 onClear = onClearTabs,
                 onDecrement = onDecrementTabs,
@@ -1958,13 +2348,21 @@ fun ChemicalDosingStation(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            // 4. Cal-Hypo Shock
             DosingChemicalItem(
                 label = "Cal-Hypo Shock",
                 amount = companyParams.formatShock(shock),
                 subDetail = "Fast sanitizer boost",
+                currentValue = shock,
+                maxSliderValue = 6.0,
+                sliderStep = companyParams.shockStepLbs.coerceAtLeast(0.5),
+                maxSliderLabel = companyParams.formatShock(maxOf(6.0, shock)),
                 isDosed = shock > 0.0,
                 accentColor = Color(0xFF10B981),
-                quickAddOptions = listOf(1.0 to "+1 lb", 2.0 to "+2 lbs"),
+                icon = Icons.Default.Bolt,
+                quickAddOptions = listOf(1.0 to "+1 lb", 2.0 to "+2 lbs", 4.0 to "+4 lbs"),
+                sliderTestTag = "dose_slider_shock",
+                onSlideChange = onSetShock,
                 onQuickAdd = onQuickAddShock,
                 onClear = onClearShock,
                 onDecrement = onDecrementShock,
@@ -1973,29 +2371,53 @@ fun ChemicalDosingStation(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            // 5. Sodium Bicarbonate
+            val recBicarbLbs = dosagePlan?.recommendedBicarbLbs ?: 0.0
             DosingChemicalItem(
                 label = "Sodium Bicarbonate",
                 amount = companyParams.formatBakingSoda(bicarb),
                 subDetail = "Alkalinity buffer",
+                currentValue = bicarb,
+                maxSliderValue = 15.0,
+                sliderStep = companyParams.bakingSodaStepLbs.coerceAtLeast(0.5),
+                maxSliderLabel = companyParams.formatBakingSoda(maxOf(15.0, bicarb)),
                 isDosed = bicarb > 0.0,
                 accentColor = Color(0xFF64748B),
-                quickAddOptions = listOf(2.0 to "+2 lbs", 5.0 to "+5 lbs"),
+                icon = Icons.Default.Speed,
+                suggestedValue = recBicarbLbs.takeIf { it > 0.0 },
+                suggestedLabel = recBicarbLbs.takeIf { it > 0.0 }?.let { companyParams.formatBakingSoda(it) },
+                quickAddOptions = listOf(2.0 to "+2 lbs", 5.0 to "+5 lbs", 10.0 to "+10 lbs"),
+                sliderTestTag = "dose_slider_bicarb",
+                onSlideChange = onSetBicarb,
                 onQuickAdd = onQuickAddBicarb,
+                onApplySuggested = { if (recBicarbLbs > 0.0) onSetBicarb(recBicarbLbs) },
                 onClear = onClearBicarb,
                 onDecrement = onDecrementBicarb,
                 onIncrement = onIncrementBicarb
             )
 
+            // 6. Solar Pool Salt (Saltwater pools)
             if (isSaltwater) {
                 Spacer(modifier = Modifier.height(10.dp))
+                val recSaltLbs = dosagePlan?.recommendedSaltLbs ?: 0.0
                 DosingChemicalItem(
                     label = "Solar Pool Salt",
                     amount = companyParams.formatSalt(saltLbs),
                     subDetail = "Salt chlorinator cell",
+                    currentValue = saltLbs,
+                    maxSliderValue = 200.0,
+                    sliderStep = saltSliderStep,
+                    maxSliderLabel = companyParams.formatSalt(maxOf(200.0, saltLbs)),
                     isDosed = saltLbs > 0.0,
                     accentColor = Color(0xFF38BDF8),
-                    quickAddOptions = listOf(40.0 to "+40 lb bag", 80.0 to "+80 lbs"),
+                    icon = Icons.Default.Waves,
+                    suggestedValue = recSaltLbs.takeIf { it > 0.0 },
+                    suggestedLabel = recSaltLbs.takeIf { it > 0.0 }?.let { companyParams.formatSalt(it) },
+                    quickAddOptions = listOf(40.0 to "+1 bag", 80.0 to "+2 bags", 120.0 to "+3 bags"),
+                    sliderTestTag = "dose_slider_salt",
+                    onSlideChange = onSetSalt,
                     onQuickAdd = onQuickAddSalt,
+                    onApplySuggested = { if (recSaltLbs > 0.0) onSetSalt(recSaltLbs) },
                     onClear = onClearSalt,
                     onDecrement = onDecrementSalt,
                     onIncrement = onIncrementSalt
@@ -2016,145 +2438,403 @@ fun DosingChemicalItem(
     onQuickAdd: (Double) -> Unit,
     onClear: () -> Unit,
     onDecrement: () -> Unit,
-    onIncrement: () -> Unit
+    onIncrement: () -> Unit,
+    currentValue: Double = 0.0,
+    maxSliderValue: Double = 100.0,
+    sliderStep: Double = 1.0,
+    maxSliderLabel: String = "",
+    icon: ImageVector = Icons.Default.Science,
+    suggestedValue: Double? = null,
+    suggestedLabel: String? = null,
+    presetValueOptions: List<Pair<Double, String>> = emptyList(),
+    sliderTestTag: String? = null,
+    onSlideChange: (Double) -> Unit = {},
+    onApplySuggested: () -> Unit = {}
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val haptic = LocalHapticFeedback.current
     val containerColor by animateColorAsState(
-        targetValue = if (isDosed) accentColor.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+        targetValue = if (isDosed) {
+            accentColor.copy(alpha = if (isDark) 0.16f else 0.08f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.28f else 0.34f)
+        },
         label = "dosingContainer"
     )
-    val borderColor = if (isDosed) accentColor.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    val borderColor by animateColorAsState(
+        targetValue = if (isDosed) {
+            accentColor.copy(alpha = 0.68f)
+        } else {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f)
+        },
+        label = "dosingBorder"
+    )
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
+        border = BorderStroke(if (isDosed) 1.5.dp else 1.dp, borderColor),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            // Header Row: Icon Badge + Name/SubDetail + Prominent Dosage Readout Pill + Clear button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(accentColor)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                accentColor.copy(alpha = if (isDosed) 0.24f else if (isDark) 0.16f else 0.12f)
                             )
-                            if (isDosed) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = Color(0xFF059669)
-                                ) {
-                                    Text(
-                                        text = "DOSED",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                    )
-                                }
-                            }
-                        }
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         if (subDetail.isNotBlank()) {
                             Text(
                                 text = subDetail,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onDecrement,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surface)
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(9.dp),
+                        color = if (isDosed) {
+                            accentColor.copy(alpha = if (isDark) 0.26f else 0.18f)
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (isDosed) accentColor.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                        )
                     ) {
-                        Icon(Icons.Default.Remove, contentDescription = "Decrease", modifier = Modifier.size(15.dp))
+                        Text(
+                            text = amount,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFeatureSettings = "tnum",
+                                fontSize = 13.sp
+                            ),
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isDosed) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
                     }
-                    Text(
-                        text = amount,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.widthIn(min = 66.dp),
-                        textAlign = TextAlign.Center,
-                        color = if (isDosed) Color(0xFF0369A1) else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                    IconButton(
-                        onClick = onIncrement,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surface)
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = "Increase", modifier = Modifier.size(15.dp))
+
+                    if (isDosed) {
+                        Surface(
+                            shape = RoundedCornerShape(9.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onClear()
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Reset dosage to zero",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
 
+            // Optional 1-tap Recommended Target Pill for this specific chemical
+            if (suggestedLabel != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(7.dp),
+                    color = if (isDark) Color(0xFF0C4A6E).copy(alpha = 0.45f) else Color(0xFFE0F2FE),
+                    border = BorderStroke(1.dp, Color(0xFF0284C7).copy(alpha = 0.4f)),
+                    modifier = Modifier.clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onApplySuggested()
+                    }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7),
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Suggested: $suggestedLabel • Tap to apply",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            fontWeight = FontWeight.Bold,
+                            color = if (isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Interactive Slideable Dosage Bar
+            InteractiveDosageSlider(
+                value = currentValue,
+                maxRange = maxSliderValue,
+                step = sliderStep,
+                accentColor = accentColor,
+                suggestedValue = suggestedValue,
+                zeroLabel = "0",
+                maxLabel = maxSliderLabel,
+                sliderTestTag = sliderTestTag,
+                onValueChange = onSlideChange
+            )
+
             Spacer(modifier = Modifier.height(8.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                quickAddOptions.forEach { (delta, buttonText) ->
-                    Surface(
-                        shape = RoundedCornerShape(7.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.55f)),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(32.dp)
-                            .clickable { onQuickAdd(delta) }
+            if (presetValueOptions.isNotEmpty()) {
+                // Balanced 3-column preset grid (e.g., 1 gal, 1.5 gal, 2 gal / 2.5 gal, 3.5 gal, 5 gal)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    presetValueOptions.chunked(3).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            rowItems.forEach { (targetValue, buttonText) ->
+                                val isSelected = kotlin.math.abs(currentValue - targetValue) < 1.0
+                                Surface(
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = if (isSelected) {
+                                        accentColor
+                                    } else {
+                                        MaterialTheme.colorScheme.surface
+                                    },
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isSelected) accentColor else accentColor.copy(alpha = if (isDosed) 0.65f else 0.45f)
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(38.dp)
+                                        .clickable {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSlideChange(targetValue)
+                                        }
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = buttonText,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 11.sp,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (isSelected) Color(0xFF0F172A) else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Fine-adjust [-] / [+] step row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
+                        FilledTonalButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onDecrement()
+                            },
+                            shape = RoundedCornerShape(9.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(38.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Remove,
+                                contentDescription = "Decrease $label",
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = buttonText,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                text = "Less",
+                                style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+
+                        FilledTonalButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onIncrement()
+                            },
+                            shape = RoundedCornerShape(9.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = accentColor.copy(alpha = if (isDark) 0.25f else 0.16f),
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(38.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Add,
+                                contentDescription = "Increase $label",
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "More",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
                 }
-
-                IconButton(
-                    onClick = onClear,
-                    enabled = isDosed,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+            } else {
+                // Unified Crisp Action Row: [-] + Quick-Add Chips + [+] (all uniform 40dp height)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.RestartAlt,
-                        contentDescription = "Reset dosage to zero",
-                        tint = if (isDosed) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                        modifier = Modifier.size(16.dp)
-                    )
+                    FilledTonalIconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onDecrement()
+                        },
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Remove,
+                            contentDescription = "Decrease $label",
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+
+                    quickAddOptions.forEach { (delta, buttonText) ->
+                        Surface(
+                            shape = RoundedCornerShape(9.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, accentColor.copy(alpha = if (isDosed) 0.65f else 0.45f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onQuickAdd(delta)
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                                Text(
+                                    text = buttonText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    FilledTonalIconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onIncrement()
+                        },
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = accentColor.copy(alpha = if (isDark) 0.25f else 0.16f),
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = "Increase $label",
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
                 }
             }
         }
@@ -2174,7 +2854,6 @@ fun RouteServiceChecklistCard(
     equipmentInspected: Boolean,
     filterBackwash: Boolean,
     gateLocked: Boolean,
-    filterPsi: Int,
     onToggleAll: (Boolean) -> Unit,
     onSkimmersChange: (Boolean) -> Unit,
     onPumpBasketChange: (Boolean) -> Unit,
@@ -2269,14 +2948,20 @@ fun RouteServiceChecklistCard(
             SpicedChecklistItem("Surface debris netted & skimmed", surfaceSkimmed, onSurfaceSkimmedChange)
             SpicedChecklistItem("Walls, steps, benches & tile line brushed", wallsBrushed, onWallsBrushedChange)
             SpicedChecklistItem("Bottom vacuumed / robotic cleaner checked", vacuumChecked, onVacuumCheckedChange)
-            SpicedChecklistItem("Equipment inspected (Leaks, PSI: $filterPsi)", equipmentInspected, onEquipmentInspectedChange)
+            SpicedChecklistItem("Equipment inspected (Leaks, pump & filter)", equipmentInspected, onEquipmentInspectedChange)
             SpicedChecklistItem("Filter backwashed / grids rinsed", filterBackwash, onFilterBackwashChange)
 
             Spacer(modifier = Modifier.height(6.dp))
 
+            val isDark = LocalIsDarkTheme.current
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = if (gateLocked) Color(0xFFECFDF5) else Color(0xFFFFFBEB),
+                color = when {
+                    gateLocked && isDark -> Color(0xFF064E3B).copy(alpha = 0.45f)
+                    gateLocked -> Color(0xFFECFDF5)
+                    isDark -> Color(0xFF78350F).copy(alpha = 0.45f)
+                    else -> Color(0xFFFFFBEB)
+                },
                 border = BorderStroke(1.dp, if (gateLocked) Color(0xFF34D399) else Color(0xFFFBBF24)),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2289,7 +2974,7 @@ fun RouteServiceChecklistCard(
                     Icon(
                         imageVector = if (gateLocked) Icons.Default.CheckCircle else Icons.Default.Lock,
                         contentDescription = null,
-                        tint = if (gateLocked) Color(0xFF059669) else Color(0xFFD97706),
+                        tint = if (gateLocked) Color(0xFF10B981) else Color(0xFFF59E0B),
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
@@ -2298,12 +2983,22 @@ fun RouteServiceChecklistCard(
                             text = "Yard gate securely latched & locked",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
-                            color = if (gateLocked) Color(0xFF065F46) else Color(0xFF92400E)
+                            color = when {
+                                gateLocked && isDark -> Color(0xFF6EE7B7)
+                                gateLocked -> Color(0xFF065F46)
+                                isDark -> Color(0xFFFDE68A)
+                                else -> Color(0xFF92400E)
+                            }
                         )
                         Text(
                             text = "Safety Critical: Prevents child & pet pool access",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = if (gateLocked) Color(0xFF047857) else Color(0xFFB45309)
+                            color = when {
+                                gateLocked && isDark -> Color(0xFFA7F3D0)
+                                gateLocked -> Color(0xFF047857)
+                                isDark -> Color(0xFFFDE68A).copy(alpha = 0.85f)
+                                else -> Color(0xFFB45309)
+                            }
                         )
                     }
                     Surface(
@@ -2545,12 +3240,14 @@ fun PhotoProofStudioCard(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TechNotesStudioCard(
-    notes: String,
     customer: Customer,
-    viewModel: MainViewModel,
-    onNotesChange: (String) -> Unit
+    viewModel: MainViewModel
 ) {
+    val notes by viewModel.techNotes.collectAsState()
     val isDrafting by viewModel.isDraftingAiReport.collectAsState()
+    val onNotesChange: (String) -> Unit = remember(viewModel) {
+        { next -> viewModel.techNotes.value = next }
+    }
 
     Card(
         shape = RoundedCornerShape(18.dp),
@@ -2657,17 +3354,19 @@ fun FinishServiceCtaCard(
     customer: Customer,
     completedTasks: Int,
     totalTasks: Int,
+    isSaving: Boolean = false,
     onPreviewReport: () -> Unit,
     onSaveAndSend: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedButton(
             onClick = onPreviewReport,
+            enabled = !isSaving,
             shape = RoundedCornerShape(14.dp),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
+                .height(48.dp)
                 .testTag("preview_service_report_button")
         ) {
             Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -2693,10 +3392,13 @@ fun FinishServiceCtaCard(
                     .fillMaxWidth()
                     .background(
                         Brush.horizontalGradient(
-                            listOf(Color(0xFF0B1F4D), Color(0xFF0284C7), Color(0xFF0EA5E9))
+                            com.example.ui.theme.resolveCardHeroGradientColors(
+                                com.example.ui.theme.LocalAppThemeMode.current,
+                                com.example.ui.theme.LocalIsDarkTheme.current
+                            )
                         )
                     )
-                    .clickable { onSaveAndSend() }
+                    .clickable(enabled = !isSaving) { onSaveAndSend() }
                     .padding(16.dp)
             ) {
                 Row(
@@ -2715,12 +3417,20 @@ fun FinishServiceCtaCard(
                                 .background(Color.White.copy(alpha = 0.2f)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Send, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                            if (isSaving) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.5.dp,
+                                    color = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            } else {
+                                Icon(Icons.Default.Send, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                            }
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Complete & Email Report",
+                                text = if (isSaving) "Saving Service Report..." else "Complete & Email Report",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White,
@@ -2750,7 +3460,7 @@ fun FinishServiceCtaCard(
                             Icon(Icons.Default.Send, contentDescription = null, tint = Color(0xFF0284C7), modifier = Modifier.size(13.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "FINISH",
+                                text = if (isSaving) "SAVING" else "FINISH",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color(0xFF0284C7),
@@ -2776,6 +3486,9 @@ fun ServiceReportPreviewDialog(
     lsiValue: Double,
     clarity: String,
     filterPsi: Int,
+    flowRateGpm: Double = 0.0,
+    bodyOfWaterId: String = "",
+    bodyOfWaterName: String = "",
     liquidChlorineOz: Double,
     muriaticAcidOz: Double,
     tabs: Int,
@@ -2793,6 +3506,8 @@ fun ServiceReportPreviewDialog(
     photoUri: String = "",
     senderEmail: String = com.example.data.model.EmailConfig.DEFAULT_SENDER_EMAIL,
     senderName: String = com.example.data.model.EmailConfig.DEFAULT_SENDER_NAME,
+    companyPhone: String = "(813) 701-4485",
+    branding: com.example.data.model.CompanyBranding = com.example.data.model.CompanyBranding(),
     technicianName: String = "Robert Offenbacker",
     directEmailReady: Boolean = false,
     isSendingEmail: Boolean = false
@@ -2802,9 +3517,10 @@ fun ServiceReportPreviewDialog(
 
     val previewHtml = remember(
         customer.id, fc, ph, alk, calciumHardness, cyanuricAcid, salt,
-        clarity, filterPsi, liquidChlorineOz, muriaticAcidOz, tabs,
+        clarity, filterPsi, flowRateGpm, bodyOfWaterId, bodyOfWaterName,
+        liquidChlorineOz, muriaticAcidOz, tabs,
         shockLbs, bicarbLbs, saltLbs, gateLocked, photoUri, notes, companyParams,
-        senderEmail, senderName, technicianName
+        senderEmail, senderName, companyPhone, branding, technicianName
     ) {
         val sampleReport = ServiceReport(
             id = "preview",
@@ -2827,6 +3543,9 @@ fun ServiceReportPreviewDialog(
             bakingSodaLbs = bicarbLbs,
             saltLbs = saltLbs,
             filterPressurePsi = filterPsi,
+            flowRateGpm = flowRateGpm,
+            bodyOfWaterId = bodyOfWaterId,
+            bodyOfWaterName = bodyOfWaterName,
             gateLockedOnDeparture = gateLocked,
             technicianNotes = notes,
             photoUri = photoUri
@@ -2836,7 +3555,9 @@ fun ServiceReportPreviewDialog(
             context = context,
             companyName = senderName,
             parameters = companyParams,
-            senderEmail = senderEmail
+            senderEmail = senderEmail,
+            companyPhone = companyPhone,
+            branding = branding
         )
     }
 
@@ -2898,18 +3619,27 @@ fun ServiceReportPreviewDialog(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(400.dp)
+                        .heightIn(min = 200.dp, max = 400.dp)
                 ) {
                     AndroidView(
                         factory = { ctx ->
                             WebView(ctx).apply {
                                 settings.javaScriptEnabled = false
+                                settings.allowFileAccess = false
+                                settings.allowContentAccess = false
                                 settings.loadWithOverviewMode = true
                                 settings.useWideViewPort = true
                             }
                         },
                         update = { webView ->
-                            webView.loadDataWithBaseURL(null, previewHtml, "text/html", "UTF-8", null)
+                            if (webView.tag != previewHtml) {
+                                webView.tag = previewHtml
+                                webView.loadDataWithBaseURL(null, previewHtml, "text/html", "UTF-8", null)
+                            }
+                        },
+                        onRelease = { webView ->
+                            webView.stopLoading()
+                            webView.destroy()
                         },
                         modifier = Modifier.fillMaxSize()
                     )
@@ -2924,7 +3654,10 @@ fun ServiceReportPreviewDialog(
                     item {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = Color(0xFF0B1F4D),
+                            color = com.example.ui.theme.resolveCardHeroGradientColors(
+                                com.example.ui.theme.LocalAppThemeMode.current,
+                                com.example.ui.theme.LocalIsDarkTheme.current
+                            ).first(),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
@@ -2932,7 +3665,7 @@ fun ServiceReportPreviewDialog(
                                 Text(customer.address, color = Color(0xFFBAE6FD), style = MaterialTheme.typography.bodySmall)
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Clarity: $clarity • PSI: $filterPsi • LSI: ${String.format(Locale.US, "%+.2f", lsiValue)}",
+                                    text = "LSI: ${String.format(Locale.US, "%+.2f", lsiValue)} • FC: $fc ppm • pH: $ph",
                                     color = Color(0xFF6EE7B7),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold
@@ -2993,15 +3726,31 @@ fun ServiceReportPreviewDialog(
             }
         },
         confirmButton = {
-            Button(
-                onClick = onSendNow,
-                enabled = !isSendingEmail,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
-                modifier = Modifier.testTag("preview_save_and_email_button")
-            ) {
-                Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(if (isSendingEmail) "Sending..." else "Save & Email", fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        com.example.util.BrandedPrintHelper.printBrandedHtml(
+                            context = context,
+                            jobName = "${senderName.ifBlank { "Pool Service" }} - Service Report - ${customer.name}",
+                            htmlDocument = previewHtml
+                        )
+                    },
+                    modifier = Modifier.testTag("print_pdf_report_button")
+                ) {
+                    Icon(Icons.Default.Print, contentDescription = "Print or Save Branded PDF", modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Print / PDF", fontWeight = FontWeight.Bold)
+                }
+                Button(
+                    onClick = onSendNow,
+                    enabled = !isSendingEmail,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                    modifier = Modifier.testTag("preview_save_and_email_button")
+                ) {
+                    Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (isSendingEmail) "Sending..." else "Save & Email", fontWeight = FontWeight.Bold)
+                }
             }
         },
         dismissButton = {
@@ -3075,7 +3824,9 @@ fun DirectEmailSetupPromptDialog(
 @Composable
 fun NoPoolSelectedHub(
     allCustomers: List<Customer>,
+    visibleWorkOrders: List<WorkOrder> = emptyList(),
     onSelectCustomer: (Customer) -> Unit,
+    onOpenRepairReport: (WorkOrder) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -3094,7 +3845,10 @@ fun NoPoolSelectedHub(
                         .fillMaxWidth()
                         .background(
                             Brush.linearGradient(
-                                listOf(Color(0xFF0B1F4D), Color(0xFF0284C7))
+                                com.example.ui.theme.resolveCardHeroGradientColors(
+                                    com.example.ui.theme.LocalAppThemeMode.current,
+                                    com.example.ui.theme.LocalIsDarkTheme.current
+                                )
                             )
                         )
                         .padding(20.dp)
@@ -3125,6 +3879,23 @@ fun NoPoolSelectedHub(
             }
         }
 
+        val activeBannerOrders = visibleWorkOrders.filter {
+            val st = it.status.trim().uppercase()
+            st != "ARCHIVED" && st != "CANCELLED"
+        }
+        if (activeBannerOrders.any {
+                val st = it.status.trim().uppercase()
+                st != "COMPLETED" && st != "BILLED"
+            }
+        ) {
+            item {
+                AssignedRepairsQuickBanner(
+                    workOrders = activeBannerOrders,
+                    onOpenRepairReport = onOpenRepairReport
+                )
+            }
+        }
+
         item {
             Text(
                 text = if (allCustomers.isEmpty()) "No Assigned Accounts" else "Your Assigned Accounts (${allCustomers.size})",
@@ -3147,6 +3918,7 @@ fun NoPoolSelectedHub(
                 colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .testTag("service_hub_customer_${cust.id}")
                     .clickable { onSelectCustomer(cust) }
             ) {
                 Row(
@@ -3187,64 +3959,6 @@ fun NoPoolSelectedHub(
     }
 }
 
-@Composable
-fun SwitchActivePoolDialog(
-    customers: List<Customer>,
-    currentCustomerId: String,
-    onDismiss: () -> Unit,
-    onSelect: (Customer) -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.SwapHoriz, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Switch Active Pool Account", fontWeight = FontWeight.Bold)
-            }
-        },
-        text = {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 380.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(customers) { c ->
-                    val isCurrent = c.id == currentCustomerId
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        border = if (isCurrent) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelect(c) }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(c.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                                Text(c.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            if (isCurrent) {
-                                Surface(shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.primary) {
-                                    Text("Active", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
-        }
-    )
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChemicalUnitSettingsDialog(
@@ -3253,13 +3967,14 @@ fun ChemicalUnitSettingsDialog(
     onSave: (CompanyChemicalParameters) -> Unit,
     onSelectPreset: (String) -> Unit
 ) {
-    var chlorineUnit by remember { mutableStateOf(currentParams.liquidChlorineUnit) }
-    var acidUnit by remember { mutableStateOf(currentParams.muriaticAcidUnit) }
-    var chlorineStepGal by remember { mutableStateOf(currentParams.chlorineStepGal) }
-    var chlorineStepOz by remember { mutableStateOf(currentParams.chlorineStepOz) }
-    var acidStepGal by remember { mutableStateOf(currentParams.acidStepGal) }
-    var saltUnit by remember { mutableStateOf(currentParams.saltUnit) }
-    var shockUnit by remember { mutableStateOf(currentParams.shockUnit) }
+    var chlorineUnit by remember(currentParams.lastUpdatedTimestamp) { mutableStateOf(currentParams.liquidChlorineUnit) }
+    var acidUnit by remember(currentParams.lastUpdatedTimestamp) { mutableStateOf(currentParams.muriaticAcidUnit) }
+    var chlorineStepGal by remember(currentParams.lastUpdatedTimestamp) { mutableStateOf(currentParams.chlorineStepGal) }
+    var chlorineStepOz by remember(currentParams.lastUpdatedTimestamp) { mutableStateOf(currentParams.chlorineStepOz) }
+    var acidStepGal by remember(currentParams.lastUpdatedTimestamp) { mutableStateOf(currentParams.acidStepGal) }
+    var saltUnit by remember(currentParams.lastUpdatedTimestamp) { mutableStateOf(currentParams.saltUnit) }
+    var shockUnit by remember(currentParams.lastUpdatedTimestamp) { mutableStateOf(currentParams.shockUnit) }
+    var targetChlorine by remember(currentParams.lastUpdatedTimestamp) { mutableStateOf(currentParams.targetChlorine) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -3409,6 +4124,38 @@ fun ChemicalUnitSettingsDialog(
                 }
 
                 item {
+                    HorizontalDivider()
+                }
+
+                item {
+                    Text(
+                        text = "Company Target Free Chlorine: ${String.format(Locale.US, "%.1f", targetChlorine)} ppm",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(2.5, 3.0, 4.0, 5.0, 6.0).forEach { targetVal ->
+                            FilterChip(
+                                selected = kotlin.math.abs(targetChlorine - targetVal) < 0.05,
+                                onClick = { targetChlorine = targetVal },
+                                label = {
+                                    Text(
+                                        "${String.format(Locale.US, "%.1f", targetVal)} ppm",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+
+                item {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
@@ -3442,6 +4189,7 @@ fun ChemicalUnitSettingsDialog(
                             acidStepGal = acidStepGal,
                             saltUnit = saltUnit,
                             shockUnit = shockUnit,
+                            targetChlorine = targetChlorine,
                             lastUpdatedTimestamp = System.currentTimeMillis()
                         )
                     )

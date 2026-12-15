@@ -32,6 +32,24 @@ interface CustomerDao {
     @Query("SELECT * FROM customers WHERE syncStatus != 'SYNCED'")
     suspend fun getPendingSyncCustomers(): List<Customer>
 
+    @Query("SELECT COUNT(*) FROM customers WHERE syncStatus != 'SYNCED'")
+    suspend fun getPendingSyncCount(): Int
+
+    @Query("SELECT * FROM customers WHERE tenantId = :tenantId AND isActive = 1 ORDER BY name ASC")
+    fun getAllActiveCustomersForTenant(tenantId: String): Flow<List<Customer>>
+
+    @Query("SELECT * FROM customers WHERE tenantId = :tenantId ORDER BY name ASC")
+    fun getAllCustomersForTenant(tenantId: String): Flow<List<Customer>>
+
+    @Query("SELECT * FROM customers WHERE tenantId = :tenantId")
+    suspend fun getAllCustomersDirectForTenant(tenantId: String): List<Customer>
+
+    @Query("SELECT * FROM customers WHERE tenantId = :tenantId AND serviceDayOfWeek = :dayOfWeek AND isActive = 1 ORDER BY stopOrder ASC")
+    fun getCustomersForDayForTenant(tenantId: String, dayOfWeek: String): Flow<List<Customer>>
+
+    @Query("SELECT * FROM customers WHERE tenantId = :tenantId AND syncStatus != 'SYNCED'")
+    suspend fun getPendingSyncCustomersForTenant(tenantId: String): List<Customer>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCustomer(customer: Customer)
 

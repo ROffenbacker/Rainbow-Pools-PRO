@@ -252,8 +252,13 @@ class FirestoreCustomerRepository(
             val fc = c.toFirestoreCustomer(userId)
             val docRef = customersCollection(userId).document(c.id)
             try {
-                val payload = buildCreatePayload(c.id, userId, fc)
-                docRef.set(payload, SetOptions.merge()).await()
+                val remoteSnap = docRef.get().await()
+                if (remoteSnap.exists()) {
+                    docRef.update(buildUpdatePayload(fc)).await()
+                } else {
+                    val payload = buildCreatePayload(c.id, userId, fc)
+                    docRef.set(payload).await()
+                }
                 importedCount++
             } catch (e: CancellationException) {
                 throw e
@@ -294,7 +299,7 @@ class FirestoreCustomerRepository(
             "lastModified" to customer.lastModified.coerceAtLeast(0L),
             "createdAt" to (customer.createdAt ?: FieldValue.serverTimestamp()),
             "updatedAt" to FieldValue.serverTimestamp()
-        ).filterValues { it != null }.mapValues { it.value!! }
+        ).entries.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
     }
 
     private fun buildUpdatePayload(customer: FirestoreCustomer): Map<String, Any> {

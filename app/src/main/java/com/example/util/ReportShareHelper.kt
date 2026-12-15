@@ -16,10 +16,12 @@ import android.net.Uri
 import android.util.Base64
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import com.example.data.model.CompanyBranding
 import com.example.data.model.CompanyChemicalParameters
 import com.example.data.model.EmailConfig
 import com.example.data.model.Invoice
 import com.example.data.model.ServiceReport
+import com.example.data.model.TenantConstants
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -30,6 +32,141 @@ import java.util.Locale
 object ReportShareHelper {
 
     const val POOL_PROOF_CID = "pool_proof_graphic"
+    const val COMPANY_LOGO_CID = "company_brand_logo"
+    private val RASTER_DATA_IMAGE_REGEX = Regex(
+        "^data:image/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\\s]+$",
+        RegexOption.IGNORE_CASE
+    )
+    private val SAFE_CID_REGEX = Regex("[^A-Za-z0-9._-]")
+
+    @Volatile
+    private var cachedPoolProofPngBytes: ByteArray? = null
+
+    private val SAFE_HEX_COLOR_REGEX = Regex("^#[0-9A-Fa-f]{6}$")
+
+    fun sanitizeRasterDataImageUri(raw: String?): String? {
+        val candidate = raw?.trim().orEmpty()
+        if (candidate.isEmpty()) return null
+        return if (RASTER_DATA_IMAGE_REGEX.matches(candidate)) candidate else null
+    }
+
+    /**
+     * Strictly allows only HTTPS image URLs or raster base64 data URIs (PNG/JPEG/WebP/GIF)
+     * for outbound email brand logos, blocking javascript:, file:, and SVG XSS payloads.
+     */
+    fun sanitizeBrandLogoUrl(raw: String?): String? {
+        val candidate = raw?.trim().orEmpty()
+        if (candidate.isEmpty() || candidate.length > 180_000) return null
+        val lower = candidate.lowercase(Locale.US)
+        if (lower.startsWith("https://") && !lower.contains(".svg") && !lower.contains("javascript:")) {
+            return candidate
+        }
+        return sanitizeRasterDataImageUri(candidate)
+    }
+
+    fun sanitizeHexColor(raw: String?, fallback: String): String {
+        val candidate = raw?.trim().orEmpty()
+        return if (SAFE_HEX_COLOR_REGEX.matches(candidate)) candidate.uppercase(Locale.US) else fallback
+    }
+
+    @Volatile
+    private var cachedFoundingLogoJpegBytes: ByteArray? = null
+
+    @Volatile
+    private var cachedFoundingLogoDataUri: String? = null
+
+    /**
+     * Loads and caches compact JPEG bytes of the bundled Rainbow Pools company logo
+     * so emails (via MIME CID attachment), LAN web previews, and PDFs all display the real company logo.
+     */
+    fun getFoundingLogoJpegBytes(context: Context?): ByteArray? {
+        cachedFoundingLogoJpegBytes?.let { return it }
+        if (context == null) return null
+        return runCatching {
+            val rawBmp = BitmapFactory.decodeResource(
+                context.resources,
+                com.example.R.drawable.rainbow_pools_brand_logo_1794217019344
+            ) ?: return null
+            val maxDim = 220
+            val scale = minOf(1f, maxDim.toFloat() / maxOf(rawBmp.width, rawBmp.height).coerceAtLeast(1))
+            val scaled = if (scale < 1f) {
+                Bitmap.createScaledBitmap(
+                    rawBmp,
+                    (rawBmp.width * scale).toInt().coerceAtLeast(1),
+                    (rawBmp.height * scale).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else {
+                rawBmp
+            }
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 86, out)
+            if (scaled !== rawBmp) scaled.recycle()
+            rawBmp.recycle()
+            val bytes = out.toByteArray()
+            if (bytes.isNotEmpty()) {
+                cachedFoundingLogoJpegBytes = bytes
+                bytes
+            } else null
+        }.getOrNull()
+    }
+
+    /**
+     * Loads and caches a compact JPEG data URI of the bundled Rainbow Pools company logo
+     * so printed/saved PDFs and emails automatically display the founding company's real logo
+     * when no custom white-label logo URL has been uploaded.
+     */
+    private fun resolveBundledFoundingLogoDataUri(context: Context?): String? {
+        cachedFoundingLogoDataUri?.let { return it }
+        val bytes = getFoundingLogoJpegBytes(context) ?: return null
+        val uri = "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+        cachedFoundingLogoDataUri = uri
+        return uri
+    }
+
+    private fun computeCompanyInitials(companyName: String): String {
+        val words = companyName.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        return when {
+            words.size >= 2 -> "${words[0].first().uppercaseChar()}${words[1].first().uppercaseChar()}"
+            words.isNotEmpty() -> words[0].take(2).uppercase(Locale.US)
+            else -> "RP"
+        }
+    }
+
+    /**
+     * Renders a print-safe company branding block (custom logo, bundled founding logo, or monogram emblem
+     * plus company name) at the top of every exported/printed HTML report and invoice.
+     */
+    fun buildBrandHeaderHtml(
+        context: Context?,
+        branding: CompanyBranding,
+        effectiveCompanyName: String,
+        primaryHex: String,
+        accentHex: String
+    ): String {
+        val safeName = escapeHtml(effectiveCompanyName.ifBlank { EmailConfig.DEFAULT_SENDER_NAME })
+        val isFoundingBrand = effectiveCompanyName.equals(TenantConstants.FOUNDING_COMPANY_NAME, ignoreCase = true) ||
+            effectiveCompanyName.startsWith("Rainbow Pools", ignoreCase = true)
+        val logoSrc = sanitizeBrandLogoUrl(branding.logoUrl)
+            ?: if (isFoundingBrand) resolveBundledFoundingLogoDataUri(context) else null
+
+        return if (logoSrc != null) {
+            """
+            <div style="margin-bottom:12px;">
+                <img src="${escapeHtml(logoSrc)}" alt="$safeName Logo" style="max-height:58px; max-width:190px; width:auto; height:auto; border-radius:12px; border:1.5px solid rgba(255,255,255,0.35); background-color:#FFFFFF; padding:2px;" />
+                <div style="margin-top:6px; font-size:13px; font-weight:900; letter-spacing:0.6px; color:#FFFFFF; text-transform:uppercase;">$safeName</div>
+            </div>
+            """.trimIndent()
+        } else {
+            val initials = escapeHtml(computeCompanyInitials(effectiveCompanyName))
+            """
+            <div style="margin-bottom:12px;">
+                <div style="display:inline-block; width:44px; height:44px; line-height:44px; border-radius:12px; background-color:$primaryHex; border:2px solid $accentHex; color:#FFFFFF; font-size:16px; font-weight:900; letter-spacing:1px; text-align:center;">$initials</div>
+                <div style="margin-top:6px; font-size:13px; font-weight:900; letter-spacing:0.6px; color:#FFFFFF; text-transform:uppercase;">$safeName</div>
+            </div>
+            """.trimIndent()
+        }
+    }
 
     fun formatReportDate(timestamp: Long): String {
         val dateFormat = SimpleDateFormat("EEEE, MMMM d, yyyy 'at' h:mm a", Locale.getDefault())
@@ -178,11 +315,42 @@ object ReportShareHelper {
     }
 
     fun getPoolProofPngBytes(): ByteArray {
-        val bmp = createPoolProofBitmap()
-        return ByteArrayOutputStream().use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 95, out)
-            bmp.recycle()
-            out.toByteArray()
+        cachedPoolProofPngBytes?.let { return it }
+        synchronized(this) {
+            cachedPoolProofPngBytes?.let { return it }
+            val bmp = createPoolProofBitmap()
+            val generated = ByteArrayOutputStream().use { out ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 95, out)
+                bmp.recycle()
+                out.toByteArray()
+            }
+            cachedPoolProofPngBytes = generated
+            return generated
+        }
+    }
+
+    private fun decodeDownsampledBitmap(context: Context, uri: Uri, maxDim: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            }
+        }
+        var sampleSize = 1
+        val outW = bounds.outWidth
+        val outH = bounds.outHeight
+        if (outW > 0 && outH > 0) {
+            var halfW = outW / 2
+            var halfH = outH / 2
+            while (halfW / sampleSize >= maxDim && halfH / sampleSize >= maxDim) {
+                sampleSize *= 2
+            }
+        }
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize.coerceAtLeast(1)
+        }
+        return context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
         }
     }
 
@@ -194,24 +362,22 @@ object ReportShareHelper {
         if (context == null || photoUriString.isNullOrBlank()) return null
         return try {
             val uri = Uri.parse(photoUriString)
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                val originalBitmap = BitmapFactory.decodeStream(stream) ?: return null
-                val targetWidth = minOf(maxWidth, originalBitmap.width.coerceAtLeast(1))
-                val scale = targetWidth.toFloat() / originalBitmap.width.coerceAtLeast(1)
-                val targetHeight = (originalBitmap.height * scale).toInt().coerceAtLeast(1)
-                val scaledBitmap = if (targetWidth < originalBitmap.width) {
-                    Bitmap.createScaledBitmap(originalBitmap, targetWidth, targetHeight, true)
-                } else {
-                    originalBitmap
-                }
-                val bytes = ByteArrayOutputStream().use { out ->
-                    scaledBitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
-                    out.toByteArray()
-                }
-                if (scaledBitmap !== originalBitmap) scaledBitmap.recycle()
-                originalBitmap.recycle()
-                bytes
+            val originalBitmap = decodeDownsampledBitmap(context, uri, maxWidth) ?: return null
+            val targetWidth = minOf(maxWidth, originalBitmap.width.coerceAtLeast(1))
+            val scale = targetWidth.toFloat() / originalBitmap.width.coerceAtLeast(1)
+            val targetHeight = (originalBitmap.height * scale).toInt().coerceAtLeast(1)
+            val scaledBitmap = if (targetWidth < originalBitmap.width) {
+                Bitmap.createScaledBitmap(originalBitmap, targetWidth, targetHeight, true)
+            } else {
+                originalBitmap
             }
+            val bytes = ByteArrayOutputStream().use { out ->
+                scaledBitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
+                out.toByteArray()
+            }
+            if (scaledBitmap !== originalBitmap) scaledBitmap.recycle()
+            originalBitmap.recycle()
+            bytes
         } catch (_: Exception) {
             null
         }
@@ -363,21 +529,42 @@ object ReportShareHelper {
         parameters: CompanyChemicalParameters = CompanyChemicalParameters(),
         senderEmail: String = EmailConfig.DEFAULT_SENDER_EMAIL,
         companyPhone: String = "(813) 701-4485",
-        inlineCidId: String? = null
+        inlineCidId: String? = null,
+        branding: CompanyBranding = CompanyBranding()
     ): String {
         val dateFormat = SimpleDateFormat("MMMM d, yyyy 'at' h:mm a", Locale.US)
         val formattedDate = dateFormat.format(Date(report.serviceTimestamp))
         val customerGreetingName = escapeHtml(report.customerName.ifBlank { "Valued Customer" })
         val techNameUpper = escapeHtml((report.technicianName.ifBlank { "ROBERT OFFENBACKER" }).uppercase(Locale.US))
-        val safeCompanyName = escapeHtml(companyName.ifBlank { EmailConfig.DEFAULT_SENDER_NAME })
-        val safeSenderEmail = escapeHtml(senderEmail.ifBlank { EmailConfig.DEFAULT_SENDER_EMAIL })
-        val safePhone = escapeHtml(companyPhone.ifBlank { "(813) 701-4485" })
+        val resolvedBrandName = branding.companyName.ifBlank { companyName }.ifBlank { EmailConfig.DEFAULT_SENDER_NAME }
+        val isFoundingBrand = resolvedBrandName.equals(TenantConstants.FOUNDING_COMPANY_NAME, ignoreCase = true) ||
+            resolvedBrandName.startsWith("Rainbow Pools", ignoreCase = true)
+        val effectiveCompanyName = if (companyName != EmailConfig.DEFAULT_SENDER_NAME && branding.companyName == TenantConstants.FOUNDING_COMPANY_NAME) {
+            companyName
+        } else {
+            resolvedBrandName
+        }
+        val safeCompanyName = escapeHtml(effectiveCompanyName.ifBlank { EmailConfig.DEFAULT_SENDER_NAME })
+        val safeCompanyUpper = escapeHtml(effectiveCompanyName.uppercase(Locale.US))
+        val safeSenderEmail = escapeHtml(branding.supportEmail.ifBlank { senderEmail }.ifBlank { EmailConfig.DEFAULT_SENDER_EMAIL })
+        val safePhone = escapeHtml(branding.supportPhone.ifBlank { companyPhone }.ifBlank { "(813) 701-4485" })
         val safePhoneHref = safePhone.filter { it.isDigit() }.ifBlank { "8137014485" }
         val safeClarity = escapeHtml(report.waterClarity.ifBlank { "Crystal Clear" })
         val lsiFormatted = String.format(Locale.US, "%+.2f", computeLsi(report))
+        val primaryHex = if (branding.isCustomThemeEnabled) sanitizeHexColor(branding.primaryColorHex, "#0284C7") else "#0284C7"
+        val secondaryHex = if (branding.isCustomThemeEnabled) sanitizeHexColor(branding.secondaryColorHex, "#0B2257") else "#0B2257"
+        val accentHex = if (branding.isCustomThemeEnabled) sanitizeHexColor(branding.accentColorHex, "#F5BD02") else "#F5BD02"
+        val brandLogoHtml = buildBrandHeaderHtml(
+            context = context,
+            branding = branding,
+            effectiveCompanyName = effectiveCompanyName,
+            primaryHex = primaryHex,
+            accentHex = accentHex
+        )
 
         val heroImageHtml = if (!inlineCidId.isNullOrBlank()) {
-            """<img src="cid:$inlineCidId" alt="Verified Sparkling Clean Pool" width="400" style="width:100%; max-width:400px; height:auto; display:block; border:0; border-radius:10px;" />"""
+            val safeCid = inlineCidId.replace(SAFE_CID_REGEX, "").ifBlank { POOL_PROOF_CID }
+            """<img src="cid:$safeCid" alt="Verified Sparkling Clean Pool" width="400" style="width:100%; max-width:400px; height:auto; display:block; border:0; border-radius:10px;" />"""
         } else {
             val inlineBase64Photo = getBase64Thumbnail(context, report.photoUri)
             if (inlineBase64Photo != null) {
@@ -516,7 +703,12 @@ object ReportShareHelper {
             <meta name="viewport" content="width=device-width, initial-scale=1.0">
             <title>Your Pool Is Now Sparkling Clean! - $safeCompanyName</title>
             <style>
+                * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
                 body { margin: 0; padding: 12px; background-color: #091124; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #FFFFFF; }
+                @page { margin: 0.35in; }
+                @media print {
+                    body { padding: 0 !important; background-color: #091124 !important; }
+                }
                 @media only screen and (max-width: 480px) {
                     body { padding: 6px !important; }
                     .hero-title { font-size: 21px !important; }
@@ -531,7 +723,8 @@ object ReportShareHelper {
 
                             <!-- SECTION 1: TOP NAVY HERO BANNER -->
                             <tr>
-                                <td align="center" bgcolor="#0B2257" style="background-color:#0B2257; background:linear-gradient(155deg, #061539 0%, #0E2356 58%, #132F70 100%); padding:24px 20px 20px 20px; text-align:center;">
+                                <td align="center" bgcolor="$secondaryHex" style="background-color:$secondaryHex; background:linear-gradient(155deg, #061539 0%, $secondaryHex 58%, $primaryHex 100%); padding:24px 20px 20px 20px; text-align:center;">
+                                    $brandLogoHtml
                                     <div style="display:inline-block; background-color:#0C3559; background:rgba(0,229,255,0.14); border:1px solid #00E5FF; color:#7DD3FC; border-radius:999px; padding:3px 12px; font-size:10px; font-weight:800; letter-spacing:1.4px; text-transform:uppercase; margin-bottom:10px;">
                                         VERIFIED WEEKLY SERVICE REPORT
                                     </div>
@@ -540,7 +733,9 @@ object ReportShareHelper {
                                     </h1>
 
                                     <div style="margin:0 auto 14px auto; text-align:center;">
+                                        ${if (report.bodyOfWaterName.isNotBlank()) """<span style="display:inline-block; background-color:#0F3B5C; border:1px solid #38BDF8; border-radius:999px; padding:4px 10px; margin:3px; font-size:11px; font-weight:800; color:#E0F2FE;">Body: <strong style="color:#FFFFFF;">${escapeHtml(report.bodyOfWaterName)}</strong></span>""" else ""}
                                         <span style="display:inline-block; background-color:#163063; border:1px solid #7DD3FC; border-radius:999px; padding:4px 10px; margin:3px; font-size:11px; font-weight:700; color:#E0F2FE;">Clarity: <strong style="color:#6EE7B7;">$safeClarity</strong></span>
+                                        ${if (report.flowRateGpm > 0.0) """<span style="display:inline-block; background-color:#163063; border:1px solid #7DD3FC; border-radius:999px; padding:4px 10px; margin:3px; font-size:11px; font-weight:700; color:#E0F2FE;">Flow: <strong style="color:#34D399;">${report.flowRateGpm.toInt()} GPM</strong></span>""" else ""}
                                         <span style="display:inline-block; background-color:#163063; border:1px solid #7DD3FC; border-radius:999px; padding:4px 10px; margin:3px; font-size:11px; font-weight:700; color:#E0F2FE;">Filter: <strong style="color:#7DD3FC;">${report.filterPressurePsi} PSI</strong></span>
                                         <span style="display:inline-block; background-color:#163063; border:1px solid #7DD3FC; border-radius:999px; padding:4px 10px; margin:3px; font-size:11px; font-weight:700; color:#E0F2FE;">LSI: <strong style="color:#FDE68A;">$lsiFormatted</strong></span>
                                     </div>
@@ -563,16 +758,16 @@ object ReportShareHelper {
 
                             <!-- DOWNWARD ACCENT STRIPE -->
                             <tr>
-                                <td align="center" bgcolor="#0284C7" style="background-color:#0284C7; padding:0; line-height:0; font-size:0;">
-                                    <div style="width:0; height:0; margin:0 auto; border-left:14px solid transparent; border-right:14px solid transparent; border-top:12px solid #132F70;"></div>
+                                <td align="center" bgcolor="$primaryHex" style="background-color:$primaryHex; padding:0; line-height:0; font-size:0;">
+                                    <div style="width:0; height:0; margin:0 auto; border-left:14px solid transparent; border-right:14px solid transparent; border-top:12px solid $secondaryHex;"></div>
                                 </td>
                             </tr>
 
                             <!-- SECTION 2: BRIGHT CYAN DISPATCH SUMMARY -->
                             <tr>
-                                <td align="center" bgcolor="#00A3E0" style="background-color:#00A3E0; background:linear-gradient(135deg, #0284C7 0%, #00A3E0 55%, #0EA5E9 100%); padding:14px 20px 22px 20px; text-align:center; color:#FFFFFF;">
+                                <td align="center" bgcolor="$primaryHex" style="background-color:$primaryHex; background:linear-gradient(135deg, $primaryHex 0%, #00A3E0 55%, #0EA5E9 100%); padding:14px 20px 22px 20px; text-align:center; color:#FFFFFF;">
                                     <div style="margin-bottom:4px; font-size:13px; font-weight:800; letter-spacing:0.8px; color:#FFFFFF;">
-                                        DATE OF <span style="background-color:#F5BD02; color:#081B4E; padding:2px 8px; font-size:12px; font-weight:900; border-radius:999px; display:inline-block;">SERVICE</span>
+                                        DATE OF <span style="background-color:$accentHex; color:#081B4E; padding:2px 8px; font-size:12px; font-weight:900; border-radius:999px; display:inline-block;">SERVICE</span>
                                     </div>
                                     <div style="font-size:14px; font-weight:600; margin-bottom:14px; color:#FFFFFF;">
                                         $formattedDate
@@ -635,9 +830,9 @@ object ReportShareHelper {
                             <tr>
                                 <td align="center" bgcolor="#111827" style="background-color:#111827; padding:22px 20px 24px 20px; text-align:center; color:#CBD5E1; border-top:1px solid #1E3A5F;">
                                     <div style="margin-bottom:14px;">
-                                        <div style="display:inline-block; background-color:#00A3E0; background:linear-gradient(135deg, #0284C7 0%, #00A3E0 50%, #38BDF8 100%); border-radius:10px; padding:9px 18px; text-align:center; border:1px solid #7DD3FC;">
-                                            <div style="font-weight:900; font-size:13px; color:#081B4E; letter-spacing:0.6px;">RAINBOW POOLS</div>
-                                            <div style="font-weight:800; font-size:9px; color:#081B4E; letter-spacing:1.2px;">UNLIMITED LLC</div>
+                                        <div style="display:inline-block; background-color:$primaryHex; background:linear-gradient(135deg, $primaryHex 0%, #00A3E0 50%, #38BDF8 100%); border-radius:10px; padding:9px 18px; text-align:center; border:1px solid #7DD3FC;">
+                                            <div style="font-weight:900; font-size:13px; color:#081B4E; letter-spacing:0.6px;">${if (isFoundingBrand) "RAINBOW POOLS" else safeCompanyUpper}</div>
+                                            ${if (isFoundingBrand) """<div style="font-weight:800; font-size:9px; color:#081B4E; letter-spacing:1.2px;">UNLIMITED LLC</div>""" else """<div style="font-weight:800; font-size:9px; color:#081B4E; letter-spacing:1.2px;">VERIFIED POOL SERVICE</div>"""}
                                             <div style="font-weight:900; font-size:12px; color:#FFFFFF; margin-top:2px;">$safePhone</div>
                                         </div>
                                     </div>
@@ -645,15 +840,18 @@ object ReportShareHelper {
                                     <div style="font-size:14px; font-weight:bold; color:#FFFFFF; margin-bottom:3px;">
                                         $safeCompanyName
                                     </div>
+                                    ${if (isFoundingBrand) """
                                     <div style="font-size:13px; color:#94A3B8; line-height:1.4; margin-bottom:10px;">
                                         5350 Bogdonoff Drive<br>Seffner FL 33584
                                     </div>
+                                    """ else ""}
 
                                     <div style="font-size:13px; margin-bottom:4px;">
                                         <a href="tel:$safePhoneHref" style="color:#38BDF8; text-decoration:none; font-weight:600;">$safePhone</a>
                                         &nbsp;&#8226;&nbsp;
                                         <a href="mailto:$safeSenderEmail" style="color:#38BDF8; text-decoration:none; font-weight:600;">$safeSenderEmail</a>
                                     </div>
+                                    ${if (isFoundingBrand) """
                                     <div style="font-size:12.5px; margin-bottom:18px;">
                                         <a href="https://rainbowpoolsunlimited.business.site" style="color:#7DD3FC; text-decoration:underline;">rainbowpoolsunlimited.business.site</a>
                                     </div>
@@ -663,12 +861,13 @@ object ReportShareHelper {
                                             ---Don&#39;t forget to give us a Review on Google!---
                                         </div>
                                         <div>
-                                            <a href="https://g.page/r/Cfe3JIYIEGCsEB0/review" style="display:inline-block; background-color:#F5BD02; background:linear-gradient(135deg, #F5BD02 0%, #F59E0B 100%); color:#081B4E; text-decoration:none; font-weight:900; font-size:13px; padding:10px 20px; border-radius:999px; margin-bottom:8px;">&#9733; Leave a 5-Star Google Review</a>
+                                            <a href="https://g.page/r/Cfe3JIYIEGCsEB0/review" style="display:inline-block; background-color:$accentHex; background:linear-gradient(135deg, $accentHex 0%, #F59E0B 100%); color:#081B4E; text-decoration:none; font-weight:900; font-size:13px; padding:10px 20px; border-radius:999px; margin-bottom:8px;">&#9733; Leave a 5-Star Google Review</a>
                                         </div>
                                         <div style="font-size:11px; margin-top:4px;">
                                             <a href="https://g.page/r/Cfe3JIYIEGCsEB0/review" style="color:#38BDF8; text-decoration:underline; word-break:break-all;">https://g.page/r/Cfe3JIYIEGCsEB0/review</a>
                                         </div>
                                     </div>
+                                    """ else ""}
                                 </td>
                             </tr>
                         </table>
@@ -688,20 +887,66 @@ object ReportShareHelper {
         invoice: Invoice,
         companyName: String = EmailConfig.DEFAULT_SENDER_NAME,
         senderEmail: String = EmailConfig.DEFAULT_SENDER_EMAIL,
-        companyPhone: String = "(813) 701-4485"
+        companyPhone: String = "(813) 701-4485",
+        branding: CompanyBranding = CompanyBranding(),
+        fundingConfig: DirectFundingConfig? = null,
+        context: Context? = null
     ): String {
         val dateFormat = SimpleDateFormat("MMMM d, yyyy", Locale.US)
         val formattedDate = dateFormat.format(Date(invoice.issueDate))
         val safeName = escapeHtml(invoice.customerName.ifBlank { "Valued Customer" })
-        val safeCompany = escapeHtml(companyName.ifBlank { EmailConfig.DEFAULT_SENDER_NAME })
-        val safeSenderEmail = escapeHtml(senderEmail.ifBlank { EmailConfig.DEFAULT_SENDER_EMAIL })
-        val safePhone = escapeHtml(companyPhone.ifBlank { "(813) 701-4485" })
+        val resolvedBrandName = branding.companyName.ifBlank { companyName }.ifBlank { EmailConfig.DEFAULT_SENDER_NAME }
+        val effectiveCompany = if (companyName != EmailConfig.DEFAULT_SENDER_NAME && branding.companyName == TenantConstants.FOUNDING_COMPANY_NAME) {
+            companyName
+        } else {
+            resolvedBrandName
+        }
+        val isFoundingBrand = effectiveCompany.equals(TenantConstants.FOUNDING_COMPANY_NAME, ignoreCase = true) ||
+            effectiveCompany.startsWith("Rainbow Pools", ignoreCase = true)
+        val safeCompany = escapeHtml(effectiveCompany.ifBlank { EmailConfig.DEFAULT_SENDER_NAME })
+        val resolvedEmail = branding.supportEmail.ifBlank { senderEmail }.ifBlank { EmailConfig.DEFAULT_SENDER_EMAIL }
+        val resolvedPhone = branding.supportPhone.ifBlank { companyPhone }.ifBlank { "(813) 701-4485" }
+        val safeSenderEmail = escapeHtml(resolvedEmail)
+        val safePhone = escapeHtml(resolvedPhone)
         val safeDesc = escapeHtml(invoice.description.ifBlank { "Regular Pool Maintenance & Chemical Service" })
         val formattedAmount = String.format(Locale.US, "$%,.2f", invoice.amount)
         val isPaid = invoice.status.equals("PAID", ignoreCase = true)
         val statusBadgeColor = if (isPaid) "#6EE7B7" else "#FDE68A"
         val statusBgColor = if (isPaid) "#0C3B3A" else "#3E2E14"
-        val payUrl = escapeHtml(invoice.stripeCheckoutUrl.ifBlank { "https://checkout.stripe.com/" })
+        val zelleRecipient = escapeHtml(
+            fundingConfig?.zelleHandle?.trim()?.takeIf { it.isNotEmpty() }
+                ?: "$resolvedPhone or $resolvedEmail"
+        )
+        val cashAppTag = fundingConfig?.normalizedCashAppTag.orEmpty()
+        val safeCashAppTag = escapeHtml(cashAppTag)
+        val cashAppUrl = fundingConfig?.cashAppPayUrl?.takeIf { it.isNotEmpty() }?.let { escapeHtml(sanitizeHttpUrl(it, "https://cash.app/")) }
+        val primaryHex = if (branding.isCustomThemeEnabled) sanitizeHexColor(branding.primaryColorHex, "#0284C7") else "#0284C7"
+        val secondaryHex = if (branding.isCustomThemeEnabled) sanitizeHexColor(branding.secondaryColorHex, "#0B2257") else "#0B2257"
+        val accentHex = if (branding.isCustomThemeEnabled) sanitizeHexColor(branding.accentColorHex, "#F5BD02") else "#F5BD02"
+        val brandLogoHtml = buildBrandHeaderHtml(
+            context = context,
+            branding = branding,
+            effectiveCompanyName = effectiveCompany,
+            primaryHex = primaryHex,
+            accentHex = accentHex
+        )
+
+        val unpaidFundingHtml = buildString {
+            append("""<div style="font-size:11px; font-weight:800; letter-spacing:1.1px; text-transform:uppercase; color:#E0F2FE; margin-bottom:10px;">PREFERRED PAYMENT: ZELLE &amp; CASH APP</div>""")
+            append("""<div style="text-align:left; background-color:#0B2257; border:1px solid #38BDF8; border-radius:12px; padding:12px 14px; font-size:13px; color:#FFFFFF; line-height:1.6;">""")
+            append("""<div><strong style="color:#C084FC;">Zelle:</strong> $zelleRecipient</div>""")
+            if (safeCashAppTag.isNotEmpty()) {
+                append("""<div style="margin-top:4px;"><strong style="color:#4ADE80;">Cash App:</strong> $safeCashAppTag</div>""")
+            } else {
+                append("""<div style="margin-top:4px;"><strong style="color:#4ADE80;">Cash App:</strong> Accepted &mdash; reply or text $safePhone for our ${'$'}Cashtag</div>""")
+            }
+            append("""<div style="margin-top:6px; font-size:11.5px; color:#BAE6FD;">Include <strong>${escapeHtml(invoice.invoiceNumber)}</strong> in your payment memo.</div>""")
+            append("""</div>""")
+            if (!cashAppUrl.isNullOrBlank()) {
+                append("""<div style="margin-top:12px;"><a href="$cashAppUrl" style="display:inline-block; background-color:#00D632; color:#052E16; text-decoration:none; font-weight:900; font-size:13.5px; padding:11px 22px; border-radius:999px;">Pay with Cash App ($safeCashAppTag) &rarr;</a></div>""")
+            }
+            append("""<div style="font-size:11.5px; color:#E0F2FE; margin-top:8px;">Fast Zero-Fee Direct Funding &bull; Zelle &amp; Cash App Preferred</div>""")
+        }
 
         return """
         <!DOCTYPE html>
@@ -710,6 +955,11 @@ object ReportShareHelper {
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1.0">
             <title>Invoice ${escapeHtml(invoice.invoiceNumber)} - $safeCompany</title>
+            <style>
+                * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+                @page { margin: 0.35in; }
+                @media print { body { padding: 0 !important; background-color: #091124 !important; } }
+            </style>
         </head>
         <body style="margin:0; padding:12px; background-color:#091124; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color:#FFFFFF;">
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#091124">
@@ -717,7 +967,8 @@ object ReportShareHelper {
                     <td align="center" style="padding:8px 4px;">
                         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#131B2E" style="max-width:480px; width:100%; margin:0 auto; background-color:#131B2E; border-radius:16px; overflow:hidden; border:1px solid #233356;">
                             <tr>
-                                <td align="center" bgcolor="#0B2257" style="background-color:#0B2257; background:linear-gradient(155deg, #061539 0%, #0E2356 58%, #132F70 100%); padding:24px 20px; text-align:center;">
+                                <td align="center" bgcolor="$secondaryHex" style="background-color:$secondaryHex; background:linear-gradient(155deg, #061539 0%, $secondaryHex 58%, $primaryHex 100%); padding:24px 20px; text-align:center;">
+                                    $brandLogoHtml
                                     <div style="display:inline-block; background-color:#0C3559; border:1px solid #00E5FF; color:#7DD3FC; border-radius:999px; padding:3px 12px; font-size:10px; font-weight:800; letter-spacing:1.4px; text-transform:uppercase; margin-bottom:10px;">
                                         INVOICE ${escapeHtml(invoice.invoiceNumber)}
                                     </div>
@@ -733,11 +984,8 @@ object ReportShareHelper {
                                 </td>
                             </tr>
                             <tr>
-                                <td align="center" bgcolor="#0840A5" style="background-color:#0840A5; background:linear-gradient(180deg, #0284C7 0%, #0840A5 100%); padding:20px; text-align:center;">
-                                    ${if (!isPaid) """
-                                    <a href="$payUrl" style="display:inline-block; background-color:#F5BD02; color:#081B4E; text-decoration:none; font-weight:900; font-size:14px; padding:12px 24px; border-radius:999px;">Pay Securely Online &rarr;</a>
-                                    <div style="font-size:11.5px; color:#E0F2FE; margin-top:8px;">Apple Pay, Google Pay &amp; All Major Cards Accepted</div>
-                                    """ else """
+                                <td align="center" bgcolor="$primaryHex" style="background-color:$primaryHex; background:linear-gradient(180deg, $primaryHex 0%, #0840A5 100%); padding:20px; text-align:center;">
+                                    ${if (!isPaid) unpaidFundingHtml else """
                                     <div style="font-size:14px; font-weight:800; color:#6EE7B7;">&#10003; Thank you! This invoice is paid in full (${escapeHtml(invoice.paymentMethod.ifBlank { "Paid" })}).</div>
                                     """}
                                 </td>
@@ -745,7 +993,7 @@ object ReportShareHelper {
                             <tr>
                                 <td align="center" bgcolor="#111827" style="background-color:#111827; padding:20px; text-align:center; color:#CBD5E1;">
                                     <div style="font-size:14px; font-weight:bold; color:#FFFFFF;">$safeCompany</div>
-                                    <div style="font-size:12.5px; color:#94A3B8; margin:4px 0 8px 0;">5350 Bogdonoff Drive &#8226; Seffner FL 33584</div>
+                                    ${if (isFoundingBrand) """<div style="font-size:12.5px; color:#94A3B8; margin:4px 0 8px 0;">5350 Bogdonoff Drive &#8226; Seffner FL 33584</div>""" else ""}
                                     <div style="font-size:12.5px;">
                                         <a href="tel:${safePhone.filter { it.isDigit() }}" style="color:#38BDF8; text-decoration:none;">$safePhone</a>
                                         &nbsp;&#8226;&nbsp;
@@ -765,7 +1013,9 @@ object ReportShareHelper {
     fun formatInvoiceText(
         invoice: Invoice,
         companyName: String = EmailConfig.DEFAULT_SENDER_NAME,
-        senderEmail: String = EmailConfig.DEFAULT_SENDER_EMAIL
+        senderEmail: String = EmailConfig.DEFAULT_SENDER_EMAIL,
+        companyPhone: String = "(813) 701-4485",
+        fundingConfig: DirectFundingConfig? = null
     ): String = buildString {
         appendLine("Hello ${invoice.customerName},")
         appendLine()
@@ -773,10 +1023,35 @@ object ReportShareHelper {
         appendLine("Service: ${invoice.description}")
         appendLine("Amount: $${"%.2f".format(Locale.US, invoice.amount)} (${invoice.status})")
         if (!invoice.status.equals("PAID", ignoreCase = true)) {
-            appendLine("Pay securely online: ${invoice.stripeCheckoutUrl}")
+            val zelle = fundingConfig?.zelleHandle?.trim()?.takeIf { it.isNotEmpty() }
+                ?: "$companyPhone or $senderEmail"
+            val cashTag = fundingConfig?.normalizedCashAppTag.orEmpty()
+            appendLine()
+            appendLine("Preferred Payment (Zelle & Cash App):")
+            appendLine("• Zelle: $zelle")
+            if (cashTag.isNotEmpty()) {
+                appendLine("• Cash App: $cashTag (${fundingConfig?.cashAppPayUrl.orEmpty()})")
+            } else {
+                appendLine("• Cash App: Accepted — reply or text $companyPhone for our \$Cashtag")
+            }
+            appendLine("Please include ${invoice.invoiceNumber} in the payment memo.")
         }
         appendLine()
         appendLine("$companyName | $senderEmail")
+    }
+
+    /**
+     * Strictly restricts dynamic links to http:// or https:// to block javascript:, data:, or file: URI injection.
+     */
+    fun sanitizeHttpUrl(rawUrl: String?, fallback: String = "https://checkout.stripe.com/"): String {
+        val candidate = rawUrl?.replace("\r", "")?.replace("\n", "")?.trim().orEmpty()
+        if (candidate.isEmpty()) return fallback
+        val lower = candidate.lowercase(Locale.US)
+        return if (lower.startsWith("https://") || lower.startsWith("http://")) {
+            candidate
+        } else {
+            fallback
+        }
     }
 
     /**
@@ -931,12 +1206,14 @@ object ReportShareHelper {
         customerEmail: String = "",
         parameters: CompanyChemicalParameters = CompanyChemicalParameters(),
         senderEmail: String = EmailConfig.DEFAULT_SENDER_EMAIL,
-        companyPhone: String = "(813) 701-4485"
+        companyPhone: String = "(813) 701-4485",
+        branding: CompanyBranding = CompanyBranding()
     ) {
         try {
-            val shareText = formatReportText(report, companyName, parameters, senderEmail, companyPhone)
-            val shareHtml = formatHtmlReport(report, context, companyName, parameters, senderEmail, companyPhone)
-            val subject = "Your Pool Is Now Sparkling Clean! - Rainbow Pools Service Report"
+            val effectiveBrandName = branding.companyName.ifBlank { companyName }.ifBlank { EmailConfig.DEFAULT_SENDER_NAME }
+            val shareText = formatReportText(report, effectiveBrandName, parameters, senderEmail, companyPhone)
+            val shareHtml = formatHtmlReport(report, context, effectiveBrandName, parameters, senderEmail, companyPhone, branding = branding)
+            val subject = "Your Pool Is Now Sparkling Clean! - $effectiveBrandName Service Report"
 
             val sendIntent = Intent().apply {
                 action = Intent.ACTION_SEND
@@ -974,5 +1251,204 @@ object ReportShareHelper {
         } catch (e: Exception) {
             Toast.makeText(context, "Could not open email client: ${e.localizedMessage ?: "Unknown error"}", Toast.LENGTH_LONG).show()
         }
+    }
+
+    /**
+     * Scales a captured Bitmap to <= maxDim px and encodes as a compact JPEG Data URL
+     * so repair photos sync across Android, Cloud Firestore, and Desktop Web Admin Portal cleanly.
+     */
+    fun bitmapToCompactDataUrl(bitmap: Bitmap, maxDim: Int = 720): String {
+        val w = bitmap.width.coerceAtLeast(1)
+        val h = bitmap.height.coerceAtLeast(1)
+        val scale = if (w > maxDim || h > maxDim) {
+            maxDim.toFloat() / maxOf(w, h).toFloat()
+        } else 1f
+        val targetBitmap = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                bitmap,
+                (w * scale).toInt().coerceAtLeast(1),
+                (h * scale).toInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            bitmap
+        }
+        val out = ByteArrayOutputStream()
+        targetBitmap.compress(Bitmap.CompressFormat.JPEG, 78, out)
+        val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        return "data:image/jpeg;base64,$b64"
+    }
+
+    fun uriToCompactDataUrl(context: Context, sourceUri: Uri, maxDim: Int = 720): String? {
+        return try {
+            val bmp = decodeDownsampledBitmap(context, sourceUri, maxDim) ?: return null
+            try {
+                bitmapToCompactDataUrl(bmp, maxDim)
+            } finally {
+                bmp.recycle()
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun decodePhotoModelForCompose(photo: String): Any? {
+        if (photo.isBlank()) return null
+        if (photo.startsWith("data:image")) {
+            val safeDataUri = sanitizeRasterDataImageUri(photo) ?: return null
+            val commaIdx = safeDataUri.indexOf(',')
+            if (commaIdx > 0) {
+                return runCatching {
+                    Base64.decode(safeDataUri.substring(commaIdx + 1), Base64.DEFAULT)
+                }.getOrNull()
+            }
+        }
+        return runCatching { Uri.parse(photo) }.getOrNull()
+    }
+
+    private fun escapeHtmlBasic(value: String): String = escapeHtml(value)
+
+    fun buildRepairReportInlineAttachments(
+        workOrder: com.example.data.model.WorkOrder
+    ): List<InlineImageAttachment> {
+        val rep = workOrder.effectiveReport()
+        val attachments = mutableListOf<InlineImageAttachment>()
+        rep.photos.forEachIndexed { idx, raw ->
+            val safeDataUri = sanitizeRasterDataImageUri(raw) ?: return@forEachIndexed
+            val commaIdx = safeDataUri.indexOf(',')
+            if (commaIdx <= 0 || commaIdx >= safeDataUri.length - 1) return@forEachIndexed
+            val header = safeDataUri.substring(0, commaIdx).lowercase(Locale.US)
+            val rawMime = header.removePrefix("data:").substringBefore(';')
+            val (mimeType, ext) = when (rawMime) {
+                "image/png" -> "image/png" to "png"
+                "image/webp" -> "image/webp" to "webp"
+                "image/gif" -> "image/gif" to "gif"
+                "image/jpeg", "image/jpg" -> "image/jpeg" to "jpg"
+                else -> return@forEachIndexed
+            }
+            val b64Payload = safeDataUri.substring(commaIdx + 1).trim()
+            val bytes = runCatching { Base64.decode(b64Payload, Base64.DEFAULT) }.getOrNull()
+            if (bytes != null && bytes.isNotEmpty()) {
+                attachments.add(
+                    InlineImageAttachment(
+                        contentId = "repair_photo_${idx + 1}",
+                        bytes = bytes,
+                        mimeType = mimeType,
+                        fileName = "repair-photo-${idx + 1}.$ext"
+                    )
+                )
+            }
+        }
+        return attachments
+    }
+
+    fun formatRepairReportPlainText(
+        workOrder: com.example.data.model.WorkOrder,
+        companyName: String = EmailConfig.DEFAULT_SENDER_NAME,
+        companyPhone: String = "(813) 701-4485"
+    ): String {
+        val rep = workOrder.effectiveReport()
+        val resolvedCompany = companyName.ifBlank { EmailConfig.DEFAULT_SENDER_NAME }
+        val resolvedPhone = companyPhone.ifBlank { "(813) 701-4485" }
+        val ts = rep.completedAt ?: workOrder.lastModified
+        return buildString {
+            appendLine("$resolvedCompany — Repair & Work Order Report")
+            appendLine("Customer: ${workOrder.customerName}")
+            appendLine("Category: ${workOrder.category}")
+            appendLine("Status: ${workOrder.status}")
+            appendLine("Completed By: ${rep.technicianName}")
+            appendLine("Date & Time: ${formatReportDate(ts)}")
+            appendLine()
+            appendLine("Work Performed:")
+            appendLine(rep.workPerformed.ifBlank { "Repair & equipment service completed." })
+            if (rep.partsReplaced.isNotBlank()) {
+                appendLine()
+                appendLine("Parts & Materials Replaced:")
+                appendLine(rep.partsReplaced)
+            }
+            appendLine()
+            appendLine(
+                if (rep.equipmentTested) "Equipment tested, leak-checked & verified safe on departure."
+                else "Equipment inspection documented."
+            )
+            appendLine("Completion Photos Attached: ${rep.photos.size}")
+            appendLine()
+            appendLine("Questions? Call $resolvedPhone.")
+        }
+    }
+
+    fun formatRepairReportHtml(
+        workOrder: com.example.data.model.WorkOrder,
+        companyName: String = EmailConfig.DEFAULT_SENDER_NAME,
+        senderEmail: String = EmailConfig.DEFAULT_SENDER_EMAIL,
+        companyPhone: String = "(813) 701-4485",
+        useCidPhotos: Boolean = false
+    ): String {
+        val rep = workOrder.effectiveReport()
+        val ts = rep.completedAt ?: workOrder.lastModified
+        val dateStr = formatReportDate(ts)
+        val resolvedCompany = escapeHtmlBasic(companyName.ifBlank { EmailConfig.DEFAULT_SENDER_NAME })
+        val resolvedPhone = escapeHtmlBasic(companyPhone.ifBlank { "(813) 701-4485" })
+        val resolvedEmail = escapeHtmlBasic(senderEmail.ifBlank { EmailConfig.DEFAULT_SENDER_EMAIL })
+        val photosHtml = rep.photos.mapIndexedNotNull { idx, raw ->
+            val safeDataUri = sanitizeRasterDataImageUri(raw) ?: return@mapIndexedNotNull null
+            val src = if (useCidPhotos) "cid:repair_photo_${idx + 1}" else escapeHtml(safeDataUri)
+            """<div style="display:inline-block;margin:6px;vertical-align:top;">
+                <img src="$src" alt="Repair Photo ${idx + 1}" style="width:220px;max-width:100%;height:150px;object-fit:cover;border-radius:10px;border:1px solid #cbd5e1;"/>
+                <div style="font-size:11px;color:#475569;margin-top:4px;text-align:center;">Photo Proof #${idx + 1}</div>
+            </div>"""
+        }.joinToString("")
+
+        return """
+        <!DOCTYPE html>
+        <html>
+        <body style="margin:0;padding:18px;background:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a;">
+          <div style="max-width:640px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #cbd5e1;">
+            <div style="background:linear-gradient(135deg,#07193b,#0369a1);padding:22px 24px;color:#ffffff;">
+              <div style="font-size:11px;font-weight:800;letter-spacing:1.2px;color:#7dd3fc;text-transform:uppercase;">$resolvedCompany • Repair &amp; Work Order Report</div>
+              <h2 style="margin:6px 0 4px;font-size:20px;">${escapeHtmlBasic(workOrder.category)} Completed</h2>
+              <div style="font-size:13px;color:#e0f2fe;">${escapeHtmlBasic(workOrder.customerName)} • Report ID: ${escapeHtmlBasic(rep.id)}</div>
+            </div>
+            <div style="padding:20px 24px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:separate;border-spacing:0;background:#f8fafc;border-radius:10px;border:1px solid #e2e8f0;margin-bottom:18px;">
+                <tr>
+                  <td style="padding:12px 16px 12px 14px;vertical-align:top;width:30%;border-right:1px solid #e2e8f0;">
+                    <div style="font-size:10px;line-height:1.3;letter-spacing:0.6px;color:#64748b;font-weight:700;text-transform:uppercase;margin-bottom:4px;">COMPLETED BY</div>
+                    <div style="font-size:14px;line-height:1.35;font-weight:700;color:#0f172a;">${escapeHtmlBasic(rep.technicianName)}</div>
+                  </td>
+                  <td style="padding:12px 16px;vertical-align:top;width:48%;border-right:1px solid #e2e8f0;">
+                    <div style="font-size:10px;line-height:1.3;letter-spacing:0.6px;color:#64748b;font-weight:700;text-transform:uppercase;margin-bottom:4px;">DATE &amp; TIME</div>
+                    <div style="font-size:14px;line-height:1.35;font-weight:700;color:#0f172a;">${escapeHtmlBasic(dateStr)}</div>
+                  </td>
+                  <td style="padding:12px 14px 12px 16px;vertical-align:top;width:22%;">
+                    <div style="font-size:10px;line-height:1.3;letter-spacing:0.6px;color:#64748b;font-weight:700;text-transform:uppercase;margin-bottom:4px;">STATUS</div>
+                    <div style="font-size:13px;line-height:1.35;font-weight:800;color:#047857;">${escapeHtmlBasic(workOrder.status)}</div>
+                  </td>
+                </tr>
+              </table>
+              <div style="margin-bottom:14px;">
+                <div style="font-size:12px;font-weight:800;color:#0369a1;text-transform:uppercase;margin-bottom:4px;">Work Performed</div>
+                <div style="font-size:14px;line-height:1.5;background:#f0f9ff;padding:12px;border-radius:10px;border-left:4px solid #0284c7;">${escapeHtmlBasic(rep.workPerformed.ifBlank { "Repair & equipment service completed." })}</div>
+              </div>
+              ${if (rep.partsReplaced.isNotBlank()) """
+              <div style="margin-bottom:14px;">
+                <div style="font-size:12px;font-weight:800;color:#0369a1;text-transform:uppercase;margin-bottom:4px;">Parts &amp; Materials Used</div>
+                <div style="font-size:14px;line-height:1.5;background:#f8fafc;padding:10px 12px;border-radius:10px;border:1px solid #e2e8f0;">${escapeHtmlBasic(rep.partsReplaced)}</div>
+              </div>""" else ""}
+              <div style="margin-bottom:16px;font-size:13px;font-weight:700;color:${if (rep.equipmentTested) "#047857" else "#475569"};">
+                ${if (rep.equipmentTested) "&#10003; Equipment tested, leak-checked &amp; verified safe on departure" else "&#9745; Equipment inspection documented"}
+              </div>
+              ${if (photosHtml.isNotBlank()) """
+              <div style="margin-top:14px;">
+                <div style="font-size:12px;font-weight:800;color:#0369a1;text-transform:uppercase;margin-bottom:8px;">Repair Photo Proof (${rep.photos.size})</div>
+                <div>$photosHtml</div>
+              </div>""" else ""}
+              <hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0;"/>
+              <div style="font-size:12px;color:#64748b;">Questions about this repair? Reply to <a href="mailto:$resolvedEmail" style="color:#0284c7;">$resolvedEmail</a> or call $resolvedPhone.</div>
+            </div>
+          </div>
+        </body>
+        </html>
+        """.trimIndent()
     }
 }

@@ -5,15 +5,53 @@
       "rules": "firestore.rules"
     }
   ],
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log"
+      ]
+    }
+  ],
   "hosting": {
-    "site": "gen-lang-client-0208933751",
     "public": "public",
     "ignore": [
       "firebase.json",
       "**/.*",
       "**/node_modules/**"
     ],
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          { "key": "X-Content-Type-Options", "value": "nosniff" },
+          { "key": "X-Frame-Options", "value": "SAMEORIGIN" },
+          { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+          { "key": "Permissions-Policy", "value": "camera=(self), geolocation=(self), microphone=()" }
+        ]
+      }
+    ],
     "rewrites": [
+      {
+        "source": "/platform-admin",
+        "destination": "/platform-admin.html"
+      },
+      {
+        "source": "/platform-admin/**",
+        "destination": "/platform-admin.html"
+      },
+      {
+        "source": "/portal",
+        "destination": "/customer-portal.html"
+      },
+      {
+        "source": "/portal/**",
+        "destination": "/customer-portal.html"
+      },
       {
         "source": "**",
         "destination": "/index.html"
@@ -24,10 +62,6 @@
     "firestore": {
       "host": "127.0.0.1",
       "port": 8085
-    },
-    "auth": {
-      "host": "127.0.0.1",
-      "port": 9099
     },
     "ui": {
       "enabled": false

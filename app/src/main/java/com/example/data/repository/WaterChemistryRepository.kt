@@ -9,6 +9,7 @@ import com.example.data.model.WaterChemistryReading
 import com.example.data.model.toEntity
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.snapshots
@@ -197,14 +198,34 @@ class WaterChemistryRepository(
         }
 
         val docRef = readingsCollection(userId).document(docId)
-        val payload = reading.copy(
-            id = docId,
-            userId = userId,
-            createdAt = null,
-            updatedAt = null
+        val safeCustomerId = reading.customerId.trim().replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
+            .ifBlank { "cust_general" }
+        val safeName = reading.customerName.trim().take(120).ifBlank { "Pool Customer" }
+        val safeGallons = reading.poolGallons.coerceIn(0, 500000)
+        val safeType = reading.poolType.trim().take(40).ifBlank { "Chlorine" }
+        val safePh = (reading.ph.takeIf { it.isFinite() } ?: 7.4).coerceIn(0.0, 14.0)
+        val safeCl = (reading.freeChlorine.takeIf { it.isFinite() } ?: 3.0).coerceIn(0.0, 50.0)
+        val safeAlk = reading.totalAlkalinity.coerceIn(0, 500)
+        val safeTech = reading.technicianName.trim().take(100)
+        val safeNotes = reading.notes.trim().take(1000)
+        val safeSummary = reading.statusSummary.trim().take(60)
+        val payloadMap = mapOf<String, Any>(
+            "userId" to userId,
+            "customerId" to safeCustomerId,
+            "customerName" to safeName,
+            "poolGallons" to safeGallons,
+            "poolType" to safeType,
+            "ph" to safePh,
+            "freeChlorine" to safeCl,
+            "totalAlkalinity" to safeAlk,
+            "technicianName" to safeTech,
+            "notes" to safeNotes,
+            "statusSummary" to safeSummary,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
         )
         return try {
-            docRef.set(payload).await()
+            docRef.set(payloadMap).await()
             localDao?.let { dao ->
                 dao.markSyncStatus(docId, SyncStatus.SYNCED, System.currentTimeMillis())
                 onLocalDataChanged?.invoke()
@@ -252,7 +273,53 @@ class WaterChemistryRepository(
 
         val docRef = readingsCollection(userId).document(reading.id)
         return try {
-            docRef.set(reading.copy(userId = userId, updatedAt = null)).await()
+            val safeName = reading.customerName.trim().take(120).ifBlank { "Pool Customer" }
+            val safeGallons = reading.poolGallons.coerceIn(0, 500000)
+            val safeType = reading.poolType.trim().take(40).ifBlank { "Chlorine" }
+            val safePh = (reading.ph.takeIf { it.isFinite() } ?: 7.4).coerceIn(0.0, 14.0)
+            val safeCl = (reading.freeChlorine.takeIf { it.isFinite() } ?: 3.0).coerceIn(0.0, 50.0)
+            val safeAlk = reading.totalAlkalinity.coerceIn(0, 500)
+            val safeTech = reading.technicianName.trim().take(100)
+            val safeNotes = reading.notes.trim().take(1000)
+            val safeSummary = reading.statusSummary.trim().take(60)
+            val existingRemote = docRef.get().await()
+            if (existingRemote.exists()) {
+                docRef.update(
+                    mapOf(
+                        "customerName" to safeName,
+                        "poolGallons" to safeGallons,
+                        "poolType" to safeType,
+                        "ph" to safePh,
+                        "freeChlorine" to safeCl,
+                        "totalAlkalinity" to safeAlk,
+                        "technicianName" to safeTech,
+                        "notes" to safeNotes,
+                        "statusSummary" to safeSummary,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                val safeCustomerId = reading.customerId.trim()
+                    .replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+                    .take(128)
+                    .ifBlank { "cust_general" }
+                val payloadMap = mapOf<String, Any>(
+                    "userId" to userId,
+                    "customerId" to safeCustomerId,
+                    "customerName" to safeName,
+                    "poolGallons" to safeGallons,
+                    "poolType" to safeType,
+                    "ph" to safePh,
+                    "freeChlorine" to safeCl,
+                    "totalAlkalinity" to safeAlk,
+                    "technicianName" to safeTech,
+                    "notes" to safeNotes,
+                    "statusSummary" to safeSummary,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.set(payloadMap).await()
+            }
             localDao?.let { dao ->
                 dao.markSyncStatus(reading.id, SyncStatus.SYNCED, System.currentTimeMillis())
                 onLocalDataChanged?.invoke()

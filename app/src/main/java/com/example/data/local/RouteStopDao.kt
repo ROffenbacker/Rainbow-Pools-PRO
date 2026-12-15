@@ -1,6 +1,7 @@
 package com.example.data.local
 
 import androidx.room.Dao
+import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -28,6 +29,21 @@ interface RouteStopDao {
     @Query("SELECT * FROM route_stops WHERE syncStatus != 'SYNCED'")
     suspend fun getPendingSyncStops(): List<RouteStop>
 
+    @Query("SELECT COUNT(*) FROM route_stops WHERE syncStatus != 'SYNCED'")
+    suspend fun getPendingSyncCount(): Int
+
+    @Query("SELECT * FROM route_stops WHERE tenantId = :tenantId AND dayOfWeek = :dayOfWeek ORDER BY stopOrder ASC")
+    fun getStopsForDayForTenant(tenantId: String, dayOfWeek: String): Flow<List<RouteStop>>
+
+    @Query("SELECT * FROM route_stops WHERE tenantId = :tenantId ORDER BY dayOfWeek ASC, stopOrder ASC")
+    fun getAllStopsForTenant(tenantId: String): Flow<List<RouteStop>>
+
+    @Query("SELECT * FROM route_stops WHERE tenantId = :tenantId ORDER BY dayOfWeek ASC, stopOrder ASC")
+    suspend fun getAllStopsDirectForTenant(tenantId: String): List<RouteStop>
+
+    @Query("SELECT * FROM route_stops WHERE tenantId = :tenantId AND syncStatus != 'SYNCED'")
+    suspend fun getPendingSyncStopsForTenant(tenantId: String): List<RouteStop>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertStop(stop: RouteStop)
 
@@ -48,4 +64,7 @@ interface RouteStopDao {
 
     @Query("DELETE FROM route_stops WHERE dayOfWeek = :dayOfWeek")
     suspend fun clearStopsForDay(dayOfWeek: String)
+
+    @Delete
+    suspend fun deleteStop(stop: RouteStop)
 }

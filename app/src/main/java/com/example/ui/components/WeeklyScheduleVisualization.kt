@@ -406,8 +406,10 @@ private fun ScheduleBarChartCanvas(
                 .fillMaxSize()
                 .pointerInput(statsList) {
                     detectTapGestures { offset ->
-                        val slotWidth = size.width / statsList.size.coerceAtLeast(1)
-                        val index = (offset.x / slotWidth).toInt().coerceIn(0, statsList.size - 1)
+                        if (statsList.isEmpty() || size.width <= 0) return@detectTapGestures
+                        val slotWidth = size.width / statsList.size
+                        if (slotWidth <= 0) return@detectTapGestures
+                        val index = (offset.x / slotWidth).toInt().coerceIn(0, statsList.lastIndex)
                         onBarClick(statsList[index])
                     }
                 }
@@ -415,6 +417,7 @@ private fun ScheduleBarChartCanvas(
             val chartWidth = size.width
             val chartHeight = size.height - 30.dp.toPx() // bottom space for day labels
             val barCount = statsList.size
+            if (barCount == 0 || chartWidth <= 0f || chartHeight <= 0f) return@Canvas
             val slotWidth = chartWidth / barCount
             val barWidth = (slotWidth * 0.58f).coerceAtMost(38.dp.toPx())
 

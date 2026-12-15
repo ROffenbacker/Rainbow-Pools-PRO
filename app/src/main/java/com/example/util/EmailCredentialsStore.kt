@@ -24,6 +24,62 @@ class EmailCredentialsStore(context: Context) {
         Context.MODE_PRIVATE
     )
 
+    data class EmailStatusMetadata(
+        val senderEmail: String,
+        val senderName: String,
+        val smtpHost: String,
+        val smtpPort: Int,
+        val useSsl: Boolean,
+        val directSendEnabled: Boolean,
+        val allowAdminEmailInBulk: Boolean,
+        val providerPreset: EmailProviderPreset,
+        val hasAppPassword: Boolean
+    ) {
+        val isConfiguredForDirectSend: Boolean
+            get() = directSendEnabled &&
+                senderEmail.contains("@") &&
+                smtpHost.isNotBlank() &&
+                smtpPort in 1..65535 &&
+                hasAppPassword
+    }
+
+    /**
+     * Reads non-secret SMTP settings and checks whether an encrypted password is stored
+     * without invoking AndroidKeyStore decryption (ideal for frequent status heartbeats).
+     */
+    fun loadStatusMetadata(): EmailStatusMetadata {
+        val senderEmail = prefs.getString(KEY_SENDER_EMAIL, EmailConfig.DEFAULT_SENDER_EMAIL)
+            ?.ifBlank { EmailConfig.DEFAULT_SENDER_EMAIL }
+            ?: EmailConfig.DEFAULT_SENDER_EMAIL
+        val senderName = prefs.getString(KEY_SENDER_NAME, EmailConfig.DEFAULT_SENDER_NAME)
+            ?.ifBlank { EmailConfig.DEFAULT_SENDER_NAME }
+            ?: EmailConfig.DEFAULT_SENDER_NAME
+        val presetName = prefs.getString(KEY_PRESET, EmailProviderPreset.GMAIL.name)
+        val preset = runCatching { EmailProviderPreset.valueOf(presetName ?: EmailProviderPreset.GMAIL.name) }
+            .getOrDefault(EmailProviderPreset.detectFromEmail(senderEmail))
+        val smtpHost = prefs.getString(KEY_SMTP_HOST, preset.defaultHost)
+            ?.ifBlank { preset.defaultHost.ifBlank { "smtp.gmail.com" } }
+            ?: "smtp.gmail.com"
+        val smtpPort = prefs.getInt(KEY_SMTP_PORT, preset.defaultPort.takeIf { it > 0 } ?: 465)
+        val useSsl = prefs.getBoolean(KEY_USE_SSL, preset.defaultUseSsl)
+        val directEnabled = prefs.getBoolean(KEY_DIRECT_ENABLED, true)
+        val allowAdminInBulk = prefs.getBoolean(KEY_ALLOW_ADMIN_BULK, false)
+        val encryptedPwd = prefs.getString(KEY_ENCRYPTED_PASSWORD, "").orEmpty()
+        val hasPassword = encryptedPwd.startsWith(PREFIX_GCM) || encryptedPwd.startsWith(PREFIX_PLAIN)
+
+        return EmailStatusMetadata(
+            senderEmail = senderEmail.trim(),
+            senderName = senderName.trim(),
+            smtpHost = smtpHost.trim(),
+            smtpPort = smtpPort,
+            useSsl = useSsl,
+            directSendEnabled = directEnabled,
+            allowAdminEmailInBulk = allowAdminInBulk,
+            providerPreset = preset,
+            hasAppPassword = hasPassword
+        )
+    }
+
     fun loadConfig(): EmailConfig {
         val senderEmail = prefs.getString(KEY_SENDER_EMAIL, EmailConfig.DEFAULT_SENDER_EMAIL)
             ?.ifBlank { EmailConfig.DEFAULT_SENDER_EMAIL }
@@ -41,6 +97,7 @@ class EmailCredentialsStore(context: Context) {
         val smtpPort = prefs.getInt(KEY_SMTP_PORT, preset.defaultPort.takeIf { it > 0 } ?: 465)
         val useSsl = prefs.getBoolean(KEY_USE_SSL, preset.defaultUseSsl)
         val directEnabled = prefs.getBoolean(KEY_DIRECT_ENABLED, true)
+        val allowAdminInBulk = prefs.getBoolean(KEY_ALLOW_ADMIN_BULK, false)
         val encryptedPwd = prefs.getString(KEY_ENCRYPTED_PASSWORD, "").orEmpty()
         val appPassword = decryptSecret(encryptedPwd)
 
@@ -53,7 +110,8 @@ class EmailCredentialsStore(context: Context) {
             useSsl = useSsl,
             appPassword = appPassword,
             directSendEnabled = directEnabled,
-            providerPreset = preset
+            providerPreset = preset,
+            allowAdminEmailInBulk = allowAdminInBulk
         )
     }
 
@@ -68,6 +126,7 @@ class EmailCredentialsStore(context: Context) {
             .putInt(KEY_SMTP_PORT, config.smtpPort)
             .putBoolean(KEY_USE_SSL, config.useSsl)
             .putBoolean(KEY_DIRECT_ENABLED, config.directSendEnabled)
+            .putBoolean(KEY_ALLOW_ADMIN_BULK, config.allowAdminEmailInBulk)
             .putString(KEY_PRESET, config.providerPreset.name)
             .putString(KEY_ENCRYPTED_PASSWORD, encrypted)
             .apply()
@@ -161,6 +220,7 @@ class EmailCredentialsStore(context: Context) {
         private const val KEY_SMTP_PORT = "smtp_port"
         private const val KEY_USE_SSL = "use_ssl"
         private const val KEY_DIRECT_ENABLED = "direct_send_enabled"
+        private const val KEY_ALLOW_ADMIN_BULK = "allow_admin_email_in_bulk"
         private const val KEY_PRESET = "provider_preset"
         private const val KEY_ENCRYPTED_PASSWORD = "encrypted_password"
     }

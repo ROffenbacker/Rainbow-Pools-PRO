@@ -1,15 +1,19 @@
 package com.example.data.model
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "stripe_config")
+@Entity(
+    tableName = "stripe_config",
+    indices = [Index(value = ["tenantId"], name = "index_stripe_config_tenantId")]
+)
 data class StripeConfig(
     @PrimaryKey val id: Int = 1,
-    val stripeAccountId: String = "acct_1N9PoolPro789",
-    val publishableKey: String = "pk_test_51MzPoolCleaningLiveSec99",
-    val secretKey: String = "sk_test_51MzPoolCleaningSecretKey",
-    val isConnected: Boolean = true,
+    val stripeAccountId: String = "",
+    val publishableKey: String = "",
+    val secretKey: String = "",
+    val isConnected: Boolean = false,
     val isLiveMode: Boolean = false,
     val autoInvoicingEnabled: Boolean = true,
     val sendReceiptOnPayment: Boolean = true,
@@ -18,5 +22,7 @@ data class StripeConfig(
     val companyName: String = "Rainbow Pools",
     val companyEmail: String = "service@rainbowpools.com",
     val companyPhone: String = "(555) 438-7665",
-    val syncStatus: SyncStatus = SyncStatus.SYNCED
+    val syncStatus: SyncStatus = SyncStatus.SYNCED,
+    val tenantId: String = "tenant_rainbow_pools",
+    val lastModified: Long = System.currentTimeMillis()
 )

@@ -1,6 +1,9 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,19 +15,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backspace
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,11 +34,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+private val BIOMETRIC_KEYPAD_ROWS: List<List<String>> = listOf(
+    listOf("1", "2", "3"),
+    listOf("4", "5", "6"),
+    listOf("7", "8", "9"),
+    listOf("bio", "0", "del")
+)
 
 @Composable
 fun BiometricLockOverlay(
@@ -47,6 +58,7 @@ fun BiometricLockOverlay(
 ) {
     var enteredPin by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
 
     Surface(
         color = MaterialTheme.colorScheme.background,
@@ -124,19 +136,11 @@ fun BiometricLockOverlay(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Numeric Keypad
-            val digits = listOf(
-                listOf("1", "2", "3"),
-                listOf("4", "5", "6"),
-                listOf("7", "8", "9"),
-                listOf("bio", "0", "del")
-            )
-
             Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                for (row in digits) {
+                for (row in BIOMETRIC_KEYPAD_ROWS) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
@@ -144,7 +148,10 @@ fun BiometricLockOverlay(
                             when (key) {
                                 "bio" -> {
                                     IconButton(
-                                        onClick = onTriggerBiometric,
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onTriggerBiometric()
+                                        },
                                         modifier = Modifier.size(64.dp).testTag("biometric_fingerprint_button")
                                     ) {
                                         Icon(
@@ -158,6 +165,7 @@ fun BiometricLockOverlay(
                                 "del" -> {
                                     IconButton(
                                         onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             if (enteredPin.isNotEmpty()) {
                                                 enteredPin = enteredPin.dropLast(1)
                                                 pinError = false
@@ -173,27 +181,50 @@ fun BiometricLockOverlay(
                                     }
                                 }
                                 else -> {
-                                    FilledTonalButton(
-                                        onClick = {
-                                            if (enteredPin.length < 4) {
-                                                enteredPin += key
-                                                pinError = false
-                                                if (enteredPin.length == 4) {
-                                                    val success = onPinEntered(enteredPin)
-                                                    if (!success) {
-                                                        pinError = true
-                                                        enteredPin = ""
+                                    val interactionSource = remember { MutableInteractionSource() }
+                                    val isPressed by interactionSource.collectIsPressedAsState()
+                                    val keyBg = if (isPressed) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
+                                    } else {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    }
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(64.dp)
+                                            .graphicsLayer {
+                                                val s = if (isPressed) 0.93f else 1f
+                                                scaleX = s
+                                                scaleY = s
+                                            }
+                                            .clip(CircleShape)
+                                            .background(keyBg)
+                                            .clickable(
+                                                interactionSource = interactionSource,
+                                                indication = ripple(bounded = true),
+                                                role = Role.Button
+                                            ) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                if (enteredPin.length < 4) {
+                                                    val next = enteredPin + key
+                                                    enteredPin = next
+                                                    pinError = false
+                                                    if (next.length == 4) {
+                                                        val success = onPinEntered(next)
+                                                        if (!success) {
+                                                            pinError = true
+                                                            enteredPin = ""
+                                                        }
                                                     }
                                                 }
                                             }
-                                        },
-                                        shape = CircleShape,
-                                        modifier = Modifier.size(64.dp).testTag("pin_key_$key")
+                                            .testTag("pin_key_$key")
                                     ) {
                                         Text(
                                             text = key,
                                             fontSize = 22.sp,
-                                            fontWeight = FontWeight.SemiBold
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
                                         )
                                     }
                                 }

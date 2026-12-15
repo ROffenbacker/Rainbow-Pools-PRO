@@ -1,11 +1,20 @@
 package com.example.data.model
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.google.firebase.Timestamp
 import java.util.Date
 
-@Entity(tableName = "water_chemistry_readings")
+@Entity(
+    tableName = "water_chemistry_readings",
+    indices = [
+        Index(value = ["tenantId"], name = "index_water_chemistry_readings_tenantId"),
+        Index(value = ["tenantId", "customerId", "createdAtMillis"], name = "index_water_chemistry_tenant_cust_time"),
+        Index(value = ["tenantId", "createdAtMillis"], name = "index_water_chemistry_tenant_time"),
+        Index(value = ["tenantId", "syncStatus"], name = "index_water_chemistry_tenant_syncStatus")
+    ]
+)
 data class WaterChemistryReadingEntity(
     @PrimaryKey val id: String,
     val userId: String = "",
@@ -22,6 +31,7 @@ data class WaterChemistryReadingEntity(
     val createdAtMillis: Long = System.currentTimeMillis(),
     val updatedAtMillis: Long = System.currentTimeMillis(),
     val syncStatus: SyncStatus = SyncStatus.SYNCED,
+    val tenantId: String = "tenant_rainbow_pools",
     val lastModified: Long = System.currentTimeMillis()
 ) {
     fun toDomain(): WaterChemistryReading = WaterChemistryReading(

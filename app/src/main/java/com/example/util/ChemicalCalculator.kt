@@ -8,8 +8,18 @@ data class ChemicalDosagePlan(
     val acidAdvice: String,
     val alkalinityAdvice: String,
     val saltAdvice: String,
-    val isWaterBalanced: Boolean
-)
+    val isWaterBalanced: Boolean,
+    val recommendedChlorineOz: Double = 0.0,
+    val recommendedAcidOz: Double = 0.0,
+    val recommendedBicarbLbs: Double = 0.0,
+    val recommendedSaltLbs: Double = 0.0
+) {
+    val hasRecommendedDose: Boolean
+        get() = recommendedChlorineOz > 0.0 ||
+            recommendedAcidOz > 0.0 ||
+            recommendedBicarbLbs > 0.0 ||
+            recommendedSaltLbs > 0.0
+}
 
 enum class ChemLevelStatus {
     LOW,
@@ -59,6 +69,13 @@ object ChemicalCalculator {
         }
     }
 
+    private fun roundToStep(value: Double, step: Double): Double {
+        if (value <= 0.0) return 0.0
+        val safeStep = step.coerceAtLeast(0.5)
+        val snapped = kotlin.math.round(value / safeStep) * safeStep
+        return maxOf(safeStep, snapped)
+    }
+
     /**
      * Calculates recommended chemical additions based on pool gallons and current readings,
      * fully respecting company-wide parameters and units (e.g. Gallons vs Ounces).
@@ -80,8 +97,16 @@ object ChemicalCalculator {
         // 1. Chlorine dosage (10-12% Liquid Sodium Hypochlorite)
         // Rule of thumb: ~10.7 fl oz of 10% bleach raises 10,000 gal by 1 ppm
         val chlorineDelta = targetChlorine - freeChlorine
+        var recChlorineOz = 0.0
         val chlorineAdvice = if (chlorineDelta > 0.3) {
             val ozNeeded = (chlorineDelta * (gallons / 10000.0) * 10.7)
+            val snapStepOz = when {
+                parameters.liquidChlorineUnit.equals("gal", ignoreCase = true) ->
+                    (parameters.chlorineStepGal * 128.0).coerceAtLeast(16.0)
+                parameters.liquidChlorineUnit.equals("qt", ignoreCase = true) -> 16.0
+                else -> parameters.chlorineStepOz.coerceAtLeast(8.0)
+            }
+            recChlorineOz = roundToStep(ozNeeded, snapStepOz)
             val formatted = parameters.formatLiquidChlorine(ozNeeded)
             val detail = if (!parameters.liquidChlorineUnit.equals("oz", ignoreCase = true)) {
                 " (${ozNeeded.toInt()} oz)"
@@ -95,9 +120,17 @@ object ChemicalCalculator {
 
         // 2. Muriatic Acid dosage (31.45% 20° Baume)
         // Rule of thumb: to drop pH by 0.2 in 10,000 gal requires ~10-12 fl oz acid
+        var recAcidOz = 0.0
         val phAdvice = if (pH > targetPh + 0.15) {
             val dropNeeded = pH - targetPh
             val ozAcid = (dropNeeded * 5.0 * (gallons / 10000.0) * 12.0)
+            val snapStepOz = when {
+                parameters.muriaticAcidUnit.equals("gal", ignoreCase = true) ->
+                    (parameters.acidStepGal * 128.0).coerceAtLeast(16.0)
+                parameters.muriaticAcidUnit.equals("qt", ignoreCase = true) -> 16.0
+                else -> parameters.acidStepOz.coerceAtLeast(8.0)
+            }
+            recAcidOz = roundToStep(ozAcid, snapStepOz)
             val formatted = parameters.formatMuriaticAcid(ozAcid)
             val detail = if (!parameters.muriaticAcidUnit.equals("oz", ignoreCase = true)) {
                 " (${ozAcid.toInt()} oz)"
@@ -113,9 +146,11 @@ object ChemicalCalculator {
 
         // 3. Total Alkalinity (Sodium Bicarbonate / Baking soda)
         // 1.5 lbs of Baking Soda raises 10,000 gal by 10 ppm
+        var recBicarbLbs = 0.0
         val alkAdvice = if (alkalinity < targetAlk - 15) {
             val rise = targetAlk - alkalinity
             val lbsBicarb = (rise / 10.0) * 1.5 * (gallons / 10000.0)
+            recBicarbLbs = roundToStep(lbsBicarb, parameters.bakingSodaStepLbs.coerceAtLeast(0.5))
             val formatted = parameters.formatBakingSoda(lbsBicarb)
             "Add $formatted Sodium Bicarbonate to raise Alkalinity to $targetAlk ppm"
         } else if (alkalinity > targetAlk + 25) {
@@ -126,10 +161,17 @@ object ChemicalCalculator {
 
         // 4. Salt (if saltwater)
         // 30 lbs of pool salt raises 10,000 gal by ~360 ppm
+        var recSaltLbs = 0.0
         val saltAdvice = if (isSaltwater) {
             if (saltPpm < targetSalt - 300) {
                 val delta = targetSalt - saltPpm
                 val lbsSalt = (delta / 360.0) * 30.0 * (gallons / 10000.0)
+                val saltStep = if (parameters.saltUnit.equals("bags", ignoreCase = true)) {
+                    (parameters.saltStepBags * parameters.saltBagWeightLbs).coerceAtLeast(20.0)
+                } else {
+                    10.0
+                }
+                recSaltLbs = roundToStep(lbsSalt, saltStep)
                 val formatted = parameters.formatSalt(lbsSalt)
                 "Add $formatted of pool salt around shallow shelf to reach $targetSalt ppm"
             } else if (saltPpm > targetSalt + 500) {
@@ -157,7 +199,11 @@ object ChemicalCalculator {
             acidAdvice = phAdvice,
             alkalinityAdvice = alkAdvice,
             saltAdvice = saltAdvice,
-            isWaterBalanced = isBalanced
+            isWaterBalanced = isBalanced,
+            recommendedChlorineOz = recChlorineOz,
+            recommendedAcidOz = recAcidOz,
+            recommendedBicarbLbs = recBicarbLbs,
+            recommendedSaltLbs = recSaltLbs
         )
     }
 }

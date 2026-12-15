@@ -3,6 +3,7 @@ package com.example
 import android.Manifest
 import android.content.DialogInterface
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.Bundle
@@ -15,9 +16,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.biometric.BiometricManager
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.example.ui.MainScreen
 import com.example.ui.MainViewModel
 import com.example.ui.theme.MyApplicationTheme
+
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 
 class MainActivity : ComponentActivity() {
 
@@ -38,16 +45,98 @@ class MainActivity : ComponentActivity() {
         // Configure App Check before UI or Firebase operations
         com.example.util.configureAppCheck(this, intent)
         enableEdgeToEdge()
+        applyImmersiveNavigationBar()
 
         requestRequiredPermissions()
+        intent?.getStringExtra("extra_route_update_day")?.let { routeDay ->
+            viewModel.handleRouteUpdateNotificationTap(routeDay)
+        }
 
         setContent {
-            MyApplicationTheme {
+            val themeMode by viewModel.appThemeMode.collectAsState()
+            val activeBranding by viewModel.activeBranding.collectAsState()
+            MyApplicationTheme(
+                themeMode = themeMode,
+                companyBranding = activeBranding
+            ) {
                 MainScreen(
                     viewModel = viewModel,
                     onTriggerBiometric = { showBiometricPrompt() }
                 )
             }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val app = application as? PoolApplication ?: return
+        val wifiPrefs = getSharedPreferences("company_settings", MODE_PRIVATE)
+        val alwaysRunWifi = wifiPrefs.getBoolean("wifi_server_always_on", true)
+        val isRobolectric = Build.FINGERPRINT.contains("robolectric", ignoreCase = true)
+        if (alwaysRunWifi && !isRobolectric) {
+            if (!app.localWebAdminServer.areSocketsHealthy()) {
+                Thread({
+                    runCatching {
+                        app.localWebAdminServer.start()
+                        app.localWebAdminServer.updateWifiNetworkState()
+                    }
+                }, "RainbowPools-WebAdmin-Boot").apply {
+                    isDaemon = true
+                    start()
+                }
+            }
+            if (!app.localWebAdminServer.areSocketsHealthy() || !com.example.service.LocalWebServerService.isServiceActive) {
+                com.example.service.LocalWebServerService.startServer(this)
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        com.example.util.NotificationHelper.setForegroundActivity(this)
+        applyImmersiveNavigationBar()
+    }
+
+    override fun onPause() {
+        com.example.util.NotificationHelper.clearForegroundActivity(this)
+        super.onPause()
+    }
+
+    override fun onStop() {
+        com.example.util.NotificationHelper.clearForegroundActivity(this)
+        super.onStop()
+        val isRobolectric = Build.FINGERPRINT.contains("robolectric", ignoreCase = true)
+        if (!isRobolectric) {
+            val app = application as? PoolApplication
+            runCatching { app?.repository?.flushOnAppBackground() }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applyImmersiveNavigationBar()
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyImmersiveNavigationBar()
+    }
+
+    private fun applyImmersiveNavigationBar() {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.navigationBars())
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        com.example.util.configureAppCheck(this, intent)
+        intent.getStringExtra("extra_route_update_day")?.let { routeDay ->
+            viewModel.handleRouteUpdateNotificationTap(routeDay)
         }
     }
 
@@ -85,8 +174,9 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val cancellationSignal = CancellationSignal()
 
+            val brandTitle = viewModel.activeBranding.value.companyName.ifBlank { "Rainbow Pools" }
             val biometricPrompt = BiometricPrompt.Builder(this)
-                .setTitle("Rainbow Pools Security Login")
+                .setTitle("$brandTitle Security Login")
                 .setSubtitle("Verify identity to access customer records and Stripe accounts")
                 .setNegativeButton("Use PIN", mainExecutor) { _, _ ->
                     // User opted for PIN fallback

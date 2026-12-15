@@ -7,6 +7,7 @@
       "properties": {
         "id": { "type": "string" },
         "userId": { "type": "string" },
+        "tenantId": { "type": "string" },
         "name": { "type": "string" },
         "phone": { "type": "string" },
         "email": { "type": "string" },
@@ -18,6 +19,9 @@
         "poolGallons": { "type": "integer" },
         "poolType": { "type": "string" },
         "surfaceType": { "type": "string" },
+        "propertyType": { "type": "string" },
+        "commercialFacilityName": { "type": "string" },
+        "pumpRoomCode": { "type": "string" },
         "equipmentNotes": { "type": "string" },
         "notes": { "type": "string" },
         "monthlyRate": { "type": "number" },
@@ -105,6 +109,7 @@
         "unit": { "type": "string" },
         "reorderThreshold": { "type": "number" },
         "location": { "type": "string" },
+        "unitCost": { "type": "number" },
         "lastRestocked": { "type": "integer" }
       },
       "required": ["id", "userId", "name", "quantity", "unit"]
@@ -123,9 +128,53 @@
         "truckNumber": { "type": "string" },
         "assignedDays": { "type": "string" },
         "isActive": { "type": "boolean" },
-        "isLead": { "type": "boolean" }
+        "isLead": { "type": "boolean" },
+        "homeAddress": { "type": "string" },
+        "startLat": { "type": ["number", "null"] },
+        "startLon": { "type": ["number", "null"] },
+        "lastModified": { "type": "integer" }
       },
       "required": ["id", "userId", "name", "pin"]
+    },
+    "RouteStop": {
+      "title": "RouteStop",
+      "description": "Weekly route stop completion state for a customer",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "customerId": { "type": "string" },
+        "dayOfWeek": { "type": "string" },
+        "stopOrder": { "type": "integer" },
+        "isCompleted": { "type": "boolean" },
+        "completedAt": { "type": ["integer", "null"] },
+        "notes": { "type": "string" },
+        "lastModified": { "type": "integer" }
+      },
+      "required": ["id", "userId", "customerId", "dayOfWeek", "isCompleted"]
+    },
+    "StripeConfig": {
+      "title": "StripeConfig",
+      "description": "Business profile and Stripe billing configuration",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "userId": { "type": "string" },
+        "stripeAccountId": { "type": "string" },
+        "publishableKey": { "type": "string" },
+        "secretKey": { "type": "string" },
+        "isConnected": { "type": "boolean" },
+        "isLiveMode": { "type": "boolean" },
+        "autoInvoicingEnabled": { "type": "boolean" },
+        "sendReceiptOnPayment": { "type": "boolean" },
+        "biometricLockEnabled": { "type": "boolean" },
+        "masterPin": { "type": "string" },
+        "companyName": { "type": "string" },
+        "companyEmail": { "type": "string" },
+        "companyPhone": { "type": "string" },
+        "lastModified": { "type": "integer" }
+      },
+      "required": ["id", "userId", "companyName"]
     },
     "WaterChemistryReading": {
       "title": "WaterChemistryReading",
@@ -147,6 +196,138 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update via FieldValue.serverTimestamp()" }
       },
       "required": ["userId", "customerId", "customerName", "ph", "freeChlorine", "totalAlkalinity", "createdAt", "updatedAt"]
+    },
+    "CompanyChemicalParameters": {
+      "title": "CompanyChemicalParameters",
+      "description": "Owner-scoped pool chemistry target ranges and dosing unit defaults",
+      "type": "object",
+      "properties": {
+        "liquidChlorineUnit": { "type": "string" },
+        "muriaticAcidUnit": { "type": "string" },
+        "shockUnit": { "type": "string" },
+        "saltUnit": { "type": "string" },
+        "bakingSodaUnit": { "type": "string" },
+        "algaecideUnit": { "type": "string" },
+        "targetChlorine": { "type": "number" },
+        "targetPh": { "type": "number" },
+        "targetAlkalinity": { "type": "integer" },
+        "targetSalt": { "type": "integer" },
+        "targetCya": { "type": "integer" },
+        "saltBagWeightLbs": { "type": "integer" },
+        "updatedBy": { "type": "string" },
+        "lastUpdatedTimestamp": { "type": "integer" }
+      }
+    },
+    "TechLiveLocation": {
+      "title": "TechLiveLocation",
+      "description": "Owner-scoped real-time GPS breadcrumb and daily odometer state for a field technician",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "technicianName": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "speedMph": { "type": "number" },
+        "totalMilesDrivenToday": { "type": "number" },
+        "isTrackingActive": { "type": "boolean" },
+        "lastUpdatedTimestamp": { "type": "integer" }
+      },
+      "required": ["userId", "technicianName", "latitude", "longitude", "isTrackingActive", "lastUpdatedTimestamp"]
+    },
+    "TenantProfile": {
+      "title": "TenantProfile",
+      "description": "Multi-tenant pool service company profile, white-label branding, and subscription tier metadata",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "name": { "type": "string" },
+        "legalName": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "subscriptionTier": { "type": "string" },
+        "subscriptionStatus": { "type": "string" },
+        "isFoundingTenant": { "type": "boolean" },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" }
+      },
+      "required": ["id", "ownerUid", "name"]
+    },
+    "TenantMembership": {
+      "title": "TenantMembership",
+      "description": "User role assignment inside a specific tenant company",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string" },
+        "userId": { "type": "string" },
+        "role": { "type": "string" },
+        "status": { "type": "string" },
+        "technicianId": { "type": "string" },
+        "updatedAt": { "type": "integer" }
+      },
+      "required": ["tenantId", "userId", "role", "status"]
+    },
+    "BodyOfWater": {
+      "title": "BodyOfWater",
+      "description": "Individual pool, spa, or splash pad belonging to a residential or commercial property",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "tenantId": { "type": "string" },
+        "customerId": { "type": "string" },
+        "name": { "type": "string" },
+        "waterType": { "type": "string" },
+        "gallons": { "type": "integer" },
+        "surfaceType": { "type": "string" },
+        "sanitizerType": { "type": "string" },
+        "targetPh": { "type": "number" },
+        "targetChlorine": { "type": "number" },
+        "requiresDailyLog": { "type": "boolean" }
+      },
+      "required": ["id", "tenantId", "customerId", "name"]
+    },
+    "ChatChannel": {
+      "title": "ChatChannel",
+      "description": "Organization chat channel, custom group side-chat, or 1:1 direct thread between technicians",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "tenantId": { "type": "string" },
+        "name": { "type": "string" },
+        "channelType": { "type": "string", "enum": ["PUBLIC", "SIDE_CHAT", "DIRECT"] },
+        "topic": { "type": "string" },
+        "createdById": { "type": "string" },
+        "createdByName": { "type": "string" },
+        "memberIds": { "type": "array" },
+        "memberNames": { "type": "array" },
+        "lastMessagePreview": { "type": "string" },
+        "lastMessageSender": { "type": "string" },
+        "lastMessageAt": { "type": "integer" },
+        "createdAtMillis": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()" }
+      },
+      "required": ["name", "channelType", "createdById", "createdByName", "memberIds", "memberNames", "lastMessageAt", "createdAtMillis"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Individual message inside a company chat channel or side-chat",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "tenantId": { "type": "string" },
+        "channelId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderTruck": { "type": "string" },
+        "text": { "type": "string" },
+        "replyToMessageId": { "type": "string" },
+        "replyToSender": { "type": "string" },
+        "replyToPreview": { "type": "string" },
+        "reactions": { "type": "object" },
+        "timestampMillis": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()" }
+      },
+      "required": ["channelId", "senderId", "senderName", "text", "timestampMillis"]
     }
   },
   "firestore": {
@@ -170,9 +351,61 @@
       "schema": { "$ref": "#/entities/Technician" },
       "description": "Technician records for user"
     },
+    "/users/{userId}/route_stops/{stopId}": {
+      "schema": { "$ref": "#/entities/RouteStop" },
+      "description": "Route stop completion records for user"
+    },
+    "/users/{userId}/stripe_config/{docId}": {
+      "schema": { "$ref": "#/entities/StripeConfig" },
+      "description": "Stripe & business billing configuration for user"
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/CompanyChemicalParameters" },
+      "description": "Owner-scoped company settings (chemical_parameters)"
+    },
+    "/users/{userId}/tech_live_locations/{techId}": {
+      "schema": { "$ref": "#/entities/TechLiveLocation" },
+      "description": "Owner-scoped real-time GPS tracking state per technician"
+    },
     "/users/{userId}/water_chemistry_readings/{readingId}": {
       "schema": { "$ref": "#/entities/WaterChemistryReading" },
       "description": "Water chemistry readings (pH, chlorine, alkalinity) per customer belonging to user"
+    },
+    "/users/{userId}/tenant_memberships/{tenantId}": {
+      "schema": { "$ref": "#/entities/TenantMembership" },
+      "description": "Company memberships index for an authenticated user"
+    },
+    "/tenants/{tenantId}": {
+      "schema": { "$ref": "#/entities/TenantProfile" },
+      "description": "Tenant company profile, branding, and subscription state"
+    },
+    "/tenants/{tenantId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/TenantMembership" },
+      "description": "Authoritative RBAC membership document evaluated by Firestore Security Rules"
+    },
+    "/tenants/{tenantId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Strictly isolated company customer accounts (residential & commercial)"
+    },
+    "/tenants/{tenantId}/customers/{customerId}/bodies_of_water/{bodyId}": {
+      "schema": { "$ref": "#/entities/BodyOfWater" },
+      "description": "Commercial/residential multi-body-of-water records for a customer property"
+    },
+    "/users/{userId}/chat_channels/{channelId}": {
+      "schema": { "$ref": "#/entities/ChatChannel" },
+      "description": "Organization chat channels and side-chats synced for the authenticated workspace owner"
+    },
+    "/users/{userId}/chat_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Organization chat messages synced for the authenticated workspace owner"
+    },
+    "/tenants/{tenantId}/chat_channels/{channelId}": {
+      "schema": { "$ref": "#/entities/ChatChannel" },
+      "description": "Shared multi-member organization chat channels and side-chats inside a tenant"
+    },
+    "/tenants/{tenantId}/chat_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Shared multi-member organization chat messages inside a tenant"
     }
   }
 }

@@ -22,12 +22,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,6 +42,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -65,6 +72,8 @@ fun GeminiAssistantScreen(
     modifier: Modifier = Modifier
 ) {
     val messages by viewModel.aiChatMessages.collectAsState()
+    val pendingProposals by viewModel.pendingAiDispatchProposals.collectAsState()
+    val hasAdminAccess by viewModel.hasAdminAccess.collectAsState()
     val isThinking by viewModel.isAiThinking.collectAsState()
     val geminiDiagnosis by viewModel.geminiDiagnosis.collectAsState()
     val isDiagnosing by viewModel.isGeminiDiagnosing.collectAsState()
@@ -73,14 +82,17 @@ fun GeminiAssistantScreen(
     var inputPrompt by remember { mutableStateOf("") }
 
     val quickQuestions = listOf(
+        "Which technician can handle three additional pools tomorrow?",
+        "Which routes are costing me the most money?",
+        "Rebalance Friday's routes without changing customer service days.",
+        "Which trucks need additional chemicals tomorrow?",
+        "Which customers are consistently taking longer than expected?",
+        "Show me the most profitable route this month.",
         "How do I clear green mustard algae?",
-        "Why is the pump sucking air through the skimmer?",
-        "Calculate acid dose to drop pH from 8.2 to 7.4",
-        "How to backwash a sand filter properly?",
-        "Safe chlorine level for salt chlorinator cells"
+        "Calculate acid dose to drop pH from 8.2 to 7.4"
     )
 
-    LaunchedEffect(messages.size, isThinking) {
+    LaunchedEffect(messages.size, pendingProposals.size, isThinking) {
         if (messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.size - 1)
         }
@@ -92,22 +104,22 @@ fun GeminiAssistantScreen(
             .padding(horizontal = 16.dp)
     ) {
         // AI Header & Status Banner
+        val aiHeroColors = com.example.ui.theme.resolveCardHeroGradientColors(
+            com.example.ui.theme.LocalAppThemeMode.current,
+            com.example.ui.theme.LocalIsDarkTheme.current
+        )
         Card(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 12.dp, bottom = 8.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF0B1F4D)),
+            colors = CardDefaults.cardColors(containerColor = aiHeroColors.first()),
             elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
             shape = RoundedCornerShape(16.dp)
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(Color(0xFF0B1F4D), Color(0xFF0284C7))
-                        )
-                    )
+                    .background(Brush.horizontalGradient(aiHeroColors))
             ) {
                 Row(
                     modifier = Modifier
@@ -133,26 +145,45 @@ fun GeminiAssistantScreen(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Gemini AI Pool Specialist",
+                            text = "AI Dispatch & Pool Specialist",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = Color.White
                         )
                         Text(
-                            text = "Real-time Water Chemistry & Equipment Advisor",
+                            text = "Controlled Dispatch Intelligence • Deterministic Validation",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFFBAE6FD),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Surface(
+                        color = Color.White.copy(alpha = 0.16f),
+                        shape = CircleShape,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        IconButton(
+                            onClick = { viewModel.clearAiChat() },
+                            modifier = Modifier.testTag("gemini_clear_chat_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DeleteSweep,
+                                contentDescription = "Clear Chat",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        // Quick Suggestion Chips
+        // Quick Dispatch & Chemistry Suggestion Chips
         LazyRow(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("ai_dispatch_quick_prompts"),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(vertical = 4.dp)
         ) {
@@ -176,6 +207,146 @@ fun GeminiAssistantScreen(
                         containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
                     )
                 )
+            }
+        }
+
+        // Deterministically Validated AI Dispatch Proposals (Requires Explicit Admin Approval)
+        if (pendingProposals.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+                    .testTag("ai_validated_dispatch_proposals_section"),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                pendingProposals.forEach { proposal ->
+                    val isValid = proposal.validation.isValid
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ai_dispatch_proposal_card_${proposal.proposalId}"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isValid) {
+                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                            } else {
+                                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
+                            }
+                        ),
+                        border = BorderStroke(
+                            1.25.dp,
+                            if (isValid) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else MaterialTheme.colorScheme.error
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isValid) Icons.Default.VerifiedUser else Icons.Default.ErrorOutline,
+                                        contentDescription = null,
+                                        tint = if (isValid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = proposal.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                ) {
+                                    Text(
+                                        text = if (proposal.validation.serviceDaysPreserved) "Days Preserved" else "Check Days",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = proposal.validation.validationSummary,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            proposal.reassignments.take(4).forEach { item ->
+                                Text(
+                                    text = "• ${item.customerName} (${item.serviceDayOfWeek}, ${item.learnedServiceMinutes}m): ${item.fromTechnicianName} → ${item.toTechnicianName}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (hasAdminAccess && isValid) {
+                                    Button(
+                                        onClick = { viewModel.approveAiDispatchProposal(proposal.proposalId) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(40.dp)
+                                            .testTag("approve_ai_proposal_${proposal.proposalId}")
+                                    ) {
+                                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text("Approve & Apply", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                } else {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = if (!hasAdminAccess) "Admin Approval Required" else "Blocked by Validator",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = { viewModel.dismissAiDispatchProposal(proposal.proposalId) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .height(40.dp)
+                                        .testTag("dismiss_ai_proposal_${proposal.proposalId}")
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Dismiss", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -230,18 +401,34 @@ fun GeminiAssistantScreen(
                                 )
                             }
                             Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = text,
-                                style = MaterialTheme.typography.bodySmall,
-                                lineHeight = 18.sp,
-                                color = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            if (!isUser && text.isEmpty() && isThinking) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(13.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Thinking...",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = text,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    lineHeight = 18.sp,
+                                    color = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            if (isThinking) {
+            if (isThinking && messages.none { it.first == "model" && it.second.isEmpty() }) {
                 item {
                     Row(
                         modifier = Modifier.padding(start = 8.dp),
@@ -272,13 +459,16 @@ fun GeminiAssistantScreen(
         ) {
             OutlinedTextField(
                 value = inputPrompt,
-                onValueChange = { inputPrompt = it },
+                onValueChange = { if (it.length <= 2000) inputPrompt = it },
                 placeholder = {
                     Text(
-                        "Ask Gemini about chemicals, pumps, algae...",
+                        "Ask about dispatch capacity, route profit, chemicals...",
                         style = MaterialTheme.typography.bodySmall
                     )
                 },
+                supportingText = if (inputPrompt.length > 1500) {
+                    { Text("${inputPrompt.length} / 2000", style = MaterialTheme.typography.labelSmall) }
+                } else null,
                 modifier = Modifier
                     .weight(1f)
                     .testTag("gemini_prompt_input"),

@@ -20,6 +20,12 @@ interface ChemicalDao {
     @Query("SELECT * FROM chemical_inventory")
     suspend fun getAllChemicalsList(): List<ChemicalEntity>
 
+    @Query("SELECT * FROM chemical_inventory WHERE tenantId = :tenantId ORDER BY category ASC, name ASC")
+    fun getAllChemicalsForTenant(tenantId: String): Flow<List<ChemicalEntity>>
+
+    @Query("SELECT * FROM chemical_inventory WHERE tenantId = :tenantId")
+    suspend fun getAllChemicalsListForTenant(tenantId: String): List<ChemicalEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertChemicals(chemicals: List<ChemicalEntity>)
 

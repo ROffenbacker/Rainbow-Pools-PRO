@@ -18,6 +18,17 @@ data class ServicedPoolItem(
     val sourceLabel: String
 )
 
+data class RouteStopCompletionStatus(
+    val isCheckedOff: Boolean,
+    val completedAtMillis: Long? = null,
+    val completedByTech: String = "",
+    val isSkipped: Boolean = false,
+    val skipReason: String = "",
+    val skipNote: String = "",
+    val skipPhotoUri: String = "",
+    val skippedAtMillis: Long? = null
+)
+
 data class DailyProgressSummary(
     val dayName: String,
     val shortDay: String,
@@ -324,6 +335,75 @@ object WeeklyProgressCalculator {
             val daysFromMonday = (currentDow - Calendar.MONDAY + 7) % 7
             add(Calendar.DAY_OF_YEAR, -daysFromMonday + (weekOffset * 7))
         }
+    }
+
+    fun evaluateStopCompletion(
+        customer: Customer,
+        dayOfWeek: String,
+        allRouteStops: List<RouteStop>,
+        allReports: List<ServiceReport>,
+        referenceTimeMillis: Long = System.currentTimeMillis()
+    ): RouteStopCompletionStatus {
+        val weekStartMillis = weekStartCalendar(referenceTimeMillis, 0).timeInMillis
+        val effectiveDay = dayOfWeek.ifBlank { customer.serviceDayOfWeek }
+
+        val customerStops = allRouteStops.filter { it.customerId == customer.id }
+        val matchingStop = customerStops
+            .filter { matchesDay(it.dayOfWeek, effectiveDay) }
+            .maxByOrNull { it.lastModified }
+            ?: customerStops.maxByOrNull { it.lastModified }
+
+        val weekReport = allReports
+            .filter { it.customerId == customer.id && it.serviceTimestamp >= weekStartMillis }
+            .maxByOrNull { it.serviceTimestamp }
+
+        if (matchingStop != null &&
+            matchingStop.isCompleted &&
+            (matchingStop.completedAt == null || matchingStop.completedAt >= weekStartMillis)
+        ) {
+            return RouteStopCompletionStatus(
+                isCheckedOff = true,
+                completedAtMillis = matchingStop.completedAt ?: weekReport?.serviceTimestamp,
+                completedByTech = weekReport?.technicianName?.ifBlank { customer.assignedTechnician }
+                    ?: customer.assignedTechnician
+            )
+        }
+
+        if (weekReport != null) {
+            val explicitlyUncheckedAfterReport =
+                matchingStop != null && !matchingStop.isCompleted && matchingStop.lastModified > weekReport.serviceTimestamp
+            if (!explicitlyUncheckedAfterReport) {
+                return RouteStopCompletionStatus(
+                    isCheckedOff = true,
+                    completedAtMillis = weekReport.serviceTimestamp,
+                    completedByTech = weekReport.technicianName.ifBlank { customer.assignedTechnician }
+                )
+            }
+        }
+
+        val parsedSkip = matchingStop?.let { com.example.util.FieldTechWorkflowHelper.parseSkipStopNote(it.notes) }
+        if (matchingStop != null &&
+            !matchingStop.isCompleted &&
+            parsedSkip != null &&
+            (parsedSkip.skippedAtMillis <= 0L || parsedSkip.skippedAtMillis >= weekStartMillis)
+        ) {
+            return RouteStopCompletionStatus(
+                isCheckedOff = false,
+                completedAtMillis = null,
+                completedByTech = parsedSkip.skippedByTech.ifBlank { customer.assignedTechnician },
+                isSkipped = true,
+                skipReason = parsedSkip.reason,
+                skipNote = parsedSkip.note,
+                skipPhotoUri = parsedSkip.photoUri,
+                skippedAtMillis = parsedSkip.skippedAtMillis.takeIf { it > 0L } ?: matchingStop.lastModified
+            )
+        }
+
+        return RouteStopCompletionStatus(
+            isCheckedOff = false,
+            completedAtMillis = null,
+            completedByTech = customer.assignedTechnician
+        )
     }
 
     private fun startOfDayCalendar(timeMillis: Long): Calendar {

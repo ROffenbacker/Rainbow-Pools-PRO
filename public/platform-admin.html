@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Platform Operations Console — Multi-Tenant Pool SaaS</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --surface: #111a2e;
+      --surface-2: #17233d;
+      --border: #253454;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --primary: #38bdf8;
+      --accent: #34d399;
+      --warn: #fbbf24;
+      --danger: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand h1 { margin: 0; font-size: 1.15rem; font-weight: 700; }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .badge-privacy { background: rgba(52, 211, 153, 0.16); color: var(--accent); border: 1px solid rgba(52, 211, 153, 0.35); }
+    .badge-active { background: rgba(52, 211, 153, 0.15); color: var(--accent); }
+    .badge-trial { background: rgba(56, 189, 248, 0.16); color: var(--primary); }
+    .badge-warn { background: rgba(251, 191, 36, 0.18); color: var(--warn); }
+    .badge-danger { background: rgba(248, 113, 113, 0.18); color: var(--danger); }
+    main { max-width: 1240px; margin: 24px auto; padding: 0 20px 48px; display: grid; gap: 20px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+    }
+    .card h2 { margin: 0 0 8px; font-size: 1.05rem; }
+    .muted { color: var(--muted); font-size: 0.88rem; }
+    .grid-metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px;
+    }
+    .metric {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    .metric .label { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; }
+    .metric .value { font-size: 1.6rem; font-weight: 700; margin-top: 4px; }
+    button {
+      background: var(--primary);
+      color: #082f49;
+      border: none;
+      border-radius: 8px;
+      padding: 9px 15px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.86rem;
+    }
+    button.secondary {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    button.danger { background: rgba(248, 113, 113, 0.18); color: var(--danger); border: 1px solid rgba(248, 113, 113, 0.4); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    input, select, textarea {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 0.86rem;
+    }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 0.86rem; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    th { color: var(--muted); font-weight: 600; font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.05em; }
+    .row-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .hidden { display: none !important; }
+    .toast {
+      position: fixed; bottom: 20px; right: 20px;
+      background: var(--surface-2); color: var(--text);
+      border: 1px solid var(--primary); border-radius: 10px;
+      padding: 12px 16px; max-width: 420px; box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+      z-index: 999;
+    }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Platform Operations Console</h1>
+      <span class="badge badge-privacy">Zero-PII Privacy Wall Active</span>
+    </div>
+    <div class="row-actions">
+      <span id="auth-user-label" class="muted">Not signed in</span>
+      <button id="btn-signin">Sign in with Google</button>
+      <button id="btn-signout" class="secondary hidden">Sign Out</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="gate-card" class="card">
+      <h2>Platform Administrator Authentication Required</h2>
+      <p class="muted">
+        This surface is strictly isolated from company technician workspaces. Access requires a verified Google account
+        listed in <code>/platform_admin/access/admins/{uid}</code> or carrying the <code>platformAdmin</code> custom claim.
+        Firestore security rules enforce a hard privacy wall: platform administrators can manage company metadata,
+        entitlements, and announcements, and can never read private tenant customer or invoice subcollections.
+      </p>
+      <p id="gate-error" class="muted" style="color: var(--danger);"></p>
+    </section>
+
+    <div id="admin-console" class="hidden" style="display: grid; gap: 20px;">
+      <section class="grid-metrics">
+        <div class="metric"><div class="label">Total Tenants</div><div id="stat-total" class="value">0</div></div>
+        <div class="metric"><div class="label">Active / Founding</div><div id="stat-active" class="value">0</div></div>
+        <div class="metric"><div class="label">Trialing</div><div id="stat-trial" class="value">0</div></div>
+        <div class="metric"><div class="label">Past Due / Suspended</div><div id="stat-attention" class="value">0</div></div>
+      </section>
+
+      <section class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+          <div>
+            <h2>Company Tenant Directory & Entitlement Governance</h2>
+            <div class="muted">Metadata, subscription tiers, and quota caps only — zero access to tenant customers or invoices.</div>
+          </div>
+          <button id="btn-refresh-tenants" class="secondary">Refresh Directory</button>
+        </div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Company / Tenant ID</th>
+                <th>Tier</th>
+                <th>Status</th>
+                <th>Caps (Techs / Customers)</th>
+                <th>Features</th>
+                <th>Governance Action</th>
+              </tr>
+            </thead>
+            <tbody id="tenants-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Broadcast Platform Announcement</h2>
+        <div class="muted">Published to <code>/platform_admin/announcements/items/{id}</code> for authenticated workspaces.</div>
+        <div class="form-grid">
+          <input id="ann-title" type="text" maxlength="120" placeholder="Announcement title (e.g. Scheduled Maintenance)" />
+          <select id="ann-severity">
+            <option value="INFO">Info</option>
+            <option value="MAINTENANCE">Maintenance</option>
+            <option value="RELEASE">Release Update</option>
+          </select>
+        </div>
+        <div style="margin-top:10px; display:flex; gap:10px; flex-wrap:wrap;">
+          <textarea id="ann-body" rows="2" style="flex:1; min-width:260px;" placeholder="Announcement details..."></textarea>
+          <button id="btn-post-announcement">Publish Announcement</button>
+        </div>
+        <div id="announcements-list" style="margin-top:14px; display:grid; gap:8px;"></div>
+      </section>
+
+      <section class="card">
+        <h2>Immutable Platform Audit Log</h2>
+        <div class="muted">Append-only trail stored at <code>/platform_admin/audit_logs/entries/{id}</code>.</div>
+        <div id="audit-list" style="margin-top:12px; display:grid; gap:6px;"></div>
+      </section>
+    </div>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+    import { getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+    const FIRESTORE_DB_ID = "ai-studio-android-rainbowp-cd82fdab-716b-4ff8-94ec-47e17248eef4";
+    const firebaseConfig = {
+      apiKey: "AIzaSyA02xCPtMg-Wp1fCp3QidDFeoDoGDKE8uk",
+      authDomain: "gen-lang-client-0208933751.firebaseapp.com",
+      projectId: "gen-lang-client-0208933751",
+      storageBucket: "gen-lang-client-0208933751.firebasestorage.app",
+      messagingSenderId: "642451143254",
+      appId: "1:642451143254:web:rainbowpools"
+    };
+
+    const TIER_DEFAULTS = {
+      SOLO: { maxTechnicians: 1, maxCustomers: 80, allowCommercialPools: false, allowDirectEmail: true, allowGeminiAi: false },
+      GROWTH: { maxTechnicians: 5, maxCustomers: 350, allowCommercialPools: false, allowDirectEmail: true, allowGeminiAi: true },
+      COMMERCIAL_ENTERPRISE: { maxTechnicians: 100, maxCustomers: 10000, allowCommercialPools: true, allowDirectEmail: true, allowGeminiAi: true }
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app, FIRESTORE_DB_ID);
+
+    const $ = (id) => document.getElementById(id);
+    let currentUser = null;
+
+    function showToast(message) {
+      const el = $("toast");
+      el.textContent = message;
+      el.classList.remove("hidden");
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => el.classList.add("hidden"), 3800);
+    }
+
+    async function writeAuditLog(action, summary, targetPath = "platform_admin") {
+      if (!currentUser) return;
+      const logId = `plog_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      await setDoc(doc(db, "platform_admin", "audit_logs", "entries", logId), {
+        id: logId,
+        actorUid: currentUser.uid,
+        actorEmail: currentUser.email || "",
+        action,
+        targetPath,
+        summary,
+        createdAt: Date.now()
+      });
+    }
+
+    async function verifyPlatformAdmin(user) {
+      try {
+        const tokenResult = await user.getIdTokenResult();
+        if (tokenResult?.claims?.platformAdmin === true) return true;
+        const adminDoc = await getDoc(doc(db, "platform_admin", "access", "admins", user.uid));
+        return adminDoc.exists() && adminDoc.data()?.isActive === true;
+      } catch (_err) {
+        return false;
+      }
+    }
+
+    function renderTenantRow(tenant) {
+      const tr = document.createElement("tr");
+      const limits = tenant.limits || TIER_DEFAULTS[tenant.subscriptionTier] || TIER_DEFAULTS.SOLO;
+
+      const tdName = document.createElement("td");
+      const strong = document.createElement("strong");
+      strong.textContent = tenant.name || tenant.id;
+      const sub = document.createElement("div");
+      sub.className = "muted";
+      sub.textContent = `${tenant.id}${tenant.isFoundingTenant ? " • FOUNDING" : ""}`;
+      tdName.append(strong, sub);
+
+      const tdTier = document.createElement("td");
+      const tierSelect = document.createElement("select");
+      ["SOLO", "GROWTH", "COMMERCIAL_ENTERPRISE"].forEach((t) => {
+        const opt = document.createElement("option");
+        opt.value = t;
+        opt.textContent = t;
+        if ((tenant.subscriptionTier || "SOLO") === t) opt.selected = true;
+        tierSelect.appendChild(opt);
+      });
+      if (tenant.isFoundingTenant) tierSelect.disabled = true;
+      tdTier.appendChild(tierSelect);
+
+      const tdStatus = document.createElement("td");
+      const statusSelect = document.createElement("select");
+      ["TRIALING", "ACTIVE", "PAST_DUE", "SUSPENDED"].forEach((s) => {
+        const opt = document.createElement("option");
+        opt.value = s;
+        opt.textContent = s;
+        if ((tenant.subscriptionStatus || "ACTIVE") === s) opt.selected = true;
+        statusSelect.appendChild(opt);
+      });
+      if (tenant.isFoundingTenant) statusSelect.disabled = true;
+      tdStatus.appendChild(statusSelect);
+
+      const tdCaps = document.createElement("td");
+      tdCaps.textContent = tenant.isFoundingTenant
+        ? "Grandfathered (Unlimited)"
+        : `${limits.maxTechnicians} techs / ${limits.maxCustomers} pools`;
+
+      const tdFeatures = document.createElement("td");
+      const featList = [];
+      if (limits.allowCommercialPools) featList.push("Commercial");
+      if (limits.allowGeminiAi) featList.push("Gemini AI");
+      if (limits.allowDirectEmail) featList.push("Email");
+      tdFeatures.textContent = featList.join(", ") || "Core";
+
+      const tdActions = document.createElement("td");
+      const saveBtn = document.createElement("button");
+      saveBtn.textContent = tenant.isFoundingTenant ? "Protected" : "Apply Tier/Status";
+      saveBtn.disabled = !!tenant.isFoundingTenant;
+      saveBtn.addEventListener("click", async () => {
+        const nextTier = tierSelect.value;
+        const nextStatus = statusSelect.value;
+        const nextLimits = TIER_DEFAULTS[nextTier] || TIER_DEFAULTS.SOLO;
+        try {
+          await updateDoc(doc(db, "tenants", tenant.id), {
+            subscriptionTier: nextTier,
+            subscriptionStatus: nextStatus,
+            limits: nextLimits,
+            updatedAt: Date.now()
+          });
+          await writeAuditLog(
+            "TENANT_ENTITLEMENT_UPDATED",
+            `Updated ${tenant.id} -> tier=${nextTier}, status=${nextStatus}`,
+            `tenants/${tenant.id}`
+          );
+          showToast(`Updated ${tenant.name || tenant.id} to ${nextTier} (${nextStatus})`);
+          await loadDashboardData();
+        } catch (err) {
+          showToast(`Update failed: ${err.message}`);
+        }
+      });
+      tdActions.appendChild(saveBtn);
+
+      tr.append(tdName, tdTier, tdStatus, tdCaps, tdFeatures, tdActions);
+      return tr;
+    }
+
+    async function loadDashboardData() {
+      const tbody = $("tenants-tbody");
+      tbody.replaceChildren();
+      const snap = await getDocs(collection(db, "tenants"));
+      const tenants = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+      $("stat-total").textContent = String(tenants.length);
+      $("stat-active").textContent = String(tenants.filter((t) => t.isFoundingTenant || t.subscriptionStatus === "ACTIVE").length);
+      $("stat-trial").textContent = String(tenants.filter((t) => t.subscriptionStatus === "TRIALING").length);
+      $("stat-attention").textContent = String(tenants.filter((t) => t.subscriptionStatus === "PAST_DUE" || t.subscriptionStatus === "SUSPENDED").length);
+
+      tenants.sort((a, b) => (b.isFoundingTenant ? 1 : 0) - (a.isFoundingTenant ? 1 : 0));
+      tenants.forEach((t) => tbody.appendChild(renderTenantRow(t)));
+
+      // Load announcements
+      const annList = $("announcements-list");
+      annList.replaceChildren();
+      const annSnap = await getDocs(collection(db, "platform_admin", "announcements", "items"));
+      annSnap.docs.forEach((d) => {
+        const item = d.data();
+        const box = document.createElement("div");
+        box.style.cssText = "background:var(--surface-2); border:1px solid var(--border); border-radius:10px; padding:10px; display:flex; justify-content:space-between; gap:10px; align-items:center;";
+        const left = document.createElement("div");
+        const titleEl = document.createElement("strong");
+        titleEl.textContent = `[${item.severity || "INFO"}] ${item.title || d.id}`;
+        const bodyEl = document.createElement("div");
+        bodyEl.className = "muted";
+        bodyEl.textContent = item.body || "";
+        left.append(titleEl, bodyEl);
+        const delBtn = document.createElement("button");
+        delBtn.className = "danger";
+        delBtn.textContent = "Remove";
+        delBtn.addEventListener("click", async () => {
+          await deleteDoc(doc(db, "platform_admin", "announcements", "items", d.id));
+          await writeAuditLog("ANNOUNCEMENT_DELETED", `Removed announcement ${d.id}`, `platform_admin/announcements/items/${d.id}`);
+          await loadDashboardData();
+        });
+        box.append(left, delBtn);
+        annList.appendChild(box);
+      });
+
+      // Load immutable audit logs
+      const auditEl = $("audit-list");
+      auditEl.replaceChildren();
+      const auditSnap = await getDocs(collection(db, "platform_admin", "audit_logs", "entries"));
+      const entries = auditSnap.docs.map((d) => d.data()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 15);
+      entries.forEach((entry) => {
+        const row = document.createElement("div");
+        row.className = "muted";
+        const ts = entry.createdAt ? new Date(entry.createdAt).toLocaleString() : "";
+        row.textContent = `${ts} • [${entry.action}] ${entry.summary} (${entry.actorEmail || entry.actorUid})`;
+        auditEl.appendChild(row);
+      });
+    }
+
+    $("btn-signin").addEventListener("click", async () => {
+      try {
+        await signInWithPopup(auth, new GoogleAuthProvider());
+      } catch (err) {
+        $("gate-error").textContent = `Sign-in error: ${err.message}`;
+      }
+    });
+
+    $("btn-signout").addEventListener("click", async () => {
+      await signOut(auth);
+    });
+
+    $("btn-refresh-tenants").addEventListener("click", () => {
+      loadDashboardData().then(() => showToast("Directory refreshed")).catch((e) => showToast(e.message));
+    });
+
+    $("btn-post-announcement").addEventListener("click", async () => {
+      const title = $("ann-title").value.trim();
+      const body = $("ann-body").value.trim();
+      const severity = $("ann-severity").value;
+      if (!title || !body) {
+        showToast("Enter both title and announcement body.");
+        return;
+      }
+      const annId = `ann_${Date.now()}`;
+      try {
+        await setDoc(doc(db, "platform_admin", "announcements", "items", annId), {
+          id: annId,
+          title,
+          body,
+          severity,
+          createdBy: currentUser.uid,
+          createdAt: Date.now()
+        });
+        await writeAuditLog("ANNOUNCEMENT_PUBLISHED", `Published "${title}"`, `platform_admin/announcements/items/${annId}`);
+        $("ann-title").value = "";
+        $("ann-body").value = "";
+        showToast("Announcement published");
+        await loadDashboardData();
+      } catch (err) {
+        showToast(`Failed: ${err.message}`);
+      }
+    });
+
+    onAuthStateChanged(auth, async (user) => {
+      currentUser = user;
+      $("gate-error").textContent = "";
+      if (!user) {
+        $("auth-user-label").textContent = "Not signed in";
+        $("btn-signin").classList.remove("hidden");
+        $("btn-signout").classList.add("hidden");
+        $("gate-card").classList.remove("hidden");
+        $("admin-console").classList.add("hidden");
+        return;
+      }
+      $("auth-user-label").textContent = user.email || user.uid;
+      $("btn-signin").classList.add("hidden");
+      $("btn-signout").classList.remove("hidden");
+
+      const isAdmin = await verifyPlatformAdmin(user);
+      if (!isAdmin) {
+        $("gate-card").classList.remove("hidden");
+        $("admin-console").classList.add("hidden");
+        $("gate-error").textContent = "Access denied: this Google account is not authorized in /platform_admin/access/admins.";
+        return;
+      }
+      $("gate-card").classList.add("hidden");
+      $("admin-console").classList.remove("hidden");
+      try {
+        await loadDashboardData();
+      } catch (err) {
+        showToast(`Unable to load platform directory: ${err.message}`);
+      }
+    });
+  </script>
+</body>
+</html>

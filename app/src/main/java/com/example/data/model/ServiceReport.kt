@@ -1,9 +1,18 @@
 package com.example.data.model
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "service_reports")
+@Entity(
+    tableName = "service_reports",
+    indices = [
+        Index(value = ["tenantId"], name = "index_service_reports_tenantId"),
+        Index(value = ["tenantId", "customerId", "serviceTimestamp"], name = "index_service_reports_tenant_cust_time"),
+        Index(value = ["tenantId", "serviceTimestamp"], name = "index_service_reports_tenant_time"),
+        Index(value = ["tenantId", "syncStatus"], name = "index_service_reports_tenant_syncStatus")
+    ]
+)
 data class ServiceReport(
     @PrimaryKey val id: String,
     val customerId: String,
@@ -40,6 +49,9 @@ data class ServiceReport(
     val vacuumedOrRoboticChecked: Boolean = true,
     val filterBackwashed: Boolean = false,
     val filterPressurePsi: Int = 14,
+    val flowRateGpm: Double = 0.0,
+    val bodyOfWaterId: String = "",
+    val bodyOfWaterName: String = "",
     val equipmentInspected: Boolean = true,
     val gateLockedOnDeparture: Boolean = true,
 
@@ -48,6 +60,8 @@ data class ServiceReport(
     val photoProofLabel: String = "Water clear & gate secured",
     val photoUri: String = "",
     val sentToCustomerTimestamp: Long? = null,
+    val serviceDurationMinutes: Int = 0,
     val syncStatus: SyncStatus = SyncStatus.SYNCED,
+    val tenantId: String = "tenant_rainbow_pools",
     val lastModified: Long = System.currentTimeMillis()
 )

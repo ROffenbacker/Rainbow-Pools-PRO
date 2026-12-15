@@ -16,6 +16,12 @@ interface StripeConfigDao {
     @Query("SELECT * FROM stripe_config WHERE id = 1 LIMIT 1")
     suspend fun getConfigDirect(): StripeConfig?
 
+    @Query("SELECT * FROM stripe_config WHERE tenantId = :tenantId LIMIT 1")
+    fun getConfigForTenant(tenantId: String): Flow<StripeConfig?>
+
+    @Query("SELECT * FROM stripe_config WHERE tenantId = :tenantId LIMIT 1")
+    suspend fun getConfigDirectForTenant(tenantId: String): StripeConfig?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertConfig(config: StripeConfig)
 
