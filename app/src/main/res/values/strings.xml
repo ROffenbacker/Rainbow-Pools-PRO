@@ -39,7 +39,7 @@
     <string name="email_settings_save_btn">Save Email Setup</string>
     <string name="email_settings_test_btn">Send Test Graphic Email</string>
     <string name="email_settings_app_password_cta">Create Gmail App Password</string>
-    <string name="web_admin_portal_url">https://gen-lang-client-0208933751.web.app</string>
+    <string name="web_admin_portal_url">https://rainbowpools.netlify.app</string>
     <string name="web_admin_portal_title">Desktop Web Admin Portal</string>
     <string name="web_admin_portal_subtitle">Manage customers, route maps, technicians, chemical targets, reports, and invoices on any desktop browser for free.</string>
     <string name="route_eta_live_traffic">Live Traffic</string>

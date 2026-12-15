@@ -11448,8 +11448,8 @@
               <div class="guide-step-card">
                 <div class="guide-step-num">2</div>
                 <div>
-                  <strong style="color:var(--slate-900);">Hosting on <code>gen-lang-client-0208933751.web.app</code></strong>
-                  <div style="margin-top:3px;">Firebase Hosting requires publishing from a signed-in Google account on your PC. Open Firebase Console &rarr; <strong>Hosting &rarr; Get Started</strong> on project <code>gen-lang-client-0208933751</code>, then run <code>firebase login</code> and <code>firebase deploy --only hosting</code>. Or tap <strong>Save HTML Site</strong> in Android Settings (saves as <code>index.html</code>) and drag it onto <strong>Netlify Drop</strong>.</div>
+                  <strong style="color:var(--slate-900);">Permanent Cloud Portal on <code>https://rainbowpools.netlify.app</code></strong>
+                  <div style="margin-top:3px;">Your hosted Netlify portal provides a permanent free HTTPS address that works from any computer or network. On a fresh browser, sign in once with your Google Account (<code>robert.offenbacker@gmail.com</code>) to sync your technicians, customers, and PINs from Firebase Cloud (make sure <code>rainbowpools.netlify.app</code> is added under Firebase Console &rarr; Authentication &rarr; Settings &rarr; Authorized domains).</div>
                 </div>
               </div>
               <div class="guide-step-card">
@@ -35989,6 +35989,10 @@
       const compName = (state.stripeConfig && state.stripeConfig.companyName) || "Rainbow Pools";
       if (taglineEl) taglineEl.textContent = `${compName} Fleet Dispatch, Chemistry & Billing`;
 
+      const activeTechs = (state.technicians || []).filter(t => t && t.isActive !== false);
+      const onRestrictedOrigin = window.location.protocol === "file:" || isPrivateLanHostname() || isLocalPhoneOrigin();
+      const needsFirstCloudSync = !onRestrictedOrigin && !state.localServer && !state.user && activeTechs.length === 0;
+
       if (connEl) {
         const connPill = document.getElementById("login-conn-status") || connEl.closest(".login-conn-pill");
         if (state.localServer) {
@@ -36013,29 +36017,42 @@
           }
         } else if (state.user) {
           connEl.textContent = `Signed in as ${state.user.email || state.user.displayName}`;
+        } else if (needsFirstCloudSync) {
+          connEl.textContent = "Hosted Cloud Portal • Sign in with Google below to load your team & PINs";
         } else {
           connEl.textContent = "Local & Cloud Portal • Enter PIN or Sign in with Google";
         }
       }
-      const onRestrictedOrigin = window.location.protocol === "file:" || isPrivateLanHostname() || isLocalPhoneOrigin();
       const loginDividerEl = document.querySelector("#web-login-card .login-divider");
       const loginGoogleBtnEl = document.getElementById("btn-login-google");
       if (loginDividerEl) loginDividerEl.classList.toggle("hidden", onRestrictedOrigin);
-      if (loginGoogleBtnEl) loginGoogleBtnEl.classList.toggle("hidden", onRestrictedOrigin);
+      if (loginGoogleBtnEl) {
+        loginGoogleBtnEl.classList.toggle("hidden", onRestrictedOrigin);
+        if (needsFirstCloudSync) {
+          loginGoogleBtnEl.style.borderColor = "rgba(56, 189, 248, 0.85)";
+          loginGoogleBtnEl.style.background = "rgba(2, 132, 199, 0.24)";
+          loginGoogleBtnEl.style.boxShadow = "0 0 0 3px rgba(56, 189, 248, 0.18)";
+        } else {
+          loginGoogleBtnEl.style.borderColor = "";
+          loginGoogleBtnEl.style.background = "";
+          loginGoogleBtnEl.style.boxShadow = "";
+        }
+      }
 
       const loginHintEl = document.querySelector(".login-footer-hint");
       if (loginHintEl) {
         if (state.localServer && isPrivateLanHostname()) {
           const hp = Number(state.localSsl?.httpsPort || 8766);
-          loginHintEl.textContent = `On Local Wi-Fi (HTTPS port ${hp} / HTTP port 8765 • Portal v33), enter your 4-digit Admin PIN above to load all customers directly from your phone. For direct browser Google Sign-In, open https://rainbowpools.netlify.app.`;
+          loginHintEl.textContent = `On Local Wi-Fi (HTTPS port ${hp} / HTTP port 8765 • Portal v37), enter your 4-digit Admin PIN above to load all customers directly from your phone. For direct browser Google Sign-In, open https://rainbowpools.netlify.app.`;
         } else if (isPrivateLanHostname()) {
-          loginHintEl.textContent = `Showing cached page (Portal v33) while ${window.location.host} is offline. Open Rainbow Pools on your phone (Settings -> Wi-Fi Server) to reconnect, or open https://rainbowpools.netlify.app for direct Google Cloud sign-in.`;
+          loginHintEl.textContent = `Showing cached page (Portal v37) while ${window.location.host} is offline. Open Rainbow Pools on your phone (Settings -> Wi-Fi Server) to reconnect, or open https://rainbowpools.netlify.app for direct Google Cloud sign-in.`;
+        } else if (needsFirstCloudSync) {
+          loginHintEl.textContent = "First time on this browser? Click 'Sign in with Google Account' above to load your technicians, customers, and PINs from Firebase Cloud • Portal v37";
         } else {
-          loginHintEl.textContent = "Protected with your Rainbow Pools Master Admin or Technician PIN • Portal v33";
+          loginHintEl.textContent = "Protected with your Rainbow Pools Master Admin or Technician PIN • Portal v37";
         }
       }
 
-      const activeTechs = (state.technicians || []).filter(t => t && t.isActive !== false);
       if (datalistEl) {
         datalistEl.innerHTML = [
           `<option value="Master Admin"></option>`,
@@ -36517,7 +36534,15 @@
         return recordFailedPinAttempt(`Incorrect PIN for ${matchedTech.name}.`);
       }
 
-      // 4. Unrecognized operator name MUST FAIL CLOSED — never fall through to Master PIN as Admin!
+      // 4. Fresh hosted browser (e.g. rainbowpools.netlify.app) with no cached team yet: guide user to Sign in with Google first
+      if (activeTechs.length === 0 && !state.localServer && !state.user && !isPrivateLanHostname() && window.location.protocol !== "file:") {
+        return {
+          ok: false,
+          error: "No team profiles are loaded in this browser yet. Click 'Sign in with Google Account' below first to sync your technicians, customers, and PINs from Firebase Cloud."
+        };
+      }
+
+      // 5. Unrecognized operator name MUST FAIL CLOSED — never fall through to Master PIN as Admin!
       return recordFailedPinAttempt("Operator not found. Select an active Technician, Manager, or Master Admin.");
     }
 
