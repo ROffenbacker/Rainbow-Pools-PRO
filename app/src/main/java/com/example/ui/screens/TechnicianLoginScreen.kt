@@ -474,7 +474,8 @@ fun TechnicianLoginScreen(
                                             fontWeight = FontWeight.Bold,
                                             color = ExecutiveLoginPalette.CrispWhite,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
                                         )
                                         if (tech.isLead) {
                                             Spacer(modifier = Modifier.width(8.dp))
@@ -489,6 +490,8 @@ fun TechnicianLoginScreen(
                                                     fontWeight = FontWeight.ExtraBold,
                                                     letterSpacing = 0.6.sp,
                                                     color = Color(0xFF0B1F42),
+                                                    maxLines = 1,
+                                                    softWrap = false,
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                                 )
                                             }

@@ -895,6 +895,67 @@ object IntelligentEstimatingEngine {
     }
 
     /**
+     * Builds a direct, self-contained Customer Portal "Sign, Approve & Pay" link so customers can tap
+     * straight from Gmail/Apple Mail to review, digitally sign, approve, and pay their proposal deposit.
+     */
+    fun buildProposalApprovalUrl(
+        workOrder: WorkOrder,
+        breakdown: RepairEstimateBreakdown,
+        branding: CompanyBranding,
+        customerAddress: String = "",
+        senderEmail: String = EmailConfig.DEFAULT_SENDER_EMAIL,
+        stripeCheckoutUrl: String = "",
+        portalBaseUrl: String = "https://rainbowpools.netlify.app/portal"
+    ): String {
+        val proposalNo = breakdown.proposalNumber.ifBlank {
+            generateProposalNumber(breakdown.estimateId, breakdown.createdAtMillis)
+        }
+        val validUntil = breakdown.proposalValidUntilDate.ifBlank {
+            defaultValidUntilDate(14, breakdown.createdAtMillis)
+        }
+        val depositPct = breakdown.depositPercent.coerceIn(10, 100)
+        val total = roundCents(breakdown.suggestedSellingPrice.takeIf { it > 0.0 } ?: workOrder.estimate)
+        val depositAmt = roundCents(total * (depositPct / 100.0))
+        val balanceAmt = roundCents((total - depositAmt).coerceAtLeast(0.0))
+        val itemsArr = org.json.JSONArray()
+        breakdown.lineItems.take(12).forEach { item ->
+            itemsArr.put(
+                org.json.JSONObject().apply {
+                    put("n", item.title.take(80))
+                    put("q", item.quantity)
+                }
+            )
+        }
+        val payload = org.json.JSONObject().apply {
+            put("p", proposalNo)
+            put("w", workOrder.id)
+            put("cn", workOrder.customerName.ifBlank { "Valued Customer" }.take(80))
+            put("ca", customerAddress.trim().take(120))
+            put("cat", workOrder.category.take(80))
+            put("eq", breakdown.equipmentSummary.ifBlank { workOrder.equipmentSummary }.take(120))
+            put("t", total)
+            put("dp", depositPct)
+            put("da", depositAmt)
+            put("ba", balanceAmt)
+            put("v", validUntil)
+            put("wt", breakdown.warrantyTerms.ifBlank {
+                "1-year installation workmanship warranty; manufacturer warranty applies to new OEM equipment."
+            }.take(200))
+            put("li", itemsArr)
+            put("co", branding.companyName.ifBlank { EmailConfig.DEFAULT_SENDER_NAME }.take(80))
+            put("ph", branding.supportPhone.ifBlank { "(813) 701-4485" }.take(32))
+            put("em", branding.supportEmail.ifBlank { senderEmail.ifBlank { EmailConfig.DEFAULT_SENDER_EMAIL } }.take(100))
+            put("pr", sanitizeHexColor(branding.primaryColorHex, "#0B2257"))
+            if (stripeCheckoutUrl.startsWith("https://", ignoreCase = true)) {
+                put("pay", stripeCheckoutUrl.trim())
+            }
+        }
+        val encoded = java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(payload.toString().toByteArray(Charsets.UTF_8))
+        return "$portalBaseUrl?proposal=$encoded"
+    }
+
+    /**
      * Formats a print/PDF/email-ready Professional Branded Proposal HTML document using
      * the tenant's live [CompanyBranding] colors, proposal metadata, warranty terms,
      * deposit schedule, and verified digital signature audit block.
@@ -904,7 +965,8 @@ object IntelligentEstimatingEngine {
         breakdown: RepairEstimateBreakdown,
         branding: CompanyBranding,
         customerAddress: String = "",
-        senderEmail: String = EmailConfig.DEFAULT_SENDER_EMAIL
+        senderEmail: String = EmailConfig.DEFAULT_SENDER_EMAIL,
+        stripeCheckoutUrl: String = ""
     ): String {
         val currency = NumberFormat.getCurrencyInstance(Locale.US)
         val primaryHex = sanitizeHexColor(branding.primaryColorHex, "#0B2257")
@@ -927,6 +989,21 @@ object IntelligentEstimatingEngine {
         val depositAmt = roundCents(breakdown.suggestedSellingPrice * (depositPct / 100.0))
         val balanceAmt = roundCents((breakdown.suggestedSellingPrice - depositAmt).coerceAtLeast(0.0))
         val dateStr = SimpleDateFormat("MMMM d, yyyy", Locale.US).format(Date(breakdown.updatedAtMillis))
+        val approvalUrl = escapeHtml(
+            buildProposalApprovalUrl(
+                workOrder = workOrder,
+                breakdown = breakdown,
+                branding = branding,
+                customerAddress = customerAddress,
+                senderEmail = senderEmail,
+                stripeCheckoutUrl = stripeCheckoutUrl
+            )
+        )
+        val ctaLabel = if (depositPct >= 100) {
+            "Sign, Approve &amp; Pay (${currency.format(depositAmt)})"
+        } else {
+            "Sign, Approve &amp; Pay Deposit (${currency.format(depositAmt)})"
+        }
 
         val lineItemsRows = if (breakdown.lineItems.isEmpty()) {
             """<tr><td style="width:72%;padding:10px 12px;border-bottom:1px solid #e2e8f0;font-size:13px;color:#0f172a;line-height:1.4;"><strong>Equipment &amp; Replacement Parts Package</strong></td><td align="right" valign="top" style="width:28%;padding:10px 12px;border-bottom:1px solid #e2e8f0;font-size:13px;font-weight:700;color:#0f172a;text-align:right;white-space:nowrap;">Included</td></tr>"""
@@ -961,10 +1038,20 @@ object IntelligentEstimatingEngine {
                 ${if (breakdown.scheduledInstallDate.isNotBlank()) "<div style=\"margin-top:6px;font-weight:700;\">Scheduled Installation: ${escapeHtml(breakdown.scheduledInstallDate)}</div>" else ""}
             </div>"""
         } else {
-            """<div style="margin-top:14px;padding:12px 14px;background:#f8fafc;border:1.5px dashed #94a3b8;border-radius:10px;color:#334155;font-size:12.5px;line-height:1.45;">
-                <div style="font-weight:800;color:#0f172a;font-size:13px;">Customer Approval &amp; Authorization</div>
-                <div style="margin-top:4px;">Sign digitally via your Customer Portal link or on-site with your technician to authorize parts reservation and installation scheduling.</div>
-                <div style="margin-top:8px;font-size:11px;color:#64748b;">Proposal valid through <strong>$validUntil</strong>.</div>
+            """<div style="margin-top:14px;padding:14px 16px;background:#f8fafc;border:1.5px solid #0284c7;border-radius:12px;color:#334155;font-size:12.5px;line-height:1.45;">
+                <div style="font-weight:800;color:#0f172a;font-size:13.5px;">Customer Approval &amp; Authorization</div>
+                <div style="margin-top:4px;">Tap below to review, digitally sign, approve, and pay your deposit online to authorize parts reservation and installation scheduling.</div>
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:12px;">
+                  <tr>
+                    <td align="center" bgcolor="#059669" style="background-color:#059669;border-radius:10px;">
+                      <a href="$approvalUrl" target="_blank" rel="noopener noreferrer" style="display:block;padding:13px 18px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;font-weight:800;color:#ffffff;text-decoration:none;text-align:center;">&#9997;&#65039; $ctaLabel &rarr;</a>
+                    </td>
+                  </tr>
+                </table>
+                <div style="margin-top:9px;text-align:center;font-size:11.5px;">
+                  <a href="$approvalUrl" target="_blank" rel="noopener noreferrer" style="color:#0284c7;font-weight:700;text-decoration:underline;">Open Customer Portal to Sign, Approve &amp; Pay</a>
+                </div>
+                <div style="margin-top:8px;font-size:11px;color:#64748b;text-align:center;">Proposal valid through <strong>$validUntil</strong>.</div>
             </div>"""
         }
 

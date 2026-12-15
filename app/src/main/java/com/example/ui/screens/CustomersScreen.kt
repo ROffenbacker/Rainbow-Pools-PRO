@@ -137,6 +137,8 @@ import com.example.ui.components.AccountsTableRow
 import com.example.ui.components.AccountsTableSortColumn
 import com.example.ui.components.PoolEquipmentSelectorSection
 import com.example.ui.components.routeDaySortIndex
+import com.example.util.PoolHealthEngine
+import com.example.util.PoolHealthTier
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -559,6 +561,18 @@ fun CustomersScreen(
         allReports.groupBy { it.customerId }
     }
 
+    val healthByCustomerId = remember(allCustomers, reportsByCustomerId) {
+        allCustomers.associate { cust ->
+            cust.id to PoolHealthEngine.evaluateCustomerHealth(
+                customer = cust,
+                reports = reportsByCustomerId[cust.id].orEmpty()
+            )
+        }
+    }
+    val attentionCount = remember(healthByCustomerId) {
+        healthByCustomerId.values.count { it.tier == PoolHealthTier.ATTENTION }
+    }
+
     // Pre-computed search index rebuilt only when customer list changes (O(1) keystroke cost)
     val searchIndex = remember(allCustomers) {
         allCustomers.map { c ->
@@ -589,7 +603,8 @@ fun CustomersScreen(
         selectedDayFilter,
         selectedSystemFilter,
         sortColumn,
-        sortAscending
+        sortAscending,
+        healthByCustomerId
     ) {
         val dayTarget = if (selectedDayFilter == "ALL") "" else selectedDayFilter.lowercase()
         val hasQuery = searchQuery.isNotBlank()
@@ -600,6 +615,7 @@ fun CustomersScreen(
                 "SALT" -> entry.isSalt
                 "CHLORINE" -> !entry.isSalt
                 "GATE" -> entry.hasGate
+                "ATTENTION" -> healthByCustomerId[entry.customer.id]?.tier == PoolHealthTier.ATTENTION
                 else -> true
             }
             if (!matchesSystem) continue
@@ -810,12 +826,13 @@ fun CustomersScreen(
 
             // Quick Pool System & Access Filter Pills
             item {
-                val systemOptions = listOf(
-                    "ALL" to "All Systems",
-                    "SALT" to "Saltwater",
-                    "CHLORINE" to "Chlorine",
-                    "GATE" to "Has Gate Code"
-                )
+                val systemOptions = buildList {
+                    add("ALL" to "All Systems")
+                    if (attentionCount > 0) add("ATTENTION" to "Chem Alert ($attentionCount)")
+                    add("SALT" to "Saltwater")
+                    add("CHLORINE" to "Chlorine")
+                    add("GATE" to "Has Gate Code")
+                }
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
@@ -1126,7 +1143,8 @@ fun CustomersScreen(
                                 amount = customer.monthlyRate,
                                 description = "Monthly Pool Maintenance & Chemical Service"
                             )
-                        }
+                        },
+                        healthScore = healthByCustomerId[customer.id]
                     )
                 }
             }
@@ -3864,10 +3882,24 @@ fun CustomerProfileDialog(
                                             ) {
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        Text(wo.category, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                                        Text(
+                                                            text = wo.category,
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f, fill = false)
+                                                        )
                                                         if (isUrgent) {
                                                             Spacer(modifier = Modifier.width(6.dp))
-                                                            Text("URGENT", color = Color(0xFFDC2626), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black)
+                                                            Text(
+                                                                text = "URGENT",
+                                                                color = Color(0xFFDC2626),
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = FontWeight.Black,
+                                                                maxLines = 1,
+                                                                softWrap = false
+                                                            )
                                                         }
                                                     }
                                                     Text(

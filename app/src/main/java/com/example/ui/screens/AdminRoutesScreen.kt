@@ -5607,16 +5607,34 @@ fun AdminStripeSection(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                         ) {
                             Row(
-                                modifier = Modifier.padding(10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column {
-                                    Text(inv.customerName, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                                    Text(inv.invoiceNumber, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        inv.customerName,
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        inv.invoiceNumber,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("$${inv.amount.toInt()}", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "$${inv.amount.toInt()}",
+                                        fontWeight = FontWeight.ExtraBold,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Surface(
                                         shape = RoundedCornerShape(4.dp),
@@ -5627,7 +5645,9 @@ fun AdminStripeSection(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 9.sp,
                                             color = if (inv.status == "PAID") Color(0xFF15803D) else Color(0xFFB45309),
-                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                         )
                                     }
                                 }

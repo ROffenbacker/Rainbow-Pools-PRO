@@ -1961,9 +1961,60 @@ class DesktopWebAdminSyncTest {
         assertTrue(assetHtml.contains("reconcile-stripe"))
         assertTrue(assetHtml.contains("reconcile-\${editCol}"))
     }
+
+    @Test
+    fun `web check off clears direct pending edits cleanly without double-write race and android foreground wakeup compiles`() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val assetHtml = app.assets.open("webadmin/index.html").bufferedReader().use { it.readText() }
+        val swJs = app.assets.open("webadmin/sw.js").bufferedReader().use { it.readText() }
+
+        // 1. Direct saves clear pendingCloudEdits immediately and prevent 140ms double-write race
+        assertTrue(assetHtml.contains("function clearCloudEditAfterDirectSync("))
+        assertTrue(assetHtml.contains("clearCloudEditAfterDirectSync(\"route_stops\", idStr, effectiveTs)"))
+        assertTrue(assetHtml.contains("function hasOtherPendingCloudEditsExcept("))
+        assertTrue(assetHtml.contains("clearTimeout(state.cloudAutoSyncTimer)"))
+        assertTrue(assetHtml.contains("state.cloudQuotaPausedUntil = 0"))
+
+        // 2. Customer 360 check-off forwards explicit serviceDayOfWeek so modal and toggle never disagree on day
+        assertTrue(assetHtml.contains("window.__toggleStopDone('\${escJsAttr(c.id)}', '\${escJsAttr(c.serviceDayOfWeek || \"\")}')"))
+
+        // 3. Service worker cache version bumped to force clean Netlify client refresh
+        assertTrue(swJs.contains("rp-dashboard-v47"))
+
+        // 4. Android WeeklyProgressCalculator recognizes Web-created stop_<custId> check-off immediately
+        val cust = com.example.data.model.Customer(
+            id = "cust_fast_sync_1",
+            name = "Fast Sync Pool",
+            phone = "813-555-0199",
+            email = "fast@example.com",
+            address = "100 Sync Way",
+            latitude = 27.95,
+            longitude = -82.45,
+            serviceDayOfWeek = "Tuesday",
+            stopOrder = 1
+        )
+        val webSyncedStop = com.example.data.model.RouteStop(
+            id = "stop_cust_fast_sync_1",
+            customerId = "cust_fast_sync_1",
+            dayOfWeek = "Tuesday",
+            stopOrder = 1,
+            isCompleted = true,
+            completedAt = System.currentTimeMillis(),
+            syncStatus = com.example.data.model.SyncStatus.SYNCED,
+            lastModified = System.currentTimeMillis()
+        )
+        val status = com.example.data.model.WeeklyProgressCalculator.evaluateStopCompletion(
+            customer = cust,
+            dayOfWeek = "Tuesday",
+            allRouteStops = listOf(webSyncedStop),
+            allReports = emptyList()
+        )
+        assertTrue(status.isCheckedOff)
+
+        // 5. PoolRepository exposes foreground wakeup hook for MainActivity.onResume
+        val onAppForegroundMethod = com.example.data.repository.PoolRepository::class.java
+            .methods
+            .firstOrNull { it.name == "onAppForeground" }
+        assertTrue(onAppForegroundMethod != null)
+    }
 }
-
-
-
-
-

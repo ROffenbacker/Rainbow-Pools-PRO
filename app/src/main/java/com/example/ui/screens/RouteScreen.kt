@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,8 +46,11 @@ import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Pets
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Route
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.WaterDrop
 import com.example.ui.components.SmsAlertComposerDialog
@@ -1000,6 +1004,130 @@ fun RouteScreen(
                                         color = Color(0xFFD97706),
                                         modifier = Modifier.testTag("route_needs_address_verification_badge")
                                     )
+                                }
+                            }
+                        }
+
+                        val preFlight = remember(displayCustomers, completionByCustomerId, allReports, visibleWorkOrders) {
+                            val doneIds = displayCustomers
+                                .filter { completionByCustomerId[it.id]?.isCheckedOff == true }
+                                .map { it.id }
+                                .toSet()
+                            com.example.util.PoolHealthEngine.buildRoutePreFlightSummary(
+                                dayCustomers = displayCustomers,
+                                completedCustomerIds = doneIds,
+                                allReports = allReports,
+                                activeWorkOrders = visibleWorkOrders
+                            )
+                        }
+                        var preFlightExpanded by remember(selectedDay) { mutableStateOf(false) }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Surface(
+                            onClick = { preFlightExpanded = !preFlightExpanded },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isDark) Color(0xFF0A243E) else Color(0xFFF0F9FF),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                            modifier = Modifier.fillMaxWidth().testTag("route_preflight_card")
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Science,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Truck Loadout: ~${preFlight.estimatedChlorineGallons}g Cl • ~${preFlight.estimatedAcidGallons}g Acid • ${preFlight.estimatedTabsCount} tabs",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = if (preFlightExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        contentDescription = "Toggle Pre-Flight details",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                AnimatedVisibility(visible = preFlightExpanded) {
+                                    Column(modifier = Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            text = "Morning Pre-Flight (${selectedDay}): ${"%,d".format(preFlight.totalGallons)} total gal • +15% UV heat buffer included",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = MaterialTheme.colorScheme.surface
+                                            ) {
+                                                Text(
+                                                    text = "Gates Ready: ${preFlight.gateReadyCount}/${preFlight.totalStops}",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                            if (preFlight.petWarningCount > 0) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = Color(0xFFFEF3C7)
+                                                ) {
+                                                    Text(
+                                                        text = "Pet Alerts: ${preFlight.petWarningCount}",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color(0xFF92400E),
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                            if (preFlight.openRepairsOnRouteCount > 0) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = Color(0xFFE0E7FF)
+                                                ) {
+                                                    Text(
+                                                        text = "Open Repairs: ${preFlight.openRepairsOnRouteCount}",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color(0xFF3730A3),
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                            if (preFlight.attentionPoolsCount > 0) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = Color(0xFFFEE2E2)
+                                                ) {
+                                                    Text(
+                                                        text = "Chem Alert Pools: ${preFlight.attentionPoolsCount}",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color(0xFF991B1B),
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

@@ -1387,66 +1387,118 @@ object ReportShareHelper {
         val rep = workOrder.effectiveReport()
         val ts = rep.completedAt ?: workOrder.lastModified
         val dateStr = formatReportDate(ts)
-        val resolvedCompany = escapeHtmlBasic(companyName.ifBlank { EmailConfig.DEFAULT_SENDER_NAME })
+        val rawCompany = companyName.ifBlank { EmailConfig.DEFAULT_SENDER_NAME }
+        val resolvedCompany = escapeHtmlBasic(rawCompany)
         val resolvedPhone = escapeHtmlBasic(companyPhone.ifBlank { "(813) 701-4485" })
         val resolvedEmail = escapeHtmlBasic(senderEmail.ifBlank { EmailConfig.DEFAULT_SENDER_EMAIL })
+        val companyWords = rawCompany.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        val initials = escapeHtmlBasic(
+            if (companyWords.size >= 2) "${companyWords[0].first()}${companyWords[1].first()}".uppercase(Locale.US)
+            else rawCompany.take(2).uppercase(Locale.US).ifBlank { "RP" }
+        )
+        val rawStatus = workOrder.status.trim().uppercase(Locale.US).replace(Regex("\\s+"), "_")
+        val statusLabel = when (rawStatus) {
+            "OPEN" -> "Open"
+            "SCHEDULED" -> "Scheduled"
+            "IN_PROGRESS" -> "In Progress"
+            "COMPLETED" -> "Completed"
+            "BILLED" -> "Billed"
+            "ARCHIVED" -> "Archived"
+            else -> rawStatus.replace('_', ' ').lowercase(Locale.US)
+                .replaceFirstChar { it.titlecase(Locale.US) }
+        }
+        val (statusBg, statusColor) = when (rawStatus) {
+            "COMPLETED", "BILLED" -> "#d1fae5" to "#047857"
+            "IN_PROGRESS" -> "#e0f2fe" to "#0369a1"
+            else -> "#fef3c7" to "#b45309"
+        }
+        val cleanRef = (rep.id.ifBlank { workOrder.id })
+            .filter { it.isLetterOrDigit() }
+            .takeLast(6)
+            .uppercase(Locale.US)
+            .ifBlank { "REPORT" }
         val photosHtml = rep.photos.mapIndexedNotNull { idx, raw ->
             val safeDataUri = sanitizeRasterDataImageUri(raw) ?: return@mapIndexedNotNull null
             val src = if (useCidPhotos) "cid:repair_photo_${idx + 1}" else escapeHtml(safeDataUri)
-            """<div style="display:inline-block;margin:6px;vertical-align:top;">
-                <img src="$src" alt="Repair Photo ${idx + 1}" style="width:220px;max-width:100%;height:150px;object-fit:cover;border-radius:10px;border:1px solid #cbd5e1;"/>
+            """<div style="margin:0 0 12px 0;">
+                <img src="$src" alt="Repair Photo ${idx + 1}" style="display:block;width:100%;max-width:100%;height:auto;max-height:260px;object-fit:cover;border-radius:10px;border:1px solid #cbd5e1;"/>
                 <div style="font-size:11px;color:#475569;margin-top:4px;text-align:center;">Photo Proof #${idx + 1}</div>
             </div>"""
         }.joinToString("")
 
         return """
         <!DOCTYPE html>
-        <html>
-        <body style="margin:0;padding:18px;background:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a;">
-          <div style="max-width:640px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #cbd5e1;">
-            <div style="background:linear-gradient(135deg,#07193b,#0369a1);padding:22px 24px;color:#ffffff;">
-              <div style="font-size:11px;font-weight:800;letter-spacing:1.2px;color:#7dd3fc;text-transform:uppercase;">$resolvedCompany • Repair &amp; Work Order Report</div>
-              <h2 style="margin:6px 0 4px;font-size:20px;">${escapeHtmlBasic(workOrder.category)} Completed</h2>
-              <div style="font-size:13px;color:#e0f2fe;">${escapeHtmlBasic(workOrder.customerName)} • Report ID: ${escapeHtmlBasic(rep.id)}</div>
-            </div>
-            <div style="padding:20px 24px;">
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:separate;border-spacing:0;background:#f8fafc;border-radius:10px;border:1px solid #e2e8f0;margin-bottom:18px;">
-                <tr>
-                  <td style="padding:12px 16px 12px 14px;vertical-align:top;width:30%;border-right:1px solid #e2e8f0;">
-                    <div style="font-size:10px;line-height:1.3;letter-spacing:0.6px;color:#64748b;font-weight:700;text-transform:uppercase;margin-bottom:4px;">COMPLETED BY</div>
-                    <div style="font-size:14px;line-height:1.35;font-weight:700;color:#0f172a;">${escapeHtmlBasic(rep.technicianName)}</div>
-                  </td>
-                  <td style="padding:12px 16px;vertical-align:top;width:48%;border-right:1px solid #e2e8f0;">
-                    <div style="font-size:10px;line-height:1.3;letter-spacing:0.6px;color:#64748b;font-weight:700;text-transform:uppercase;margin-bottom:4px;">DATE &amp; TIME</div>
-                    <div style="font-size:14px;line-height:1.35;font-weight:700;color:#0f172a;">${escapeHtmlBasic(dateStr)}</div>
-                  </td>
-                  <td style="padding:12px 14px 12px 16px;vertical-align:top;width:22%;">
-                    <div style="font-size:10px;line-height:1.3;letter-spacing:0.6px;color:#64748b;font-weight:700;text-transform:uppercase;margin-bottom:4px;">STATUS</div>
-                    <div style="font-size:13px;line-height:1.35;font-weight:800;color:#047857;">${escapeHtmlBasic(workOrder.status)}</div>
-                  </td>
-                </tr>
-              </table>
-              <div style="margin-bottom:14px;">
-                <div style="font-size:12px;font-weight:800;color:#0369a1;text-transform:uppercase;margin-bottom:4px;">Work Performed</div>
-                <div style="font-size:14px;line-height:1.5;background:#f0f9ff;padding:12px;border-radius:10px;border-left:4px solid #0284c7;">${escapeHtmlBasic(rep.workPerformed.ifBlank { "Repair & equipment service completed." })}</div>
-              </div>
-              ${if (rep.partsReplaced.isNotBlank()) """
-              <div style="margin-bottom:14px;">
-                <div style="font-size:12px;font-weight:800;color:#0369a1;text-transform:uppercase;margin-bottom:4px;">Parts &amp; Materials Used</div>
-                <div style="font-size:14px;line-height:1.5;background:#f8fafc;padding:10px 12px;border-radius:10px;border:1px solid #e2e8f0;">${escapeHtmlBasic(rep.partsReplaced)}</div>
-              </div>""" else ""}
-              <div style="margin-bottom:16px;font-size:13px;font-weight:700;color:${if (rep.equipmentTested) "#047857" else "#475569"};">
-                ${if (rep.equipmentTested) "&#10003; Equipment tested, leak-checked &amp; verified safe on departure" else "&#9745; Equipment inspection documented"}
-              </div>
-              ${if (photosHtml.isNotBlank()) """
-              <div style="margin-top:14px;">
-                <div style="font-size:12px;font-weight:800;color:#0369a1;text-transform:uppercase;margin-bottom:8px;">Repair Photo Proof (${rep.photos.size})</div>
-                <div>$photosHtml</div>
-              </div>""" else ""}
-              <hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0;"/>
-              <div style="font-size:12px;color:#64748b;">Questions about this repair? Reply to <a href="mailto:$resolvedEmail" style="color:#0284c7;">$resolvedEmail</a> or call $resolvedPhone.</div>
-            </div>
-          </div>
+        <html lang="en">
+        <head>
+          <meta charset="utf-8"/>
+          <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+          <title>$resolvedCompany — Repair Report</title>
+        </head>
+        <body style="margin:0;padding:10px 6px;background-color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;-webkit-text-size-adjust:100%;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;margin:0 auto;background-color:#ffffff;border-radius:14px;border:1px solid #cbd5e1;border-collapse:separate;overflow:hidden;">
+            <tr>
+              <td style="background-color:#07193b;background:linear-gradient(135deg,#07193b 0%,#0369a1 100%);padding:18px 16px;color:#ffffff;border-bottom:4px solid #f5bd02;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin-bottom:10px;">
+                  <tr>
+                    <td width="52" style="width:52px;vertical-align:middle;padding-right:10px;">
+                      <div style="display:inline-block;width:42px;height:42px;line-height:38px;text-align:center;border-radius:11px;background-color:#0284c7;border:2px solid #f5bd02;color:#ffffff;font-weight:900;font-size:15px;letter-spacing:0.8px;box-sizing:border-box;">$initials</div>
+                    </td>
+                    <td style="vertical-align:middle;">
+                      <div style="font-size:15px;font-weight:900;color:#ffffff;line-height:1.25;">$resolvedCompany</div>
+                      <div style="font-size:10.5px;font-weight:800;letter-spacing:0.9px;color:#bae6fd;text-transform:uppercase;margin-top:2px;">Repair &amp; Work Order Report</div>
+                    </td>
+                  </tr>
+                </table>
+                <div style="font-size:20px;font-weight:900;color:#ffffff;line-height:1.25;margin:0 0 8px 0;word-break:break-word;">${escapeHtmlBasic(workOrder.category)}</div>
+                <div style="font-size:12.5px;color:#e0f2fe;line-height:1.45;word-break:break-word;">Prepared for <strong style="color:#ffffff;">${escapeHtmlBasic(workOrder.customerName)}</strong> &bull; Ref <strong style="color:#ffffff;">#${escapeHtmlBasic(cleanRef)}</strong></div>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:16px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;border-collapse:collapse;background-color:#f8fafc;border-radius:10px;border:1px solid #e2e8f0;margin-bottom:16px;">
+                  <tr>
+                    <td width="50%" style="width:50%;padding:11px 12px;vertical-align:top;border-right:1px solid #e2e8f0;border-bottom:1px solid #e2e8f0;word-wrap:break-word;">
+                      <div style="font-size:10px;line-height:1.3;letter-spacing:0.6px;color:#64748b;font-weight:800;text-transform:uppercase;margin-bottom:4px;">Technician</div>
+                      <div style="font-size:13.5px;line-height:1.35;font-weight:700;color:#0f172a;word-break:break-word;">${escapeHtmlBasic(rep.technicianName)}</div>
+                    </td>
+                    <td width="50%" style="width:50%;padding:11px 12px;vertical-align:top;border-bottom:1px solid #e2e8f0;word-wrap:break-word;">
+                      <div style="font-size:10px;line-height:1.3;letter-spacing:0.6px;color:#64748b;font-weight:800;text-transform:uppercase;margin-bottom:5px;">Status</div>
+                      <span style="display:inline-block;padding:3px 9px;border-radius:999px;background-color:$statusBg;color:$statusColor;font-size:12px;font-weight:800;line-height:1.25;">${escapeHtmlBasic(statusLabel)}</span>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td width="50%" style="width:50%;padding:11px 12px;vertical-align:top;border-right:1px solid #e2e8f0;word-wrap:break-word;">
+                      <div style="font-size:10px;line-height:1.3;letter-spacing:0.6px;color:#64748b;font-weight:800;text-transform:uppercase;margin-bottom:4px;">Date &amp; Time</div>
+                      <div style="font-size:13px;line-height:1.35;font-weight:700;color:#0f172a;word-break:break-word;">${escapeHtmlBasic(dateStr)}</div>
+                    </td>
+                    <td width="50%" style="width:50%;padding:11px 12px;vertical-align:top;word-wrap:break-word;">
+                      <div style="font-size:10px;line-height:1.3;letter-spacing:0.6px;color:#64748b;font-weight:800;text-transform:uppercase;margin-bottom:4px;">Photos</div>
+                      <div style="font-size:13.5px;line-height:1.35;font-weight:800;color:#0369a1;">${rep.photos.size} attached</div>
+                    </td>
+                  </tr>
+                </table>
+                <div style="margin-bottom:14px;">
+                  <div style="font-size:11.5px;font-weight:800;letter-spacing:0.5px;color:#0369a1;text-transform:uppercase;margin-bottom:5px;">Work Performed &amp; Diagnosis</div>
+                  <div style="font-size:13.5px;line-height:1.5;color:#0f172a;background-color:#f0f9ff;padding:12px;border-radius:10px;border-left:4px solid #0284c7;word-break:break-word;">${escapeHtmlBasic(rep.workPerformed.ifBlank { "Repair & equipment service completed." })}</div>
+                </div>
+                ${if (rep.partsReplaced.isNotBlank()) """
+                <div style="margin-bottom:14px;">
+                  <div style="font-size:11.5px;font-weight:800;letter-spacing:0.5px;color:#0369a1;text-transform:uppercase;margin-bottom:5px;">Parts &amp; Materials Used</div>
+                  <div style="font-size:13.5px;line-height:1.5;color:#0f172a;background-color:#f8fafc;padding:10px 12px;border-radius:10px;border:1px solid #e2e8f0;word-break:break-word;">${escapeHtmlBasic(rep.partsReplaced)}</div>
+                </div>""" else ""}
+                <div style="margin-bottom:14px;padding:10px 12px;border-radius:10px;background-color:${if (rep.equipmentTested) "#ecfdf5" else "#f8fafc"};border:1px solid ${if (rep.equipmentTested) "#a7f3d0" else "#e2e8f0"};font-size:12.5px;font-weight:700;color:${if (rep.equipmentTested) "#047857" else "#475569"};line-height:1.4;">
+                  ${if (rep.equipmentTested) "&#10003; Equipment tested, leak-checked &amp; verified safe on departure" else "&#9745; Equipment inspection documented"}
+                </div>
+                ${if (photosHtml.isNotBlank()) """
+                <div style="margin-top:14px;">
+                  <div style="font-size:11.5px;font-weight:800;letter-spacing:0.5px;color:#0369a1;text-transform:uppercase;margin-bottom:8px;">Repair Photo Proof (${rep.photos.size})</div>
+                  $photosHtml
+                </div>""" else ""}
+                <hr style="border:none;border-top:1px solid #e2e8f0;margin:18px 0 14px 0;"/>
+                <div style="font-size:12px;color:#64748b;line-height:1.45;">Questions about this repair? Reply to <a href="mailto:$resolvedEmail" style="color:#0284c7;text-decoration:underline;">$resolvedEmail</a> or call $resolvedPhone.</div>
+              </td>
+            </tr>
+          </table>
         </body>
         </html>
         """.trimIndent()

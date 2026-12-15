@@ -438,6 +438,8 @@ private fun WorkspaceSegmentTile(
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 0.8.sp,
                             color = if (selected) Color(0xFF0B1F42) else ExecutiveLoginPalette.SovereignGold,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }

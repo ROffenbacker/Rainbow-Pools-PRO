@@ -260,18 +260,18 @@ fun AssignedRepairsQuickBanner(
                 val canStart = (normSt == "OPEN" || normSt == "SCHEDULED") && onQuickStartWorkOrder != null
                 Surface(
                     onClick = { onOpenRepairReport(wo) },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, prioColor.copy(alpha = 0.35f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 3.dp)
+                        .padding(vertical = 4.dp)
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -285,10 +285,13 @@ fun AssignedRepairsQuickBanner(
                                     .background(if (normSt == "COMPLETED" || normSt == "BILLED") Color(0xFF059669) else prioColor)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
                                         text = "${wo.category} • ${wo.customerName}",
@@ -322,12 +325,22 @@ fun AssignedRepairsQuickBanner(
                                 )
                             }
                         }
-                        if (wo.notes.isNotBlank()) {
+                        val displayNotes = remember(wo.notes) {
+                            wo.notes
+                                .replace(Regex("\\[(?:ESTIMATE SUMMARY|PROPOSAL[^\\]]*)[^\\]]*\\]", RegexOption.IGNORE_CASE)) { match ->
+                                    match.value
+                                        .removePrefix("[")
+                                        .removeSuffix("]")
+                                        .replace(Regex("^ESTIMATE SUMMARY:\\s*", RegexOption.IGNORE_CASE), "Estimate: ")
+                                }
+                                .trim()
+                        }
+                        if (displayNotes.isNotBlank()) {
                             Text(
-                                text = wo.notes,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                text = displayNotes,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(start = 16.dp)
                             )
@@ -337,7 +350,7 @@ fun AssignedRepairsQuickBanner(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 6.dp)
+                                .padding(top = 4.dp)
                         ) {
                             if (canStart) {
                                 OutlinedButton(

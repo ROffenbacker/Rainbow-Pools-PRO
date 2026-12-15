@@ -279,8 +279,8 @@ html[data-theme="dark"] .row-open-cue { color: #38bdf8; }
 .view-toggle-btn {border: 0;background: transparent;color: var(--slate-600);padding: 5px 11px;border-radius: 7px;font-size: 12px;font-weight: 700;font-family: inherit;cursor: pointer;display: inline-flex;align-items: center;gap: 5px;transition: background 0.15s ease, color 0.15s ease;}
 .view-toggle-btn:hover { color: var(--slate-900); }
 .view-toggle-btn.active {background: linear-gradient(135deg, #0284c7, #0369a1);color: #fff;box-shadow: 0 2px 8px rgba(2, 132, 199, 0.28);}
-.customer-cards-grid {display: grid;grid-template-columns: repeat(auto-fill, minmax(315px, 1fr));gap: 14px;}
-.customer-card {background: var(--card-bg);border: 1px solid var(--card-border);border-left: 4px solid var(--cyan-500);border-radius: 15px;padding: 14px 15px;display: flex;flex-direction: column;gap: 10px;cursor: pointer;box-shadow: var(--shadow-sm);transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;min-width: 0;}
+.customer-cards-grid {display: grid;grid-template-columns: repeat(auto-fill, minmax(315px, 1fr));gap: 16px;align-items: stretch;}
+.customer-card {background: var(--card-bg);border: 1px solid var(--card-border);border-left: 4px solid var(--cyan-500);border-radius: 16px;padding: 16px;display: flex;flex-direction: column;gap: 12px;height: 100%;cursor: pointer;box-shadow: var(--shadow-sm);transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;min-width: 0;}
 .customer-card:hover {transform: translateY(-2px);border-color: var(--cyan-500);box-shadow: var(--shadow-md);}
 .customer-card:focus-visible {outline: 2px solid var(--cyan-500);outline-offset: 2px;}
 .customer-card.is-inactive {border-left-color: var(--rose-600);opacity: 0.82;}
@@ -761,8 +761,8 @@ html[data-theme="dark"] .wo-toolbar {background: rgba(15, 23, 42, 0.52);}
 html[data-theme="dark"] .wo-status-pill:hover { color: #f8fafc; }
 .wo-status-pill.active {background: linear-gradient(135deg, #0284c7, #0369a1);border-color: #0284c7;color: #fff;box-shadow: 0 3px 10px rgba(2, 132, 199, 0.28);}
 .wo-status-pill.pill-urgent.active {background: linear-gradient(135deg, #dc2626, #b91c1c);border-color: #dc2626;box-shadow: 0 3px 10px rgba(220, 38, 38, 0.28);}
-.wo-cards-grid {display: grid;grid-template-columns: repeat(auto-fill, minmax(345px, 1fr));gap: 14px;}
-.wo-card {background: var(--card-bg);border: 1px solid var(--card-border);border-radius: 16px;overflow: hidden;display: flex;flex-direction: column;cursor: pointer;box-shadow: var(--shadow-sm);will-change: transform, box-shadow;transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1),border-color 0.2s ease,background-color 0.2s ease;min-width: 0;}
+.wo-cards-grid {display: grid;grid-template-columns: repeat(auto-fill, minmax(345px, 1fr));gap: 16px;align-items: stretch;}
+.wo-card {background: var(--card-bg);border: 1px solid var(--card-border);border-radius: 16px;overflow: hidden;display: flex;flex-direction: column;height: 100%;cursor: pointer;box-shadow: var(--shadow-sm);will-change: transform, box-shadow;transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1),border-color 0.2s ease,background-color 0.2s ease;min-width: 0;}
 .wo-card:hover {transform: translateY(-4px);border-color: var(--cyan-500);box-shadow: 0 14px 28px -6px rgba(15, 23, 42, 0.14), 0 4px 10px -2px rgba(2, 132, 199, 0.12);}
 html[data-theme="dark"] .wo-card:hover {box-shadow: 0 16px 32px -6px rgba(2, 6, 23, 0.62), 0 0 0 1px rgba(56, 189, 248, 0.32);}
 .wo-card:active {transform: translateY(-1px) scale(0.995);transition-duration: 0.1s;}
@@ -781,8 +781,8 @@ html[data-theme="dark"] .wo-card.is-urgent:hover {border-color: #f87171;box-shad
 .wo-card-ribbon.urgent { background: linear-gradient(90deg, #991b1b, #dc2626, #f97316); }
 .wo-card-ribbon.high { background: linear-gradient(90deg, #b45309, #f59e0b, #fbbf24); }
 .wo-card-ribbon.done { background: linear-gradient(90deg, #047857, #10b981, #34d399); }
-.wo-card-body {padding: 14px 15px;display: flex;flex-direction: column;gap: 10px;flex: 1;}
-.wo-card-head {display: flex;align-items: flex-start;justify-content: space-between;gap: 10px;}
+.wo-card-body {padding: 16px;display: flex;flex-direction: column;gap: 12px;flex: 1;}
+.wo-card-head {display: flex;align-items: flex-start;justify-content: space-between;gap: 12px;}
 .wo-card-cust-link {font-size: 15px;font-weight: 800;color: var(--slate-900);text-decoration: none;cursor: pointer;transition: color 0.15s ease;}
 .wo-card-cust-link:hover { color: var(--cyan-600); text-decoration: underline; }
 html[data-theme="dark"] .wo-card-cust-link { color: #f8fafc; }
@@ -795,9 +795,9 @@ html[data-theme="dark"] .wo-card-cust-link:hover { color: #38bdf8; }
 .wo-est-box.done .wo-est-val { color: #059669; }
 html[data-theme="dark"] .wo-est-val { color: #38bdf8; }
 html[data-theme="dark"] .wo-est-box.done .wo-est-val { color: #34d399; }
-.wo-notes-box {font-size: 12px;line-height: 1.42;color: var(--slate-600);background: rgba(148, 163, 184, 0.09);border-radius: 9px;padding: 7px 10px;display: -webkit-box;-webkit-line-clamp: 2;-webkit-box-orient: vertical;overflow: hidden;}
+.wo-notes-box {font-size: 12px;line-height: 1.45;color: var(--slate-600);background: rgba(148, 163, 184, 0.09);border-radius: 10px;padding: 8px 11px;display: -webkit-box;-webkit-line-clamp: 2;-webkit-box-orient: vertical;overflow: hidden;}
 html[data-theme="dark"] .wo-notes-box {background: rgba(148, 163, 184, 0.11);color: #cbd5e1;}
-.wo-labeled-stepper {display: grid;grid-template-columns: repeat(4, 1fr);gap: 5px;}
+.wo-labeled-stepper {display: grid;grid-template-columns: repeat(4, 1fr);gap: 6px;}
 .wo-lstep {display: flex;flex-direction: column;gap: 3px;}
 .wo-lstep-bar {height: 4px;border-radius: 999px;background: var(--slate-200);}
 html[data-theme="dark"] .wo-lstep-bar { background: rgba(148, 163, 184, 0.22); }
@@ -806,21 +806,19 @@ html[data-theme="dark"] .wo-lstep-bar { background: rgba(148, 163, 184, 0.22); }
 .wo-lstep-txt {font-size: 9.5px;font-weight: 700;color: var(--slate-400);text-align: center;white-space: nowrap;}
 .wo-lstep.done .wo-lstep-txt { color: var(--slate-700); }
 html[data-theme="dark"] .wo-lstep.done .wo-lstep-txt { color: #e2e8f0; }
-.wo-report-pill {border-radius: 11px;padding: 9px 10px;border: 1px solid rgba(245, 158, 11, 0.42);background: rgba(245, 158, 11, 0.09);display: flex;flex-direction: column;gap: 7px;transition: border-color 0.15s ease;}
+.wo-report-pill {border-radius: 11px;padding: 10px 12px;border: 1px solid rgba(245, 158, 11, 0.42);background: rgba(245, 158, 11, 0.09);display: flex;flex-direction: column;gap: 8px;transition: border-color 0.15s ease;}
 .wo-report-pill.ready {border-color: rgba(16, 185, 129, 0.45);background: rgba(16, 185, 129, 0.09);}
 .wo-report-pill:hover { border-color: var(--cyan-500); }
 .wo-thumb-strip {display: flex;align-items: center;gap: 6px;flex-wrap: wrap;}
 .wo-thumb-img {width: 38px;height: 38px;border-radius: 7px;object-fit: cover;border: 1px solid rgba(148, 163, 184, 0.45);background: #0f172a;}
 .wo-thumb-more {width: 38px;height: 38px;border-radius: 7px;display: inline-flex;align-items: center;justify-content: center;font-size: 11px;font-weight: 800;background: rgba(15, 23, 42, 0.12);color: var(--slate-700);}
 html[data-theme="dark"] .wo-thumb-more {background: rgba(255, 255, 255, 0.12);color: #f8fafc;}
-.wo-card-actions,.card-act-stack {display: flex;flex-direction: column;gap: 8px;padding-top: 10px;margin-top: auto;border-top: 1px solid var(--card-border);}
-.wo-act-main,.card-act-main {display: flex;align-items: center;flex-wrap: wrap;gap: 7px;width: 100%;}
-.wo-act-main .btn,.card-act-main .btn {flex: 1 1 auto;min-width: 72px;height: 33px;min-height: 33px;padding: 0 10px;font-size: 12px;}
-.wo-act-main .btn.wo-act-primary,.card-act-main .btn.card-act-primary {flex: 1.4 1 auto;min-width: 108px;}
-.wo-act-util,.card-act-util {display: flex;align-items: center;justify-content: space-between;gap: 8px;padding-top: 7px;border-top: 1px dashed rgba(148, 163, 184, 0.28);}
+.wo-card-actions,.card-act-stack {display: flex;flex-direction: column;gap: 10px;padding-top: 12px;margin-top: auto;border-top: 1px solid var(--card-border);}
+.wo-act-main,.card-act-main {display: grid;grid-template-columns: repeat(2, minmax(0, 1fr));gap: 8px;width: 100%;}
+.wo-act-main .btn,.card-act-main .btn {width: 100%;min-width: 0;height: 34px;min-height: 34px;padding: 0 10px;font-size: 12px;justify-content: center;white-space: nowrap;overflow: hidden;text-overflow: ellipsis;}
+.wo-act-main > .btn:first-child:nth-last-child(odd),.card-act-main > .btn:first-child:nth-last-child(odd) {grid-column: 1 / -1;}
+.wo-act-util,.card-act-util {display: flex;align-items: center;justify-content: space-between;gap: 8px;padding-top: 8px;border-top: 1px dashed rgba(148, 163, 184, 0.28);}
 .wo-act-util-group,.card-act-util-group {display: flex;align-items: center;gap: 6px;flex-shrink: 0;}
-@media (max-width: 420px) {.wo-act-main,.card-act-main {flex-wrap: wrap;}
-.wo-act-main .btn,.card-act-main .btn {flex: 1 1 calc(50% - 4px);}}
 .wo-due-pill {display: inline-flex;align-items: center;padding: 2px 7px;border-radius: 999px;font-size: 9.5px;font-weight: 800;letter-spacing: 0.03em;white-space: nowrap;flex-shrink: 0;}
 .wo-due-pill.overdue { background: rgba(220, 38, 38, 0.14); color: #dc2626; border: 1px solid rgba(220, 38, 38, 0.38); }
 .wo-due-pill.today { background: rgba(245, 158, 11, 0.16); color: #b45309; border: 1px solid rgba(245, 158, 11, 0.42); }
@@ -961,19 +959,53 @@ to { opacity: 1; transform: translateY(0); }}
 .bulk-day-chip {min-height: 36px;font-size: 11.5px;}}
 .badge-warn {background: #fef3c7;color: #92400e;border: 1px solid #f59e0b;}
 html[data-theme="dark"] .badge-warn {background: rgba(245, 158, 11, 0.22);color: #fde68a;border-color: rgba(245, 158, 11, 0.55);}
+.mobile-sync-dot {display: none;width: 9px;height: 9px;border-radius: 50%;flex-shrink: 0;cursor: pointer;background: #0ea5e9;box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.25);}
+.mobile-sync-dot.is-online {background: #10b981;box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.28);}
+.mobile-sync-dot.is-warn {background: #f59e0b;box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.30);}
+.mobile-sync-dot.is-local {background: #0ea5e9;box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.28);}
+.topbar-title-row {display: flex;align-items: center;gap: 7px;min-width: 0;}
+.sidebar-mobile-quickbar {display: none;}
+.dcal-mobile-tools-btn {display: none;}
 @media (max-width: 768px) {html, body, .main {max-width: 100vw;overflow-x: hidden;}
-.topbar {padding: 10px 12px;gap: 8px;}
-.topbar-left {width: 100%;gap: 10px;}
-.topbar-page-title {font-size: 15px;}
-.global-search-wrap {order: 3;min-width: 100%;max-width: 100%;}
+.topbar {padding: 8px 10px;gap: 7px 8px;min-height: 0;align-items: center;}
+.topbar-left {flex: 1 1 0;min-width: 0;width: auto;gap: 8px;order: 1;}
+.topbar-context {flex: 1 1 auto;min-width: 0;}
+.topbar-page-title {font-size: 14.5px;line-height: 1.2;}
+.mobile-sync-dot {display: inline-block;}
+.topbar .status-row {display: none !important;}
+.offline-idb-banner.offline-banner-auth-only {display: none !important;}
+.topbar .actions-row {order: 2;flex: 0 0 auto;width: auto;flex-wrap: nowrap;overflow: visible;padding: 0;border-top: none;gap: 6px;align-items: center;}
+.topbar .actions-row #sync-tools-wrap,.topbar .actions-row #right-bulk-email-wrap,.topbar .actions-row #btn-theme-toggle,.topbar .actions-row #btn-lock-portal,.topbar .actions-row #btn-switch-https,.topbar .actions-row #btn-sync-phone,.topbar .actions-row #btn-push-phone {display: none !important;}
+.topbar .actions-row .notif-bell-btn {padding: 5px 8px;min-height: 34px;min-width: 34px;flex-shrink: 0;}
+.topbar .actions-row #btn-google-auth {white-space: nowrap;flex-shrink: 0;padding: 6px 10px;font-size: 11.5px;min-height: 34px;max-width: 120px;overflow: hidden;text-overflow: ellipsis;}
+.global-search-wrap {order: 3;flex: 1 0 100%;min-width: 100%;max-width: 100%;}
+.global-search-wrap input {height: 34px;padding: 6px 64px 6px 32px;font-size: 12.5px;border-radius: 10px;}
 .search-kbd {display: none;}
-.topbar .actions-row {order: 2;width: 100%;flex-wrap: nowrap;overflow-x: auto;scrollbar-width: none;padding-top: 0;padding-bottom: 2px;border-top: none;gap: 8px;-webkit-overflow-scrolling: touch;}
-.topbar .actions-row::-webkit-scrollbar {display: none;}
-.topbar .actions-row .btn,.topbar .actions-row .right-menu-wrap > .btn {white-space: nowrap;flex-shrink: 0;padding: 7px 11px;font-size: 12px;min-height: 36px;}
-.content {padding: 12px;}
-.banner {padding: 14px;border-radius: 14px;gap: 10px;margin-bottom: 14px;}
+.sidebar-mobile-quickbar {display: flex;flex-direction: column;gap: 6px;margin-bottom: 8px;padding-bottom: 8px;border-bottom: 1px solid rgba(255, 255, 255, 0.08);}
+.sidebar-mobile-sync-line {font-size: 10.5px;font-weight: 700;color: #cbd5e1;white-space: nowrap;overflow: hidden;text-overflow: ellipsis;}
+.sidebar-mobile-btn-grid {display: grid;grid-template-columns: repeat(3, minmax(0, 1fr));gap: 5px;}
+.sidebar-mobile-btn-grid button {border: 1px solid rgba(148, 163, 184, 0.24);background: rgba(255, 255, 255, 0.06);color: #e2e8f0;border-radius: 8px;padding: 6px 4px;font-size: 11px;font-weight: 700;cursor: pointer;text-align: center;}
+.content {padding: 10px;}
+#tab-routes .card {padding: 10px;}
+#tab-routes .card-header {margin-bottom: 8px;gap: 6px;}
+#tab-routes .card-header small {display: none;}
+#tab-routes .card-title {font-size: 14px;}
+#tab-routes .routes-header-top-row {gap: 6px;}
+#tab-routes .view-toggle-group {width: 100%;display: grid;grid-template-columns: repeat(2, minmax(0, 1fr));gap: 4px;}
+#tab-routes .view-toggle-btn {padding: 6px 8px;font-size: 12px;justify-content: center;}
+.dcal-toolbar {padding: 7px 8px;gap: 6px;}
+.dcal-toolbar-left {width: 100%;gap: 5px;justify-content: space-between;}
+.dcal-heading-wrap {flex: 1 1 auto;min-width: 0;}
+.dcal-date-heading {font-size: 13.5px !important;white-space: nowrap;overflow: hidden;text-overflow: ellipsis;}
+.dcal-mobile-tools-btn {display: inline-flex;align-items: center;gap: 4px;padding: 4px 8px;font-size: 11px;min-height: 28px;flex-shrink: 0;}
+.dcal-mode-seg {width: 100%;overflow-x: auto;scrollbar-width: none;}
+.dcal-mode-seg::-webkit-scrollbar {display: none;}
+#routes-calendar-subview:not(.dcal-mobile-tools-open) .dcal-toolbar-right {display: none;}
+#routes-calendar-subview:not(.dcal-mobile-tools-open) .dcal-kpi-strip {display: none;}
+.dcal-toolbar-right {width: 100%;padding-top: 6px;border-top: 1px solid var(--card-border);}
+.banner {padding: 12px;border-radius: 13px;gap: 8px;margin-bottom: 12px;}
 .banner-kicker,#banner-desc {display: none;}
-.banner strong#banner-title {font-size: 15.5px;line-height: 1.25;}
+.banner strong#banner-title {font-size: 15px;line-height: 1.25;}
 .hero-pulse-chips {flex-wrap: nowrap;overflow-x: auto;scrollbar-width: none;margin-top: 8px;padding-bottom: 2px;-webkit-overflow-scrolling: touch;}
 .hero-pulse-chips::-webkit-scrollbar {display: none;}
 .hero-chip {white-space: nowrap;flex-shrink: 0;font-size: 10.5px;padding: 4px 9px;}
@@ -982,8 +1014,8 @@ html[data-theme="dark"] .badge-warn {background: rgba(245, 158, 11, 0.22);color:
 .gauge-mini-card {padding: 6px 8px;gap: 7px;}
 .grid-5,.grid-4 {grid-template-columns: repeat(2, minmax(0, 1fr));gap: 10px;}
 .grid-3,.grid-2 {grid-template-columns: 1fr;gap: 12px;}
-.card {padding: 14px;border-radius: 13px;}
-.card-header {margin-bottom: 11px;gap: 8px;}
+.card {padding: 13px;border-radius: 13px;}
+.card-header {margin-bottom: 10px;gap: 8px;}
 .card-title {font-size: 14.5px;}
 .kpi-card {padding: 12px;border-radius: 12px;}
 .kpi-value {font-size: 21px;}
@@ -1518,6 +1550,19 @@ to { opacity: 1; transform: translateY(0); }}
 .ops-pulse-main {display: flex;align-items: baseline;justify-content: space-between;gap: 8px;font-size: 13.5px;font-weight: 800;}
 .ops-pulse-bar {height: 4px;border-radius: 999px;background: rgba(148, 163, 184, 0.18);overflow: hidden;}
 .ops-pulse-bar-fill {height: 100%;border-radius: 999px;transition: width 0.25s ease;}
+.dash-fleet-briefing-bar {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;margin-bottom:14px;border-radius:14px;background:var(--card-bg);border:1px solid var(--card-border);box-shadow:var(--shadow-sm);}
+.dash-briefing-metrics {display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;font-size:12.5px;}
+.dash-briefing-chip {display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--card-subtle);border:1px solid var(--card-border);font-weight:700;cursor:pointer;transition:border-color 0.15s ease,transform 0.15s ease;}
+.dash-briefing-chip:hover {border-color:rgba(56,189,248,0.6);transform:translateY(-1px);}
+.health-pill {display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:900;letter-spacing:0.2px;font-variant-numeric:tabular-nums;}
+.health-a {background:rgba(16,185,129,0.14);color:#059669;border:1px solid rgba(16,185,129,0.35);}
+.health-b {background:rgba(14,165,233,0.14);color:#0284c7;border:1px solid rgba(14,165,233,0.35);}
+.health-c {background:rgba(245,158,11,0.16);color:#d97706;border:1px solid rgba(245,158,11,0.38);}
+.health-d {background:rgba(244,63,94,0.15);color:#e11d48;border:1px solid rgba(244,63,94,0.38);}
+html[data-theme="dark"] .health-a {color:#34d399;}
+html[data-theme="dark"] .health-b {color:#38bdf8;}
+html[data-theme="dark"] .health-c {color:#fbbf24;}
+html[data-theme="dark"] .health-d {color:#fb7185;}
 .inv-command-strip {display: flex;flex-wrap: wrap;align-items: center;justify-content: space-between;gap: 10px;padding: 9px 13px;margin-bottom: 10px;border-radius: 12px;background: var(--card-bg);border: 1px solid var(--card-border);box-shadow: var(--shadow-sm);}
 .inv-filter-toolbar {display: flex;align-items: center;justify-content: space-between;gap: 8px 10px;flex-wrap: wrap;margin-bottom: 10px;padding: 6px 10px;border-radius: 10px;background: var(--card-subtle);border: 1px solid var(--slate-200);}
 .inv-filter-toolbar-left {display: flex;align-items: center;gap: 8px;flex: 1;min-width: 240px;flex-wrap: wrap;}
@@ -1534,8 +1579,8 @@ to { opacity: 1; transform: translateY(0); }}
 .inv-aging-pill:hover, .rep-filter-pill:hover, .chem-loc-pill:hover {border-color: rgba(56, 189, 248, 0.65);background: rgba(56, 189, 248, 0.12);}
 .inv-aging-pill.active, .rep-filter-pill.active, .chem-loc-pill.active {background: linear-gradient(135deg, #0284c7, #06b6d4);border-color: transparent;color: #fff;box-shadow: 0 4px 12px rgba(2, 132, 199, 0.28);}
 .inv-aging-pill.danger.active, .rep-filter-pill.warn.active {background: linear-gradient(135deg, #e11d48, #f59e0b);}
-.inv-cards-grid {display: grid;grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));gap: 14px;margin-top: 6px;}
-.inv-pro-card {position: relative;display: flex;flex-direction: column;gap: 10px;padding: 15px 16px;border-radius: 14px;background: var(--card-bg);border: 1px solid var(--card-border);border-left: 4px solid var(--cyan-500);box-shadow: var(--shadow-sm);cursor: pointer;transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;}
+.inv-cards-grid {display: grid;grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));gap: 16px;margin-top: 8px;align-items: stretch;}
+.inv-pro-card {position: relative;display: flex;flex-direction: column;gap: 12px;height: 100%;padding: 16px;border-radius: 16px;background: var(--card-bg);border: 1px solid var(--card-border);border-left: 4px solid var(--cyan-500);box-shadow: var(--shadow-sm);cursor: pointer;transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;}
 .inv-pro-card.paid { border-left-color: #10b981; }
 .inv-pro-card.overdue { border-left-color: #f43f5e; }
 .inv-pro-card.pending { border-left-color: #f59e0b; }
@@ -1665,25 +1710,30 @@ body.sidebar-collapsed .sidebar-collapse-btn svg { transform: rotate(180deg); }}
 .briefing-stat-mini {padding: 7px 9px;border-radius: 8px;background: var(--card-bg);border: 1px solid var(--card-border);}
 #wo-table-wrap {overflow-x: hidden;}
 #wo-table-wrap table {width: 100%;table-layout: fixed;border-collapse: separate;border-spacing: 0;}
-#wo-table-wrap th,#wo-table-wrap td {padding: 10px 8px;vertical-align: middle;overflow-wrap: break-word;word-break: break-word;}
-#wo-table-wrap th.wo-col-job,#wo-table-wrap td.wo-job-cell {width: 25%;white-space: normal;}
-#wo-table-wrap th.wo-col-catprio,#wo-table-wrap td.wo-col-catprio {width: 14%;white-space: normal;}
-#wo-table-wrap th.wo-col-tech,#wo-table-wrap td.wo-col-tech {width: 14%;white-space: normal;}
-#wo-table-wrap th.wo-col-eststatus,#wo-table-wrap td.wo-col-eststatus {width: 13%;white-space: normal;}
-#wo-table-wrap th.wo-col-report,#wo-table-wrap td.wo-col-report {width: 14%;white-space: normal;}
-#wo-table-wrap th.col-actions,#wo-table-wrap td.col-actions {width: 20%;white-space: normal;text-align: right;}
-.wo-stack-cell {display: flex;flex-direction: column;align-items: flex-start;gap: 4px;min-width: 0;}
+#wo-table-wrap th,#wo-table-wrap td {padding: 12px 10px;vertical-align: middle;overflow-wrap: break-word;word-break: break-word;}
+#wo-table-wrap th.wo-col-job,#wo-table-wrap td.wo-job-cell {width: 24%;white-space: normal;}
+#wo-table-wrap th.wo-col-catprio,#wo-table-wrap td.wo-col-catprio {width: 12%;white-space: normal;}
+#wo-table-wrap th.wo-col-tech,#wo-table-wrap td.wo-col-tech {width: 13%;white-space: normal;}
+#wo-table-wrap th.wo-col-eststatus,#wo-table-wrap td.wo-col-eststatus {width: 12%;white-space: normal;}
+#wo-table-wrap th.wo-col-report,#wo-table-wrap td.wo-col-report {width: 15%;white-space: normal;}
+#wo-table-wrap th.col-actions,#wo-table-wrap td.col-actions {width: 24%;white-space: normal;text-align: right;}
+.wo-stack-cell {display: flex;flex-direction: column;align-items: flex-start;gap: 5px;min-width: 0;}
 .wo-stack-cell .badge,.wo-stack-cell .money-pill {max-width: 100%;white-space: normal;line-height: 1.2;text-align: left;}
-.wo-job-title-row {display: flex;align-items: baseline;gap: 5px;flex-wrap: wrap;line-height: 1.25;}
-.wo-job-notes-preview {margin-top: 3px;font-size: 11.5px;line-height: 1.35;color: var(--slate-500);display: -webkit-box;-webkit-line-clamp: 2;-webkit-box-orient: vertical;overflow: hidden;text-overflow: ellipsis;white-space: normal;word-break: break-word;}
-#wo-tbody td.col-actions .actions-row {display: flex;align-items: center;justify-content: flex-end;gap: 4px;flex-wrap: wrap;}
-#wo-tbody td.col-actions .btn {height: 26px;padding: 0 7px;font-size: 11px;border-radius: 7px;gap: 3px;white-space: nowrap;}
+.wo-job-title-row {display: flex;align-items: baseline;gap: 6px;flex-wrap: wrap;line-height: 1.25;}
+.wo-job-notes-preview {margin-top: 3px;font-size: 11.5px;line-height: 1.38;color: var(--slate-500);display: -webkit-box;-webkit-line-clamp: 2;-webkit-box-orient: vertical;overflow: hidden;text-overflow: ellipsis;white-space: normal;word-break: break-word;}
+.wo-report-actions {display: flex;align-items: center;gap: 5px;margin-top: 6px;flex-wrap: nowrap;}
+.wo-report-actions .btn {height: 24px;min-height: 24px;padding: 0 7px;font-size: 10.5px;border-radius: 6px;gap: 3px;white-space: nowrap;}
+.wo-tbl-act-stack {display: flex;flex-direction: column;gap: 5px;width: 100%;max-width: 256px;margin-left: auto;}
+.wo-tbl-act-primary {display: grid;grid-template-columns: repeat(2, minmax(0, 1fr));gap: 5px;width: 100%;}
+.wo-tbl-act-util {display: grid;grid-template-columns: repeat(auto-fit, minmax(0, 1fr));gap: 4px;width: 100%;}
+#wo-tbody td.col-actions .btn {width: 100%;min-width: 0;height: 28px;min-height: 28px;padding: 0 6px;font-size: 11px;border-radius: 7px;gap: 3px;justify-content: center;white-space: nowrap;overflow: hidden;text-overflow: ellipsis;}
+#wo-tbody td.col-actions .wo-tbl-act-util .btn {height: 26px;min-height: 26px;font-size: 10.5px;padding: 0 4px;}
 #wo-tbody td.col-actions .action-divider {display: none;}
 @media (max-width: 900px) {#wo-table-wrap thead {display: none;}
 #wo-table-wrap table,#wo-table-wrap tbody,#wo-table-wrap tr,#wo-table-wrap td {display: block;width: 100% !important;}
-#wo-table-wrap tbody tr {padding: 12px;border-bottom: 1px solid var(--card-border);}
-#wo-table-wrap td {padding: 4px 0;border: none !important;text-align: left !important;}
-#wo-tbody td.col-actions .actions-row {justify-content: flex-start;margin-top: 6px;}}
+#wo-table-wrap tbody tr {padding: 14px 12px;border-bottom: 1px solid var(--card-border);}
+#wo-table-wrap td {padding: 5px 0;border: none !important;text-align: left !important;}
+.wo-tbl-act-stack {max-width: none;margin-left: 0;margin-top: 6px;}}
 .sms-modal-footer-bar {display: flex;align-items: center;justify-content: flex-end;gap: 8px;flex-wrap: wrap;margin-top: 14px;padding-top: 12px;border-top: 1px solid var(--card-border);}
 .est-hero {background: linear-gradient(135deg, #07193b 0%, #0b2c63 52%, #0284c7 100%);border-radius: 16px;padding: 18px 20px;color: #ffffff;margin-bottom: 14px;border: 1px solid rgba(56, 189, 248, 0.28);box-shadow: 0 10px 28px rgba(7, 25, 59, 0.22);}
 .est-hero-top {display: flex;justify-content: space-between;align-items: flex-start;gap: 14px;flex-wrap: wrap;}
@@ -1888,6 +1938,14 @@ Protected with your Rainbow Pools Master Admin or Technician PIN
 <button class="nav-btn" data-tab="settings" data-admin-only="1"><span class="left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.86 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Business &amp; Sync</span></button>
 </nav>
 <div class="sidebar-footer">
+<div class="sidebar-mobile-quickbar" aria-label="Mobile quick tools">
+<div class="sidebar-mobile-sync-line" id="sidebar-mobile-sync-status">Offline-First Mode (IndexedDB)</div>
+<div class="sidebar-mobile-btn-grid">
+<button type="button" id="btn-mobile-drawer-theme">Theme</button>
+<button type="button" id="btn-mobile-drawer-backup">Backup</button>
+<button type="button" id="btn-mobile-drawer-lock">Lock</button>
+</div>
+</div>
 <div class="sidebar-pulse-box">
 <div class="pulse-row">
 <span class="pulse-dot"></span>
@@ -1913,7 +1971,10 @@ Protected with your Rainbow Pools Master Admin or Technician PIN
 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
 </button>
 <div class="topbar-context">
+<div class="topbar-title-row">
 <div class="topbar-page-title" id="topbar-page-title">Overview Dashboard</div>
+<span id="mobile-sync-dot" class="mobile-sync-dot is-local" title="Sync status — tap to refresh" role="button" tabindex="0" aria-label="Sync status"></span>
+</div>
 <div class="status-row">
 <span id="sync-badge" class="badge badge-local"><span class="dot"></span><span id="sync-badge-text">Offline-First Mode (IndexedDB)</span></span>
 <span id="offline-idb-badge" class="badge badge-offline-idb" title="Browser IndexedDB offline-first persistence engine">
@@ -2190,6 +2251,7 @@ SMS Alerts
 </div>
 </div>
 <div id="dashboard-ops-pulse" class="exec-ops-pulse"></div>
+<div id="dashboard-fleet-briefing" class="dash-fleet-briefing-bar"></div>
 <div class="grid-5" id="dashboard-kpis"></div>
 <div class="grid-2" style="margin-top:18px;">
 <div class="card dash-panel-clickable" id="dash-card-weekly" role="button" tabindex="0" data-kpi-jump="routes" onclick="window.__handlePanelCardClick(event, 'routes', 'ALL')" title="Click card or any weekday to open Route Map">
@@ -2282,6 +2344,7 @@ SMS Alerts
 </select>
 <select id="cust-type-filter">
 <option value="ALL">All Pool Types</option>
+<option value="ATTENTION">Needs Chem Attention</option>
 <option value="Chlorine">Chlorine</option>
 <option value="Saltwater">Saltwater</option>
 <option value="Mineral">Mineral</option>
@@ -2405,6 +2468,7 @@ Select visible
 <h3 id="dcal-date-heading" class="dcal-date-heading">Today's Dispatch Board</h3>
 <span id="dcal-today-tag" class="dcal-today-tag hidden">Today</span>
 </div>
+<button type="button" class="btn btn-sm dcal-mobile-tools-btn" id="btn-dcal-mobile-tools" aria-expanded="false" title="Show or hide dispatch filters &amp; tools">&#9881; Filters</button>
 <div class="dcal-nav-group" role="group" aria-label="Dispatch Board date navigation">
 <button type="button" id="btn-dcal-prev-week" title="Previous Day / Week">&lsaquo; Prev</button>
 <button type="button" id="btn-dcal-today" title="Jump to Today">Today</button>
@@ -2868,7 +2932,10 @@ Bulk Email Reports
 <h2 class="card-title">Monthly Profit &amp; Margin Calculator (P&amp;L)</h2>
 <small class="kpi-sub">Adjust chemical &amp; overhead assumptions to compute live net margin</small>
 </div>
+<div class="actions-row" style="gap:6px;">
+<button class="btn btn-sm" id="btn-export-pnl-csv" title="Export Boardroom P&amp;L &amp; Tech Scorecard CSV">Export CSV</button>
 <button class="btn btn-primary btn-sm" id="btn-print-pnl">Print P&amp;L</button>
+</div>
 </div>
 <form id="pnl-inputs-form" class="form-grid" style="margin-bottom:14px;">
 <div><label>Tech Commission (%)</label><input type="number" id="pnl-comm-pct" value="25" min="0" max="100" /></div>
@@ -2908,6 +2975,15 @@ Bulk Email Reports
 </div>
 <div id="analytics-compliance-box"></div>
 </div>
+</div>
+<div class="card" style="margin-top:14px;">
+<div class="card-header">
+<div>
+<h2 class="card-title">Technician Efficiency &amp; Fleet Scorecard</h2>
+<small class="kpi-sub">Per-technician route stops, monthly revenue managed, completion rate, and water chemistry compliance</small>
+</div>
+</div>
+<div id="analytics-tech-scorecard" class="table-wrap"></div>
 </div>
 </section>
 <section id="tab-admintools" class="tab-panel hidden">
@@ -4449,8 +4525,8 @@ ${bodyHtml}
     // =========================================================================
     function normalizeInvoiceRecord(raw, idOverride = null) {
       const d = raw || {};
-      const issueTs = Number(d.issueDate || d.issuedTimestamp) || Date.now();
-      const dueTs = Number(d.dueDate || d.dueDateTimestamp) || (issueTs + 14 * 86400000);
+      const issueTs = Number(d.issueDate || d.issuedTimestamp) || 0;
+      const dueTs = Number(d.dueDate || d.dueDateTimestamp) || (issueTs > 0 ? (issueTs + 14 * 86400000) : 0);
       const paidRaw = d.paidDate || d.paidTimestamp;
       const paidTs = paidRaw && Number(paidRaw) > 0 ? Number(paidRaw) : null;
       const stripeId = String(d.stripePaymentIntentId || d.stripeChargeId || "");
@@ -4519,6 +4595,71 @@ ${bodyHtml}
       }
     }
 
+    const _htmlDiffCache = new WeakMap();
+    function setHtmlIfChanged(el, html) {
+      if (!el) return false;
+      const next = String(html == null ? "" : html);
+      if (_htmlDiffCache.get(el) === next) return false;
+      _htmlDiffCache.set(el, next);
+      el.innerHTML = next;
+      return true;
+    }
+
+    function canonicalSyncSignature(val) {
+      const VOLATILE_KEYS = new Set(["updatedAt", "updatedAtMillis", "routeNotesUpdatedAt"]);
+      const clean = (node) => {
+        if (node == null || typeof node !== "object") return node;
+        if (typeof node.toMillis === "function" || (typeof node.seconds === "number" && typeof node.nanoseconds === "number")) {
+          return undefined;
+        }
+        if (Array.isArray(node)) {
+          const mapped = node.map(clean);
+          if (mapped.length > 1 && mapped.every(x => x && typeof x === "object" && x.id != null)) {
+            return [...mapped].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+          }
+          return mapped;
+        }
+        const out = {};
+        Object.keys(node).sort().forEach(k => {
+          if (VOLATILE_KEYS.has(k)) return;
+          const v = clean(node[k]);
+          if (v !== undefined) out[k] = v;
+        });
+        return out;
+      };
+      try {
+        return JSON.stringify(clean(val));
+      } catch {
+        return safeStableJson(val);
+      }
+    }
+
+    const _cloudReconcileGuard = new Map();
+    function canAutoReconcilePush(key, sig = "") {
+      const now = Date.now();
+      const prev = _cloudReconcileGuard.get(key);
+      if (prev) {
+        // Never re-push the exact same payload signature within 15s
+        if (prev.sig === sig && (now - prev.lastAt) < 15000) return false;
+        // Circuit breaker: max 2 automatic listener reconciles per 30s without a real user edit
+        if ((now - prev.windowStart) < 30000 && prev.count >= 2) return false;
+      }
+      const nextWindow = prev && (now - prev.windowStart) < 30000 ? prev.windowStart : now;
+      const nextCount = prev && (now - prev.windowStart) < 30000 ? (prev.count + 1) : 1;
+      _cloudReconcileGuard.set(key, { sig, lastAt: now, windowStart: nextWindow, count: nextCount });
+      return true;
+    }
+
+    function resetAutoReconcileGuard(keyPrefix = "") {
+      if (!keyPrefix) {
+        _cloudReconcileGuard.clear();
+        return;
+      }
+      for (const k of Array.from(_cloudReconcileGuard.keys())) {
+        if (k === keyPrefix || k.startsWith(keyPrefix + ":")) _cloudReconcileGuard.delete(k);
+      }
+    }
+
     function captureObservedSnapshot() {
       const snap = {
         stripe_config: safeStableJson(state.stripeConfig),
@@ -4541,6 +4682,8 @@ ${bodyHtml}
     }
 
     function markCloudCollectionDirty(col, idStr = "") {
+      resetAutoReconcileGuard(col);
+      if (col === "work_orders" || col === "route_notes") resetAutoReconcileGuard("desktop_state");
       const pce = state.pendingCloudEdits;
       if (!pce) return;
       if (col === "work_orders") { pce.work_orders = true; return; }
@@ -4807,13 +4950,6 @@ ${bodyHtml}
       if (state.activeTab === "settings" && typeof renderCloudTelemetryCard === "function") {
         renderCloudTelemetryCard();
       }
-    }
-
-    function setHtmlIfChanged(el, html) {
-      if (!el) return;
-      if (el.__lastHtml === html) return;
-      el.innerHTML = html;
-      el.__lastHtml = html;
     }
 
     function snapshotPendingEditsForFlight() {
@@ -5921,8 +6057,7 @@ ${bodyHtml}
           throw err;
         }
       }
-      clearPendingAdminEditAfterCloudSync("customers", c.id);
-      markCloudSyncCompleted();
+      clearCloudEditAfterDirectSync("customers", c.id, Number(c.lastModified) || 0);
     }
 
     async function commitFirestoreWriteOpsBatched(ops, chunkSize = 400) {
@@ -6273,8 +6408,7 @@ ${bodyHtml}
         lastModified: Number(t.lastModified) || Date.now(),
         updatedAt: serverTimestamp()
       }, { merge: true });
-      clearPendingAdminEditAfterCloudSync("technicians", t.id);
-      markCloudSyncCompleted();
+      clearCloudEditAfterDirectSync("technicians", t.id, Number(t.lastModified) || 0);
     }
 
     async function cloudSaveChem(ch) {
@@ -6350,17 +6484,19 @@ ${bodyHtml}
         lastModified: Number(norm.lastModified) || Date.now(),
         updatedAt: serverTimestamp()
       }, { merge: true });
-      clearPendingAdminEditAfterCloudSync("invoices", inv.id || norm.id);
-      markCloudSyncCompleted();
+      clearCloudEditAfterDirectSync("invoices", inv.id || norm.id, Number(norm.lastModified) || 0);
     }
 
     async function cloudSaveWorkOrders() {
-      if (!state.user || !db) return;
+      if (!state.user || !db || isCloudQuotaPaused()) return;
       const uid = state.user.uid;
       const nowTs = Date.now();
+      const sortedOrders = [...(state.workOrders || [])]
+        .filter(w => w && w.id)
+        .sort((a, b) => ((Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)) || String(a.id).localeCompare(String(b.id)));
       await setDoc(doc(db, "users", uid, "backups", "desktop_state"), {
         userId: uid,
-        workOrdersJson: JSON.stringify(state.workOrders || []),
+        workOrdersJson: JSON.stringify(sortedOrders),
         updatedAtMillis: nowTs,
         updatedAt: serverTimestamp()
       }, { merge: true });
@@ -6372,9 +6508,12 @@ ${bodyHtml}
       if (!state.user || !db) return;
       const uid = state.user.uid;
       const nowTs = Date.now();
+      const sortedNotes = [...(state.routeNotes || [])]
+        .filter(n => n && n.id)
+        .sort((a, b) => ((Number(b.createdAtMillis || b.createdAt) || 0) - (Number(a.createdAtMillis || a.createdAt) || 0)) || String(a.id).localeCompare(String(b.id)));
       await setDoc(doc(db, "users", uid, "backups", "desktop_state"), {
         userId: uid,
-        routeNotesJson: JSON.stringify(state.routeNotes || []),
+        routeNotesJson: JSON.stringify(sortedNotes),
         routeNotesUpdatedAt: nowTs,
         updatedAtMillis: nowTs,
         updatedAt: serverTimestamp()
@@ -6438,35 +6577,107 @@ ${bodyHtml}
       const fallbackId = canonicalDailyReportId(r.customerId, r.serviceTimestamp || r.lastModified);
       const docId = sanitizeFirestoreId(r.id || fallbackId, "rep");
       await setDoc(doc(db, "users", uid, "service_reports", docId), buildReportCloudPayload(r, uid, docId), { merge: true });
-      clearPendingAdminEditAfterCloudSync("reports", r.id || docId);
-      markCloudSyncCompleted();
+      clearCloudEditAfterDirectSync("reports", r.id || docId, Number(r.lastModified) || 0);
+    }
+
+    function clearCloudEditAfterDirectSync(col, idStr = "", syncedTs = 0) {
+      const targetCol = col === "service_reports" ? "reports" : col;
+      const pce = state.pendingCloudEdits;
+      if (pce) {
+        if (targetCol === "work_orders" || targetCol === "route_notes" || targetCol === "stripe_config" || targetCol === "company_parameters") {
+          pce[targetCol] = false;
+        } else if (pce[targetCol] instanceof Set && idStr) {
+          const idKey = String(idStr);
+          const list = getStateCollectionArray(targetCol);
+          const latest = Array.isArray(list) ? list.find(x => x && String(x.id) === idKey) : null;
+          const latestTs = latest ? getRecordTimestamp(latest, targetCol) : 0;
+          if (!latest || syncedTs <= 0 || latestTs <= syncedTs) {
+            pce[targetCol].delete(idKey);
+          }
+        }
+      }
+      clearPendingAdminEditAfterCloudSync(targetCol, idStr);
+      if (!hasPendingCloudEdits() && !hasPendingCloudDeletes()) {
+        state.cloudSyncRetryStreak = 0;
+        markCloudSyncCompleted({ includesWorkOrders: targetCol === "work_orders" });
+      } else {
+        state.lastCloudSyncAt = Date.now();
+        recordSuccessfulSync(
+          state.localServer && state.phoneConnected ? "Phone + Firestore" : "Firestore",
+          state.lastCloudSyncAt
+        );
+      }
     }
 
     async function cloudSaveRouteStop(s) {
-      if (!state.user || !db) return;
-      const docId = sanitizeFirestoreId(s.id, "stop");
+      if (!s || !s.id) return false;
+      const idStr = String(s.id);
+      const effectiveTs = Math.max(Number(s.lastModified) || 0, Date.now());
+      s.lastModified = effectiveTs;
+      if (!state.user || !db) {
+        markCloudCollectionDirty("route_stops", idStr);
+        updateCountsAndHeader();
+        return false;
+      }
+      if (isCloudQuotaPaused()) {
+        markCloudCollectionDirty("route_stops", idStr);
+        state.lastCloudSyncError = "Cloud quota cooling down — edits saved locally";
+        updateCountsAndHeader();
+        return false;
+      }
+      const docId = sanitizeFirestoreId(idStr, "stop");
+      const activeTenantId = (typeof TenantWorkspaceManager !== "undefined" && TenantWorkspaceManager.getActiveTenantId)
+        ? TenantWorkspaceManager.getActiveTenantId()
+        : "tenant_rainbow_pools";
       const cleanStop = sanitizeGenericRuleFields(stripUndefinedAndSecrets(s));
-      await setDoc(doc(db, "users", state.user.uid, "route_stops", docId), {
-        ...cleanStop,
-        id: docId,
-        userId: state.user.uid,
-        lastModified: Number(s.lastModified) || Date.now(),
-        updatedAt: serverTimestamp()
-      }, { merge: true });
-      clearPendingAdminEditAfterCloudSync("route_stops", s.id);
-      markCloudSyncCompleted();
+      delete cleanStop.updatedAt;
+      beginSyncBadgeActivity(false);
+      try {
+        await setDoc(doc(db, "users", state.user.uid, "route_stops", docId), {
+          ...cleanStop,
+          id: docId,
+          userId: state.user.uid,
+          tenantId: String(s.tenantId || activeTenantId || "tenant_rainbow_pools").trim().slice(0, 64),
+          customerId: String(s.customerId || ""),
+          dayOfWeek: String(s.dayOfWeek || "Monday"),
+          stopOrder: Math.max(1, parseInt(s.stopOrder, 10) || 1),
+          isCompleted: Boolean(s.isCompleted),
+          completedAt: s.isCompleted ? (Number(s.completedAt) || effectiveTs) : null,
+          notes: String(s.notes || ""),
+          lastModified: effectiveTs,
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+        clearCloudEditAfterDirectSync("route_stops", idStr, effectiveTs);
+        if (docId !== idStr && state.pendingCloudEdits?.route_stops instanceof Set) {
+          state.pendingCloudEdits.route_stops.delete(docId);
+        }
+        return true;
+      } catch (err) {
+        markCloudCollectionDirty("route_stops", idStr);
+        if (!tripCloudQuotaCooldown(err)) {
+          state.lastCloudSyncError = `route_stops/${docId}: ${err?.message || "Sync interrupted"}`;
+          state.cloudSyncRetryStreak = Math.min(4, (state.cloudSyncRetryStreak || 0) + 1);
+          if (state.cloudSyncRetryStreak <= 3) {
+            const backoffMs = state.cloudSyncRetryStreak === 1 ? 3000 : state.cloudSyncRetryStreak === 2 ? 10000 : 25000;
+            scheduleImmediateCloudAutoSync("backoff-retry", backoffMs);
+          }
+        }
+        throw err;
+      } finally {
+        endSyncBadgeActivity();
+        updateCountsAndHeader();
+      }
     }
 
     async function cloudSavePoolEquipment(eq) {
       if (!state.user || !db) return;
       const docId = sanitizeFirestoreId(eq.id, "eq");
       await setDoc(doc(db, "users", state.user.uid, "pool_equipment", docId), buildPoolEquipmentCloudPayload(eq, state.user.uid, docId), { merge: true });
-      clearPendingAdminEditAfterCloudSync("pool_equipment", eq.id);
-      markCloudSyncCompleted();
+      clearCloudEditAfterDirectSync("pool_equipment", eq.id, Number(eq.lastModified) || 0);
     }
 
     async function cloudSaveWaterReading(w) {
-      if (!state.user || !db) return;
+      if (!state.user || !db || isCloudQuotaPaused()) return;
       const uid = state.user.uid;
       const docId = sanitizeFirestoreId(w.id, "chem");
       const ref = doc(db, "users", uid, "water_chemistry_readings", docId);
@@ -6474,7 +6685,7 @@ ${bodyHtml}
       const rawAlk = parseInt(w.totalAlkalinity, 10);
       const rawPh = Number(w.ph);
       const rawCl = Number(w.freeChlorine);
-      const mutablePayload = {
+      const mutableFields = {
         customerName: String(w.customerName || "").trim().slice(0, 120) || "Pool Customer",
         poolGallons: Math.max(0, Math.min(500000, Number.isFinite(rawGallons) ? rawGallons : 15000)),
         poolType: String(w.poolType || "Chlorine").trim().slice(0, 40) || "Chlorine",
@@ -6483,12 +6694,25 @@ ${bodyHtml}
         totalAlkalinity: Math.max(0, Math.min(500, Number.isFinite(rawAlk) ? rawAlk : 100)),
         technicianName: String(w.technicianName || "").trim().slice(0, 100),
         notes: String(w.notes || "").trim().slice(0, 1000),
-        statusSummary: String(w.statusSummary || "Balanced").trim().slice(0, 60),
-        updatedAt: serverTimestamp()
+        statusSummary: String(w.statusSummary || "Balanced").trim().slice(0, 60)
       };
+      const mutablePayload = { ...mutableFields, updatedAt: serverTimestamp() };
       const snap = await getDoc(ref);
       if (snap.exists()) {
-        await updateDoc(ref, mutablePayload);
+        const cur = snap.data() || {};
+        const matchesRemote =
+          String(cur.customerName || "") === mutableFields.customerName &&
+          Number(cur.poolGallons) === mutableFields.poolGallons &&
+          String(cur.poolType || "") === mutableFields.poolType &&
+          Math.abs(Number(cur.ph) - mutableFields.ph) < 0.001 &&
+          Math.abs(Number(cur.freeChlorine) - mutableFields.freeChlorine) < 0.001 &&
+          Number(cur.totalAlkalinity) === mutableFields.totalAlkalinity &&
+          String(cur.technicianName || "") === mutableFields.technicianName &&
+          String(cur.notes || "") === mutableFields.notes &&
+          String(cur.statusSummary || "") === mutableFields.statusSummary;
+        if (!matchesRemote) {
+          await updateDoc(ref, mutablePayload);
+        }
       } else {
         await setDoc(ref, {
           userId: uid,
@@ -6497,8 +6721,7 @@ ${bodyHtml}
           createdAt: serverTimestamp()
         });
       }
-      clearPendingAdminEditAfterCloudSync("water_chemistry_readings", w.id);
-      markCloudSyncCompleted();
+      clearCloudEditAfterDirectSync("water_chemistry_readings", w.id, Number(w.lastModified) || 0);
     }
 
     function isDeletedInPhoneTombstones(colName, id, tombstonesOverride = null) {
@@ -6547,8 +6770,9 @@ ${bodyHtml}
         );
       }
       if (editCol === "water_chemistry_readings") {
+        const lm = extractTimestampMillis(item.lastModified);
+        if (lm > 0) return lm;
         return Math.max(
-          extractTimestampMillis(item.lastModified),
           extractTimestampMillis(item.updatedAtMillis),
           extractTimestampMillis(item.updatedAt),
           extractTimestampMillis(item.createdAtMillis),
@@ -6568,8 +6792,10 @@ ${bodyHtml}
           extractTimestampMillis(item.createdAt)
         );
       }
+      // Prefer explicit client lastModified so Firestore serverTimestamp() clock skew never triggers a ping-pong loop
+      const explicitMod = extractTimestampMillis(item.lastModified);
+      if (explicitMod > 0) return explicitMod;
       return Math.max(
-        extractTimestampMillis(item.lastModified),
         extractTimestampMillis(item.updatedAtMillis),
         extractTimestampMillis(item.updatedAt)
       );
@@ -6723,8 +6949,31 @@ ${bodyHtml}
       return merged;
     }
 
+    function isQuotaExhaustedError(err) {
+      const msg = String(err?.code || err?.message || err || "").toLowerCase();
+      return msg.includes("resource-exhausted") || msg.includes("resource_exhausted") || msg.includes("quota exceeded");
+    }
+
+    function isCloudQuotaPaused() {
+      return Date.now() < (Number(state.cloudQuotaPausedUntil) || 0);
+    }
+
+    function tripCloudQuotaCooldown(err) {
+      if (!isQuotaExhaustedError(err)) return false;
+      state.cloudQuotaPausedUntil = Date.now() + 15 * 60 * 1000;
+      state.cloudSyncRetryStreak = 4;
+      state.lastCloudSyncError = "Cloud quota cooling down — edits saved locally";
+      if (state.cloudAutoSyncTimer) {
+        clearTimeout(state.cloudAutoSyncTimer);
+        state.cloudAutoSyncTimer = null;
+      }
+      console.warn("Firestore quota circuit breaker active for 15 minutes");
+      return true;
+    }
+
     function scheduleImmediateCloudAutoSync(reason = "edit", delayMs = 140) {
       if (!state.user || !db) return;
+      if (isCloudQuotaPaused()) return;
       const isUserEdit = reason === "edit" || reason === "manual";
       if (isUserEdit) {
         state.cloudSyncRetryStreak = 0;
@@ -6741,6 +6990,10 @@ ${bodyHtml}
 
     async function flushImmediateCloudAutoSync(notify = false) {
       if (!state.user || !db) return false;
+      if (isCloudQuotaPaused()) {
+        if (notify) toast("Cloud quota is cooling down — all edits remain safely saved on this device.");
+        return false;
+      }
       if (notify) {
         state.cloudSyncRetryStreak = 0;
       }
@@ -6787,7 +7040,6 @@ ${bodyHtml}
       state.cloudSyncing = true;
       if (notify) state.lastCloudSyncError = "";
       beginSyncBadgeActivity(Boolean(notify));
-      if (state.activeTab === "workorders") renderWorkOrders();
 
       const run = (async () => {
         try {
@@ -6901,9 +7153,11 @@ ${bodyHtml}
 
           // Re-queue ONLY the specific failed entries (never re-push items that succeeded!)
           let hasPermissionError = false;
+          let hasQuotaError = false;
           failedEntries.forEach(fe => {
             const msg = String(fe.error?.code || fe.error?.message || "").toLowerCase();
             if (msg.includes("permission")) hasPermissionError = true;
+            if (isQuotaExhaustedError(fe.error)) hasQuotaError = true;
             if (fe.col === "work_orders") pce.work_orders = true;
             else if (fe.col === "route_notes") pce.route_notes = true;
             else if (fe.col === "stripe_config") pce.stripe_config = true;
@@ -6913,19 +7167,32 @@ ${bodyHtml}
 
           const firstFail = failedEntries[0];
           const firstMsg = firstFail.error?.message || "Sync interrupted";
-          state.lastCloudSyncError = `${firstFail.col}${firstFail.id ? "/" + firstFail.id : ""}: ${firstMsg}`;
-          state.cloudSyncRetryStreak = hasPermissionError ? 4 : ((state.cloudSyncRetryStreak || 0) + 1);
+          if (hasQuotaError) {
+            tripCloudQuotaCooldown(firstFail.error);
+          } else {
+            state.lastCloudSyncError = `${firstFail.col}${firstFail.id ? "/" + firstFail.id : ""}: ${firstMsg}`;
+            state.cloudSyncRetryStreak = hasPermissionError ? 4 : ((state.cloudSyncRetryStreak || 0) + 1);
+          }
           console.warn("Firestore auto-sync isolated failure(s):", failedEntries.map(f => `${f.col}/${f.id}: ${f.error?.message}`));
 
           if (notify) {
-            toast(`Firestore sync warning (${failedEntries.length} item): ${firstMsg}`, true);
-          } else if (!hasPermissionError && state.cloudSyncRetryStreak <= 3) {
+            toast(
+              hasQuotaError
+                ? "Cloud sync paused briefly (quota cooldown) — edits saved safely locally."
+                : `Firestore sync warning (${failedEntries.length} item): ${firstMsg}`,
+              !hasQuotaError
+            );
+          } else if (!hasPermissionError && !hasQuotaError && state.cloudSyncRetryStreak <= 3) {
             // Exponential backoff for transient network blips: 5s -> 15s -> 30s
             const backoffMs = state.cloudSyncRetryStreak === 1 ? 5000 : state.cloudSyncRetryStreak === 2 ? 15000 : 30000;
             scheduleImmediateCloudAutoSync("backoff-retry", backoffMs);
           }
           return false;
         } catch (err) {
+          if (tripCloudQuotaCooldown(err)) {
+            if (notify) toast("Cloud sync paused briefly (quota cooldown) — edits saved safely locally.");
+            return false;
+          }
           state.lastCloudSyncError = err?.message || "Sync interrupted";
           state.cloudSyncRetryStreak = (state.cloudSyncRetryStreak || 0) + 1;
           console.warn("Immediate Firestore auto-sync warning:", err);
@@ -6936,7 +7203,7 @@ ${bodyHtml}
           state.cloudAutoSyncInFlight = null;
           endSyncBadgeActivity();
           updateCountsAndHeader();
-          if (state.activeTab === "workorders") renderWorkOrders();
+          if (state.activeTab === "workorders" && batch.work_orders) renderWorkOrders();
           if (state.cloudAutoSyncQueued) {
             state.cloudAutoSyncQueued = false;
             if (!state.lastCloudSyncError) {
@@ -7109,6 +7376,7 @@ ${bodyHtml}
         const ref = collection(db, ...colPath);
         const hydrateKey = `${uid}:${key}`;
         const unsub = onSnapshot(ref, snap => {
+          if (snap.metadata && snap.metadata.hasPendingWrites) return;
           const fromServer = !(snap.metadata && snap.metadata.fromCache) && state.browserOnline;
           state.cloudCollectionMeta[key] = {
             count: snap.size,
@@ -7142,7 +7410,9 @@ ${bodyHtml}
                     queuedAny = true;
                   }
                 });
-                if (queuedAny) scheduleImmediateCloudAutoSync(`seed-push-${editCol}`, 300);
+                if (queuedAny && canAutoReconcilePush(`seed:${editCol}`, String(currentLen))) {
+                  scheduleImmediateCloudAutoSync(`seed-push-${editCol}`, 300);
+                }
               }
               updateCountsAndHeader();
               return;
@@ -7153,7 +7423,7 @@ ${bodyHtml}
             state.cloudHydratedKeys.add(hydrateKey);
           }
 
-          const prevListSig = safeStableJson(currentList);
+          const prevListSig = canonicalSyncSignature(currentList);
           const newerLocalIdsToPush = [];
           state.isSampleData = false;
           state.suppressLocalAutoPush = true;
@@ -7180,7 +7450,7 @@ ${bodyHtml}
           if (key === "reports") {
             nextMergedList = deduplicateDailyServiceReports(nextMergedList);
           }
-          const nextListSig = safeStableJson(nextMergedList);
+          const nextListSig = canonicalSyncSignature(nextMergedList);
           const dataChanged = nextListSig !== prevListSig;
           state[key] = nextMergedList;
           if (!hasPendingCloudEdits()) {
@@ -7196,9 +7466,18 @@ ${bodyHtml}
             saveDraftToLocal();
           }
           state.suppressLocalAutoPush = false;
-          if (fromServer && newerLocalIdsToPush.length > 0 && state.pendingCloudEdits?.[editCol] instanceof Set) {
-            newerLocalIdsToPush.forEach(idStr => state.pendingCloudEdits[editCol].add(idStr));
-            scheduleImmediateCloudAutoSync(`reconcile-${editCol}`, 250);
+          if (fromServer && !isCloudQuotaPaused() && newerLocalIdsToPush.length > 0 && state.pendingCloudEdits?.[editCol] instanceof Set) {
+            const explicitPendingSet = state.pendingAdminEdits?.[editCol] instanceof Set ? state.pendingAdminEdits[editCol] : null;
+            const filteredPushIds = editCol === "water_chemistry_readings"
+              ? newerLocalIdsToPush.filter(idStr => explicitPendingSet && explicitPendingSet.has(idStr))
+              : newerLocalIdsToPush;
+            if (filteredPushIds.length > 0) {
+              const recSig = filteredPushIds.slice().sort().join(",");
+              if (canAutoReconcilePush(`reconcile:${editCol}`, recSig)) {
+                filteredPushIds.forEach(idStr => state.pendingCloudEdits[editCol].add(idStr));
+                scheduleImmediateCloudAutoSync(`reconcile-${editCol}`, 300);
+              }
+            }
           }
           if (dataChanged || !wasHydrated) {
             renderAll();
@@ -7211,7 +7490,9 @@ ${bodyHtml}
           }
         }, err => {
           console.warn(`Listener ${key}:`, err.message);
-          state.lastCloudSyncError = err.message || "Listener error";
+          if (!tripCloudQuotaCooldown(err)) {
+            state.lastCloudSyncError = err.message || "Listener error";
+          }
           updateCountsAndHeader();
         });
         state.unsubs.push(unsub);
@@ -7227,6 +7508,7 @@ ${bodyHtml}
 
       const desktopHydrateKey = `${uid}:desktop_state`;
       state.unsubs.push(onSnapshot(doc(db, "users", uid, "backups", "desktop_state"), snap => {
+        if (snap.metadata && snap.metadata.hasPendingWrites) return;
         const nowTs = Date.now();
         const fromServer = !(snap.metadata && snap.metadata.fromCache) && state.browserOnline;
         const wasDesktopHydrated = state.cloudHydratedKeys.has(desktopHydrateKey);
@@ -7235,12 +7517,21 @@ ${bodyHtml}
         }
         if (snap.exists()) {
           const d = snap.data() || {};
+          if (Array.isArray(d.deletedWorkOrderIds) && d.deletedWorkOrderIds.length > 0) {
+            if (!Array.isArray(state.deleted.work_orders)) state.deleted.work_orders = [];
+            d.deletedWorkOrderIds.forEach(rawDelId => {
+              const delId = String(rawDelId || "").trim();
+              if (delId && !state.deleted.work_orders.includes(delId)) {
+                state.deleted.work_orders.push(delId);
+              }
+            });
+          }
           let anyDesktopChanged = false;
           if (typeof d.workOrdersJson === "string") {
             try {
               const parsed = JSON.parse(d.workOrdersJson);
               if (Array.isArray(parsed)) {
-                const prevWoSig = safeStableJson(state.workOrders);
+                const prevWoSig = canonicalSyncSignature(state.workOrders);
                 const normalizedRemote = parsed
                   .map(normalizeWorkOrderRecord)
                   .filter(w => w && w.id && !isItemHiddenByDeletion("work_orders", w.id));
@@ -7258,11 +7549,11 @@ ${bodyHtml}
                     isCloudListener: true,
                     onNewerLocal: fromServer ? () => { hasNewerLocalWo = true; } : null
                   }
-                ).map(normalizeWorkOrderRecord);
-                const mergedJson = JSON.stringify(merged);
-                const remoteNormJson = JSON.stringify(normalizedRemote);
-                const nextWoSig = safeStableJson(merged);
-                const woChanged = nextWoSig !== prevWoSig;
+                ).map(normalizeWorkOrderRecord)
+                 .sort((a, b) => ((Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)) || String(a.id).localeCompare(String(b.id)));
+                const mergedSig = canonicalSyncSignature(merged);
+                const remoteNormSig = canonicalSyncSignature(normalizedRemote);
+                const woChanged = mergedSig !== prevWoSig;
                 state.suppressLocalAutoPush = true;
                 state.workOrders = merged;
                 state.lastWorkOrdersSyncSource = !fromServer
@@ -7284,7 +7575,8 @@ ${bodyHtml}
                   saveDraftToLocal();
                 }
                 state.suppressLocalAutoPush = false;
-                if (fromServer && hasNewerLocalWo && mergedJson !== remoteNormJson) {
+                if (fromServer && hasNewerLocalWo && mergedSig !== remoteNormSig &&
+                    canAutoReconcilePush("desktop_state:work_orders", mergedSig)) {
                   cloudSaveWorkOrders().catch(() => {});
                 } else if (fromServer && !hasNewerLocalWo) {
                   clearPendingAdminEditAfterCloudSync("work_orders");
@@ -7298,7 +7590,7 @@ ${bodyHtml}
             try {
               const parsedNotes = JSON.parse(d.routeNotesJson);
               if (Array.isArray(parsedNotes)) {
-                const prevNotesSig = safeStableJson(state.routeNotes);
+                const prevNotesSig = canonicalSyncSignature(state.routeNotes);
                 const normalizedNotes = parsedNotes
                   .filter(n => n && n.id && n.message && !isItemHiddenByDeletion("route_notes", n.id));
                 let hasNewerLocalNotes = false;
@@ -7315,13 +7607,10 @@ ${bodyHtml}
                     isCloudListener: true,
                     onNewerLocal: fromServer ? () => { hasNewerLocalNotes = true; } : null
                   }
-                ).sort((a, b) => (Number(b.createdAtMillis || b.createdAt) || 0) - (Number(a.createdAtMillis || a.createdAt) || 0));
-                const mergedNotesJson = JSON.stringify(mergedNotes);
-                const remoteNotesNormJson = JSON.stringify(
-                  [...normalizedNotes].sort((a, b) => (Number(b.createdAtMillis || b.createdAt) || 0) - (Number(a.createdAtMillis || a.createdAt) || 0))
-                );
-                const nextNotesSig = safeStableJson(mergedNotes);
-                const notesChanged = nextNotesSig !== prevNotesSig;
+                ).sort((a, b) => ((Number(b.createdAtMillis || b.createdAt) || 0) - (Number(a.createdAtMillis || a.createdAt) || 0)) || String(a.id).localeCompare(String(b.id)));
+                const mergedNotesSig = canonicalSyncSignature(mergedNotes);
+                const remoteNotesNormSig = canonicalSyncSignature(normalizedNotes);
+                const notesChanged = mergedNotesSig !== prevNotesSig;
                 state.suppressLocalAutoPush = true;
                 state.routeNotes = mergedNotes;
                 if (notesChanged || !wasDesktopHydrated) {
@@ -7334,7 +7623,8 @@ ${bodyHtml}
                   saveDraftToLocal();
                 }
                 state.suppressLocalAutoPush = false;
-                if (fromServer && hasNewerLocalNotes && mergedNotesJson !== remoteNotesNormJson) {
+                if (fromServer && hasNewerLocalNotes && mergedNotesSig !== remoteNotesNormSig &&
+                    canAutoReconcilePush("desktop_state:route_notes", mergedNotesSig)) {
                   cloudSaveRouteNotes().catch(() => {});
                 } else if (fromServer && !hasNewerLocalNotes) {
                   clearPendingAdminEditAfterCloudSync("route_notes");
@@ -7359,8 +7649,10 @@ ${bodyHtml}
             recordSuccessfulSync("Firestore", nowTs);
           }
           if (fromServer && ((state.workOrders && state.workOrders.length > 0) || (state.routeNotes && state.routeNotes.length > 0))) {
-            cloudSaveWorkOrders().catch(() => {});
-            cloudSaveRouteNotes().catch(() => {});
+            if (canAutoReconcilePush("desktop_state:seed", String((state.workOrders?.length || 0) + (state.routeNotes?.length || 0)))) {
+              cloudSaveWorkOrders().catch(() => {});
+              cloudSaveRouteNotes().catch(() => {});
+            }
           } else if (!wasDesktopHydrated) {
             renderWorkOrders();
             updateCountsAndHeader();
@@ -7375,6 +7667,7 @@ ${bodyHtml}
 
       const stripeHydrateKey = `${uid}:stripe_config`;
       state.unsubs.push(onSnapshot(doc(db, "users", uid, "stripe_config", "1"), snap => {
+        if (snap.metadata && snap.metadata.hasPendingWrites) return;
         const fromServer = !(snap.metadata && snap.metadata.fromCache) && state.browserOnline;
         const wasStripeHydrated = state.cloudHydratedKeys.has(stripeHydrateKey);
         if (fromServer) state.cloudHydratedKeys.add(stripeHydrateKey);
@@ -7397,7 +7690,7 @@ ${bodyHtml}
               secretKey: String(remote.secretKey || state.stripeConfig?.secretKey || ""),
               id: 1
             };
-            const stripeChanged = safeStableJson(nextStripe) !== safeStableJson(state.stripeConfig);
+            const stripeChanged = canonicalSyncSignature(nextStripe) !== canonicalSyncSignature(state.stripeConfig);
             state.suppressLocalAutoPush = true;
             state.stripeConfig = nextStripe;
             if (stripeChanged || !wasStripeHydrated) {
@@ -7417,21 +7710,22 @@ ${bodyHtml}
             editCol: "stripe_config",
             isPendingLocal: isPendingCloudStripe,
             isPendingCloud: isPendingCloudStripe
-          })) {
+          }) && canAutoReconcilePush("reconcile:stripe_config", `${localTs}:${remoteTs}`)) {
             state.pendingCloudEdits.stripe_config = true;
-            scheduleImmediateCloudAutoSync("reconcile-stripe", 250);
+            scheduleImmediateCloudAutoSync("reconcile-stripe", 300);
           }
         } else if (fromServer && shouldPushLocalRecordToRemote(state.stripeConfig, null, {
           editCol: "stripe_config",
           isPendingLocal: isPendingCloudStripe,
           isPendingCloud: isPendingCloudStripe
-        })) {
+        }) && canAutoReconcilePush("reconcile:stripe_config_create", "1")) {
           state.pendingCloudEdits.stripe_config = true;
-          scheduleImmediateCloudAutoSync("reconcile-stripe-create", 250);
+          scheduleImmediateCloudAutoSync("reconcile-stripe-create", 300);
         }
       }));
       const paramsHydrateKey = `${uid}:company_parameters`;
       state.unsubs.push(onSnapshot(doc(db, "users", uid, "settings", "chemical_parameters"), snap => {
+        if (snap.metadata && snap.metadata.hasPendingWrites) return;
         const fromServer = !(snap.metadata && snap.metadata.fromCache) && state.browserOnline;
         const wasParamsHydrated = state.cloudHydratedKeys.has(paramsHydrateKey);
         if (fromServer) state.cloudHydratedKeys.add(paramsHydrateKey);
@@ -7445,16 +7739,16 @@ ${bodyHtml}
           }
           // Only push local parameters when strictly newer than server (never ping-pong equal timestamps!)
           if (localTs > remoteTs && (hasPendingLocalParams || localTs > 0)) {
-            if (fromServer) {
+            if (fromServer && canAutoReconcilePush("reconcile:company_parameters", `${localTs}:${remoteTs}`)) {
               markCloudCollectionDirty("company_parameters");
-              scheduleImmediateCloudAutoSync("params-local-newer", 200);
+              scheduleImmediateCloudAutoSync("params-local-newer", 300);
             }
             return;
           }
           if (!fromServer && localTs > 0 && remoteTs <= localTs) {
             return;
           }
-          const paramsChanged = safeStableJson(incoming) !== safeStableJson(state.companyParameters);
+          const paramsChanged = canonicalSyncSignature(incoming) !== canonicalSyncSignature(state.companyParameters);
           state.suppressLocalAutoPush = true;
           state.companyParameters = incoming;
           if (paramsChanged || !wasParamsHydrated) {
@@ -7469,9 +7763,9 @@ ${bodyHtml}
             if (state.activeTab === "chemicals") populateChemicalParamsForm();
           }
           state.suppressLocalAutoPush = false;
-        } else if (fromServer && localTs > 0) {
+        } else if (fromServer && localTs > 0 && canAutoReconcilePush("reconcile:company_parameters_seed", String(localTs))) {
           markCloudCollectionDirty("company_parameters");
-          scheduleImmediateCloudAutoSync("params-seed-cloud", 200);
+          scheduleImmediateCloudAutoSync("params-seed-cloud", 300);
         }
       }));
 
@@ -9158,6 +9452,84 @@ ${bodyHtml}
       return ph + tempFactor + caFactor + alkFactor - tdsFactor;
     }
 
+    function computeCustomerWaterHealth(customer) {
+      if (!customer) return { score: 82, grade: "B", tier: "WATCH", pillCls: "health-b", hasData: false, lsi: null, reason: "No chemistry log yet" };
+      const reps = state.reports
+        .filter(r => r.customerId === customer.id)
+        .sort((a, b) => (Number(b.serviceTimestamp) || 0) - (Number(a.serviceTimestamp) || 0));
+      const latest = reps[0];
+      if (!latest) {
+        return { score: 82, grade: "B", tier: "WATCH", pillCls: "health-b", hasData: false, lsi: null, reason: "Awaiting baseline chemistry log" };
+      }
+      let score = 100;
+      const issues = [];
+      const lsi = computeExactAppLsi(latest);
+      const absLsi = Math.abs(lsi);
+      if (absLsi > 0.60) {
+        score -= 22;
+        issues.push(lsi < 0 ? "Corrosive LSI" : "Scaling LSI");
+      } else if (absLsi > 0.30) {
+        score -= 10;
+        issues.push(lsi < 0 ? "Slightly Corrosive" : "Slightly Scaling");
+      }
+      const fc = Number(latest.freeChlorine ?? 3.0);
+      if (fc < 1.0) { score -= 25; issues.push(`Low Cl (${fc} ppm)`); }
+      else if (fc < 2.0) { score -= 12; issues.push("FC below 2.0 ppm"); }
+      else if (fc > 8.0) { score -= 8; issues.push("High Cl"); }
+      const ph = Number(latest.pH ?? 7.4);
+      if (ph < 7.0 || ph > 8.0) { score -= 18; issues.push(`pH ${ph} out of range`); }
+      else if (ph < 7.2 || ph > 7.8) { score -= 8; issues.push(`pH drift (${ph})`); }
+      const clarity = String(latest.waterClarity || "").toLowerCase();
+      if (clarity.includes("algae") || clarity.includes("green")) { score -= 30; issues.push("Algae Alert"); }
+      else if (clarity.includes("cloudy")) { score -= 14; issues.push("Cloudy Water"); }
+      const daysSince = Math.floor(Math.max(0, Date.now() - (Number(latest.serviceTimestamp) || Date.now())) / 86400000);
+      if (daysSince > 14) { score -= 14; issues.push(`${daysSince}d overdue test`); }
+      else if (daysSince > 9) { score -= 6; }
+      const clamped = Math.max(20, Math.min(100, Math.round(score)));
+      const grade = clamped >= 90 ? "A" : clamped >= 80 ? "B" : clamped >= 70 ? "C" : clamped >= 60 ? "D" : "F";
+      const tier = clamped >= 85 ? "PRISTINE" : clamped >= 70 ? "WATCH" : "ATTENTION";
+      const pillCls = grade === "A" ? "health-a" : grade === "B" ? "health-b" : grade === "C" ? "health-c" : "health-d";
+      return { score: clamped, grade, tier, pillCls, hasData: true, lsi, reason: issues[0] || "Balanced sparkling water" };
+    }
+
+    function computeTodayTruckChemLoadout(dayName) {
+      const activeDay = dayName || "Monday";
+      const stops = state.customers.filter(c => c.isActive !== false && (c.serviceDayOfWeek || "Monday").toLowerCase() === activeDay.toLowerCase());
+      let clOz = 0, acidOz = 0, tabs = 0, gatesReady = 0;
+      stops.forEach(c => {
+        if (String(c.gateCode || "").trim()) gatesReady += 1;
+        if (getWebStopCompletion(c, activeDay).isCheckedOff) return;
+        const recent = state.reports.filter(r => r.customerId === c.id).sort((a, b) => (b.serviceTimestamp || 0) - (a.serviceTimestamp || 0)).slice(0, 3);
+        const isSalt = String(c.poolType || "").toLowerCase().includes("salt");
+        if (recent.length) {
+          clOz += Math.max(32, recent.reduce((s, r) => s + (Number(r.liquidChlorineOz) || 0), 0) / recent.length);
+          acidOz += Math.max(8, recent.reduce((s, r) => s + (Number(r.muriaticAcidOz) || 0), 0) / recent.length);
+          if (!isSalt) tabs += Math.max(1, Math.round(recent.reduce((s, r) => s + (Number(r.trichlorTabsCount) || 0), 0) / recent.length));
+        } else {
+          const scale = Math.max(8000, Number(c.poolGallons) || 15000) / 15000;
+          clOz += (isSalt ? 24 : 64) * scale;
+          acidOz += 16 * scale;
+          if (!isSalt) tabs += 2;
+        }
+      });
+      return {
+        stopsCount: stops.length,
+        gatesReady,
+        clGal: Math.round(((clOz * 1.15) / 128) * 10) / 10,
+        acidGal: Math.round(((acidOz * 1.15) / 128) * 10) / 10,
+        tabs
+      };
+    }
+
+    window.__jumpToCustHealthFilter = () => {
+      const sel = document.getElementById("cust-type-filter");
+      if (sel) sel.value = "ATTENTION";
+      const st = document.getElementById("cust-status-filter");
+      if (st) st.value = "ACTIVE";
+      renderCustomers();
+      window.switchTab("customers");
+    };
+
     window.__jumpFromKpi = (tab, filterVal = null) => {
       if (!isWebAdminSession() && !FIELD_TECH_ALLOWED_TABS.has(tab)) {
         requireAdminAccess("Admin & Financial views");
@@ -9332,11 +9704,24 @@ ${bodyHtml}
           : "No successful cloud or phone sync recorded yet — Click to sync now";
       }
 
+      const mobileSyncDot = document.getElementById("mobile-sync-dot");
+      const sidebarMobileSyncStatus = document.getElementById("sidebar-mobile-sync-status");
+      const isCompactMobile = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(max-width: 768px)").matches;
       const setSyncBadge = (cls, text, title, cursor = "default") => {
         if (badge && badge.className !== cls) badge.className = cls;
         if (badge && badge.style.cursor !== cursor) badge.style.cursor = cursor;
         if (badge && badge.title !== title) badge.title = title;
         if (badgeText && badgeText.textContent !== text) badgeText.textContent = text;
+        if (mobileSyncDot) {
+          const dotState = cls.includes("badge-online") ? "is-online" : cls.includes("badge-warn") ? "is-warn" : "is-local";
+          const nextDotCls = `mobile-sync-dot ${dotState}`;
+          if (mobileSyncDot.className !== nextDotCls) mobileSyncDot.className = nextDotCls;
+          const nextTip = `${text}${effectiveLastSyncAt > 0 ? ` • ${lastSyncFormatted}` : ""}`;
+          if (mobileSyncDot.title !== nextTip) mobileSyncDot.title = nextTip;
+        }
+        if (sidebarMobileSyncStatus && sidebarMobileSyncStatus.textContent !== text) {
+          sidebarMobileSyncStatus.textContent = text;
+        }
       };
       const showActiveSync = Boolean(state.showSyncingBadge && (state.phonePushInFlight || state.cloudSyncing));
 
@@ -9455,7 +9840,7 @@ ${bodyHtml}
           userLabel.classList.remove("hidden");
           userLabel.textContent = browserOffline ? "IndexedDB offline-first active" : "Phone Wi-Fi offline — auto-reconnecting...";
           authBtn.classList.toggle("hidden", !auth || onPrivateLan);
-          if (auth && !onPrivateLan) authBtn.textContent = "Sign in with Google";
+          if (auth && !onPrivateLan) authBtn.textContent = isCompactMobile ? "Sign In" : "Sign in with Google";
           pushBtn.classList.add("hidden");
         } else {
           setSyncBadge(
@@ -9467,7 +9852,7 @@ ${bodyHtml}
           userLabel.classList.remove("hidden");
           userLabel.textContent = "IndexedDB offline-first active";
           authBtn.classList.remove("hidden");
-          authBtn.textContent = "Sign in with Google";
+          authBtn.textContent = isCompactMobile ? "Sign In" : "Sign in with Google";
           pushBtn.classList.remove("hidden");
         }
         pullBackupBtn.classList.add("hidden");
@@ -9507,10 +9892,13 @@ ${bodyHtml}
       }
 
       if (offlineBanner) {
+        const onLocalPhoneOriginBanner = state.localServer || isLocalPhoneOrigin();
+        const isAuthOnlyOfflineBanner = !browserOffline && !(onLocalPhoneOriginBanner && !state.phoneConnected) && !state.user;
         const showOfflineBanner = offlineFirstActive && !state.offlineBannerDismissed;
         offlineBanner.classList.toggle("hidden", !showOfflineBanner);
+        offlineBanner.classList.toggle("offline-banner-auth-only", isAuthOnlyOfflineBanner);
         if (showOfflineBanner) {
-          const onLocalPhoneOrigin = state.localServer || isLocalPhoneOrigin();
+          const onLocalPhoneOrigin = onLocalPhoneOriginBanner;
           if (offlineBannerTitle) {
             offlineBannerTitle.textContent = browserOffline
               ? "Offline Mode (IndexedDB)"
@@ -9671,6 +10059,28 @@ ${bodyHtml}
         </div>
       `;
       setHtmlIfChanged(document.getElementById("dashboard-ops-pulse"), opsPulseHtml);
+
+      const healthScores = activeCusts.map(c => computeCustomerWaterHealth(c));
+      const avgFleetHealth = healthScores.length ? Math.round(healthScores.reduce((s, h) => s + h.score, 0) / healthScores.length) : 100;
+      const chemAlertPools = healthScores.filter(h => h.tier === "ATTENTION").length;
+      const loadout = computeTodayTruckChemLoadout(activeDayName);
+      const briefingHtml = `
+        <div class="dash-briefing-metrics">
+          <span class="dash-briefing-chip" role="button" tabindex="0" onclick="${chemAlertPools > 0 ? "window.__jumpToCustHealthFilter()" : "window.__jumpFromKpi('customers','ACTIVE')"}" title="Inspect Fleet Water Health Scores">
+            <span class="health-pill ${avgFleetHealth >= 85 ? "health-a" : avgFleetHealth >= 75 ? "health-b" : "health-c"}">${avgFleetHealth}/100</span>
+            <span>Fleet Water Health${chemAlertPools > 0 ? ` • <strong style="color:var(--rose-600);">${chemAlertPools} chem alert${chemAlertPools === 1 ? "" : "s"}</strong>` : " • Balanced"}</span>
+          </span>
+          <span class="dash-briefing-chip" role="button" tabindex="0" onclick="window.__jumpToRouteDay('${activeDayName}')" title="Estimated Truck Chemical Loadout remaining for ${activeDayName} (+15% UV buffer)">
+            <span>${activeDayName} Truck Loadout: <strong>~${loadout.clGal}g Cl</strong> &bull; <strong>~${loadout.acidGal}g Acid</strong> &bull; <strong>${loadout.tabs} tabs</strong></span>
+          </span>
+          <span class="kpi-sub">Gates Ready: <strong>${loadout.gatesReady}/${loadout.stopsCount}</strong></span>
+        </div>
+        <div class="actions-row" style="gap:6px;">
+          ${unsentReportsCount > 0 ? `<button type="button" class="btn btn-sm sr-btn-gold" onclick="document.getElementById('btn-bulk-send-unsent-reports')?.click()">Email ${unsentReportsCount} Ready Report${unsentReportsCount === 1 ? "" : "s"}</button>` : ""}
+          ${overdueInvs.length > 0 ? `<button type="button" class="btn btn-sm btn-danger" onclick="window.__jumpFromKpi('invoices','OVERDUE')">Collect ${overdueInvs.length} Overdue</button>` : ""}
+        </div>
+      `;
+      setHtmlIfChanged(document.getElementById("dashboard-fleet-briefing"), briefingHtml);
 
       const nextKpisHtml = `
         <div class="kpi-card kpi-clickable" role="button" tabindex="0" data-kpi-jump="customers" onclick="window.__jumpFromKpi('customers','ACTIVE')" title="Click to open Active Pool Accounts">
@@ -9968,7 +10378,11 @@ ${bodyHtml}
         if (stF === "ACTIVE" && c.isActive === false) continue;
         if (stF === "INACTIVE" && c.isActive !== false) continue;
         if (dayF !== "ALL" && (c.serviceDayOfWeek || "Monday") !== dayF) continue;
-        if (typeF !== "ALL" && (c.poolType || "Chlorine") !== typeF) continue;
+        if (typeF === "ATTENTION") {
+          if (computeCustomerWaterHealth(c).tier !== "ATTENTION") continue;
+        } else if (typeF !== "ALL" && (c.poolType || "Chlorine") !== typeF) {
+          continue;
+        }
         if (qTokens.length && !matchesAllSearchTokens(entry.haystack, qTokens)) continue;
         list.push(c);
       }
@@ -10005,6 +10419,7 @@ ${bodyHtml}
             const poolBadgeCls = c.poolType === "Saltwater" ? "badge-local" : c.poolType === "Mineral" ? "badge-indigo" : "badge-local";
             const avatarPalette = palettes[idx % palettes.length];
             const gmaps = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(c.address || `${c.latitude},${c.longitude}`)}`;
+            const health = computeCustomerWaterHealth(c);
             return `
             <div class="customer-card ${c.isActive === false ? "is-inactive" : ""}" role="button" tabindex="0"
               onclick="window.__openCustomer360('${escJsAttr(c.id)}')"
@@ -10025,6 +10440,7 @@ ${bodyHtml}
               <div class="customer-card-meta">
                 <span class="badge badge-local" style="padding:2.5px 8px;font-size:10.5px;">#${esc(c.stopOrder)} • ${esc(c.serviceDayOfWeek)}</span>
                 <span class="badge ${poolBadgeCls}" style="padding:2.5px 8px;font-size:10.5px;">${esc(c.poolType || "Chlorine")} • ${Number(c.poolGallons || 0).toLocaleString()}g</span>
+                ${health.hasData ? `<span class="health-pill ${health.pillCls}" title="${esc(health.reason)}">${health.grade} • ${health.score}</span>` : ""}
                 <span class="kpi-sub" style="font-size:11.5px;font-weight:700;">${esc(c.assignedTechnician || "Unassigned")}</span>
                 <span class="kpi-sub" style="font-size:11.5px;">Gate: <strong class="mono">${esc(c.gateCode || "Open")}</strong></span>
                 ${c.petWarning ? `<span class="badge badge-warn" style="padding:2px 7px;font-size:10px;">Pet: ${esc(c.petWarning)}</span>` : ""}
@@ -10046,6 +10462,7 @@ ${bodyHtml}
           custTbody.innerHTML = list.length ? list.map((c, idx) => {
             const poolBadgeCls = c.poolType === "Saltwater" ? "badge-local" : c.poolType === "Mineral" ? "badge-indigo" : "badge-local";
             const avatarPalette = palettes[idx % palettes.length];
+            const health = computeCustomerWaterHealth(c);
             return `
             <tr class="customer-row-clickable" role="button" tabindex="0"
               onclick="window.__openCustomer360('${escJsAttr(c.id)}')"
@@ -10057,7 +10474,7 @@ ${bodyHtml}
                 <div style="display:flex;align-items:center;gap:10px;">
                   <span class="cust-avatar" style="background:${avatarPalette};">${esc(getInitials(c.name))}</span>
                   <div>
-                    <span class="link-btn" style="white-space:nowrap;"><strong>${esc(c.name)}</strong></span> ${c.isActive === false ? '<span class="badge badge-danger">Inactive</span>' : ''}
+                    <span class="link-btn" style="white-space:nowrap;"><strong>${esc(c.name)}</strong></span> ${health.hasData ? `<span class="health-pill ${health.pillCls}" title="${esc(health.reason)}">${health.grade} ${health.score}</span>` : ""} ${c.isActive === false ? '<span class="badge badge-danger">Inactive</span>' : ''}
                     <div class="kpi-sub" style="white-space:nowrap;">${esc(c.phone)} • ${esc(c.email)}</div>
                   </div>
                 </div>
@@ -10638,7 +11055,7 @@ ${bodyHtml}
 
         <div class="actions-row" style="margin-bottom:14px;">
           <button class="btn btn-sm btn-cyan" onclick="closeAndRun(() => window.__quickReportForCustomer('${escJsAttr(c.id)}'))">+ Log Service Report</button>
-          <button class="btn btn-sm btn-primary" onclick="window.__toggleStopDone('${escJsAttr(c.id)}'); window.__openCustomer360('${escJsAttr(c.id)}')">${stopStatus.isCheckedOff ? "&#10003; Checked Off (Undo)" : "&#10003; Check Off Stop"}</button>
+          <button class="btn btn-sm btn-primary" onclick="window.__toggleStopDone('${escJsAttr(c.id)}', '${escJsAttr(c.serviceDayOfWeek || "")}'); window.__openCustomer360('${escJsAttr(c.id)}')">${stopStatus.isCheckedOff ? "&#10003; Checked Off (Undo)" : "&#10003; Check Off Stop"}</button>
           ${isAdmin ? `<button class="btn btn-sm btn-primary" onclick="closeAndRun(() => window.__editCustomer('${escJsAttr(c.id)}'))">Edit Profile</button>` : ""}
           ${isAdmin ? `<button class="btn btn-sm" onclick="closeAndRun(() => window.__quickInvoiceForCustomer('${escJsAttr(c.id)}', { returnCustomerId: '${escJsAttr(c.id)}' }))">+ Invoice</button>` : ""}
           ${isAdmin ? `<button class="btn btn-sm btn-emerald" onclick="closeAndRun(() => window.__openIntelligentEstimator({ customerId: '${escJsAttr(c.id)}' }))">+ Repair Estimate</button>` : ""}
@@ -12214,10 +12631,11 @@ ${bodyHtml}
       const targetDay = String(dayName || c.serviceDayOfWeek || state.calendarSelectedDay || "Monday").trim();
       const currentlyDone = getWebStopCompletion(c, targetDay).isCheckedOff;
       const nextDone = !currentlyDone;
+      const existingMatches = state.routeStops.filter(s => s && s.customerId === c.id);
       let stop =
-        state.routeStops.find(s => s.customerId === c.id && String(s.dayOfWeek || "").toLowerCase() === targetDay.toLowerCase()) ||
-        state.routeStops.find(s => s.customerId === c.id);
-      const now = Date.now();
+        existingMatches.find(s => String(s.dayOfWeek || "").toLowerCase() === targetDay.toLowerCase()) ||
+        existingMatches[0];
+      const now = adminNow(stop?.lastModified || 0);
       if (!stop) {
         stop = {
           id: `stop_${c.id}`,
@@ -12236,9 +12654,24 @@ ${bodyHtml}
         stop.completedAt = nextDone ? now : null;
         stop.lastModified = now;
       }
+      clearQueuedDeletion("route_stops", stop.id);
       flushDispatchBoardUpdate();
-      await cloudSaveRouteStop(stop).catch(() => {});
-      toast(nextDone ? `${c.name} marked Done.` : `${c.name} marked Pending.`);
+      if (state.user && db) {
+        if (state.cloudAutoSyncTimer && !hasOtherPendingCloudEditsExcept("route_stops")) {
+          clearTimeout(state.cloudAutoSyncTimer);
+          state.cloudAutoSyncTimer = null;
+        }
+        try {
+          const ok = await cloudSaveRouteStop(stop);
+          toast(ok
+            ? (nextDone ? `${c.name} marked Done ✓` : `${c.name} marked Pending.`)
+            : `${c.name} saved locally — Firestore retry queued.`, !ok);
+        } catch (err) {
+          toast(`${c.name} saved locally — Firestore retry queued (${err?.message || "network"})`, true);
+        }
+      } else {
+        toast(nextDone ? `${c.name} marked Done.` : `${c.name} marked Pending.`);
+      }
     };
 
     // High-Performance 60fps GPU Pointer-Event Drag-and-Drop + Smooth Auto-Scroll Engine
@@ -13834,6 +14267,28 @@ ${bodyHtml}
     });
     document.getElementById("btn-dcal-fullscreen")?.addEventListener("click", () => {
       window.__dcalToggleFullscreen();
+    });
+    document.getElementById("btn-dcal-mobile-tools")?.addEventListener("click", () => {
+      const wrap = document.getElementById("routes-calendar-subview");
+      const btn = document.getElementById("btn-dcal-mobile-tools");
+      if (!wrap) return;
+      const open = wrap.classList.toggle("dcal-mobile-tools-open");
+      if (btn) {
+        btn.setAttribute("aria-expanded", String(open));
+        btn.innerHTML = open ? "&#10005; Hide" : "&#9881; Filters";
+      }
+    });
+    document.getElementById("mobile-sync-dot")?.addEventListener("click", () => {
+      document.getElementById("sync-badge")?.click();
+    });
+    document.getElementById("btn-mobile-drawer-theme")?.addEventListener("click", () => {
+      document.getElementById("btn-theme-toggle")?.click();
+    });
+    document.getElementById("btn-mobile-drawer-backup")?.addEventListener("click", () => {
+      document.getElementById("btn-export-json")?.click();
+    });
+    document.getElementById("btn-mobile-drawer-lock")?.addEventListener("click", () => {
+      document.getElementById("btn-lock-portal")?.click();
     });
     document.addEventListener("keydown", (ev) => {
       if (ev.key !== "Escape") return;
@@ -15776,62 +16231,105 @@ ${bodyHtml}
       const companyName = esc(brand.companyName);
       const safePhone = esc(brand.phone || "(813) 701-4485");
       const safeEmail = esc(brand.email || "Robert.Offenbacker@gmail.com");
-      const dt = new Date(rep.completedAt || w.lastModified || Date.now()).toLocaleString();
+      const ts = Number(rep.completedAt || w.lastModified || Date.now());
+      const dt = new Date(ts).toLocaleString("en-US", {
+        month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit"
+      });
+      const rawStatus = String(w.status || "OPEN").trim().toUpperCase().replace(/\s+/g, "_");
+      const statusLabel = ({
+        OPEN: "Open",
+        SCHEDULED: "Scheduled",
+        IN_PROGRESS: "In Progress",
+        COMPLETED: "Completed",
+        BILLED: "Billed",
+        ARCHIVED: "Archived"
+      })[rawStatus] || rawStatus.replace(/_/g, " ").replace(/\b\w/g, ch => ch.toUpperCase());
+      const statusColor = rawStatus === "COMPLETED" || rawStatus === "BILLED"
+        ? "#047857"
+        : rawStatus === "IN_PROGRESS"
+          ? "#0369a1"
+          : "#b45309";
+      const statusBg = rawStatus === "COMPLETED" || rawStatus === "BILLED"
+        ? "#d1fae5"
+        : rawStatus === "IN_PROGRESS"
+          ? "#e0f2fe"
+          : "#fef3c7";
+      const cleanRef = String(rep.id || w.id || "").replace(/[^a-zA-Z0-9]/g, "").slice(-6).toUpperCase() || "REPORT";
       const photosHtml = rep.photos.map((src, i) => {
         const cleanSrc = safeImageSrc(src);
         if (!cleanSrc) return "";
         return `
-        <div style="display:inline-block;margin:6px;vertical-align:top;">
-          <img src="${esc(cleanSrc)}" alt="Repair Photo ${i + 1}" style="width:220px;max-width:100%;height:150px;object-fit:cover;border-radius:10px;border:1px solid #cbd5e1;" />
+        <div style="margin:0 0 12px 0;">
+          <img src="${esc(cleanSrc)}" alt="Repair Photo ${i + 1}" style="display:block;width:100%;max-width:100%;height:auto;max-height:260px;object-fit:cover;border-radius:10px;border:1px solid #cbd5e1;" />
           <div style="font-size:11px;color:#475569;margin-top:4px;text-align:center;">Photo Proof #${i + 1}</div>
         </div>
       `;
       }).join("");
-      return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${companyName} — Repair Report</title></head><body style="margin:0;padding:18px;background:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a;">
-        <div style="max-width:640px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #cbd5e1;">
-          <div style="background:linear-gradient(135deg,${brand.secondaryHex},${brand.primaryHex});padding:22px 24px;color:#ffffff;border-bottom:4px solid ${brand.accentHex};">
-            <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:10px;">
-              <tr>
-                <td style="vertical-align:middle;padding-right:12px;">${brand.buildLogoBadge(44)}</td>
-                <td style="vertical-align:middle;">
-                  <div style="font-size:15px;font-weight:900;color:#ffffff;">${companyName}</div>
-                  <div style="font-size:11px;font-weight:800;letter-spacing:1.1px;color:#bae6fd;text-transform:uppercase;">Repair &amp; Work Order Report</div>
-                </td>
-              </tr>
-            </table>
-            <h2 style="margin:4px 0 4px;font-size:20px;">${esc(w.category)} &mdash; ${esc(w.status)}</h2>
-            <div style="font-size:13px;color:#e0f2fe;">${esc(w.customerName)} &bull; Report ID: ${esc(rep.id)}</div>
-          </div>
-          <div style="padding:20px 24px;">
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:separate;border-spacing:0;background:#f8fafc;border-radius:10px;border:1px solid #e2e8f0;margin-bottom:18px;">
-              <tr>
-                <td style="padding:12px 16px 12px 14px;vertical-align:top;width:30%;border-right:1px solid #e2e8f0;">
-                  <div style="font-size:10px;line-height:1.3;letter-spacing:0.6px;color:#64748b;font-weight:700;text-transform:uppercase;margin-bottom:4px;">COMPLETED BY</div>
-                  <div style="font-size:14px;line-height:1.35;font-weight:700;color:#0f172a;">${esc(rep.technicianName)}</div>
-                </td>
-                <td style="padding:12px 16px;vertical-align:top;width:48%;border-right:1px solid #e2e8f0;">
-                  <div style="font-size:10px;line-height:1.3;letter-spacing:0.6px;color:#64748b;font-weight:700;text-transform:uppercase;margin-bottom:4px;">DATE &amp; TIME</div>
-                  <div style="font-size:14px;line-height:1.35;font-weight:700;color:#0f172a;">${esc(dt)}</div>
-                </td>
-                <td style="padding:12px 14px 12px 16px;vertical-align:top;width:22%;">
-                  <div style="font-size:10px;line-height:1.3;letter-spacing:0.6px;color:#64748b;font-weight:700;text-transform:uppercase;margin-bottom:4px;">PHOTOS</div>
-                  <div style="font-size:14px;line-height:1.35;font-weight:800;color:${brand.primaryHex};">${rep.photos.length} attached</div>
-                </td>
-              </tr>
-            </table>
-            <div style="margin-bottom:14px;">
-              <div style="font-size:12px;font-weight:800;color:${brand.primaryHex};text-transform:uppercase;margin-bottom:4px;">Work Performed &amp; Diagnosis</div>
-              <div style="font-size:14px;line-height:1.5;background:#f0f9ff;padding:12px;border-radius:10px;border-left:4px solid ${brand.primaryHex};">${esc(rep.workPerformed || "Pending repair documentation.")}</div>
-            </div>
-            ${rep.partsReplaced ? `<div style="margin-bottom:14px;"><div style="font-size:12px;font-weight:800;color:${brand.primaryHex};text-transform:uppercase;margin-bottom:4px;">Parts &amp; Materials Replaced</div><div style="font-size:14px;line-height:1.5;background:#f8fafc;padding:10px 12px;border-radius:10px;border:1px solid #e2e8f0;">${esc(rep.partsReplaced)}</div></div>` : ""}
-            <div style="margin-bottom:14px;font-size:13px;font-weight:700;color:${rep.equipmentTested ? "#047857" : "#475569"};">${rep.equipmentTested ? "&#10003; Equipment pressure-tested &amp; verified safe on departure" : "&#9745; Equipment inspection recorded"}</div>
-            ${photosHtml ? `<div style="margin-top:14px;"><div style="font-size:12px;font-weight:800;color:${brand.primaryHex};text-transform:uppercase;margin-bottom:8px;">Repair Completion Photos (${rep.photos.length})</div><div>${photosHtml}</div></div>` : ""}
-            <hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0;"/>
-            <div style="font-size:12px;color:#475569;font-weight:700;">${companyName}${brand.addressLine ? ` &bull; ${esc(brand.addressLine)}` : ""}</div>
-            <div style="font-size:12px;color:#64748b;margin-top:3px;">Questions? Contact ${safeEmail} or ${safePhone}.</div>
-          </div>
+      return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>${companyName} — Repair Report</title>
+</head>
+<body style="margin:0;padding:10px 6px;background-color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;-webkit-text-size-adjust:100%;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;margin:0 auto;background-color:#ffffff;border-radius:14px;border:1px solid #cbd5e1;border-collapse:separate;overflow:hidden;">
+    <tr>
+      <td style="background-color:${brand.secondaryHex};background:linear-gradient(135deg,${brand.secondaryHex} 0%,${brand.primaryHex} 100%);padding:18px 16px;color:#ffffff;border-bottom:4px solid ${brand.accentHex};">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin-bottom:10px;">
+          <tr>
+            <td width="52" style="width:52px;vertical-align:middle;padding-right:10px;">${brand.buildLogoBadge(42, { emailSafe: true })}</td>
+            <td style="vertical-align:middle;">
+              <div style="font-size:15px;font-weight:900;color:#ffffff;line-height:1.25;">${companyName}</div>
+              <div style="font-size:10.5px;font-weight:800;letter-spacing:0.9px;color:#bae6fd;text-transform:uppercase;margin-top:2px;">Repair &amp; Work Order Report</div>
+            </td>
+          </tr>
+        </table>
+        <div style="font-size:20px;font-weight:900;color:#ffffff;line-height:1.25;margin:0 0 8px 0;word-break:break-word;">${esc(w.category)}</div>
+        <div style="font-size:12.5px;color:#e0f2fe;line-height:1.45;word-break:break-word;">
+          Prepared for <strong style="color:#ffffff;">${esc(w.customerName)}</strong> &bull; Ref <strong style="color:#ffffff;">#${esc(cleanRef)}</strong>
         </div>
-      </body></html>`;
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:16px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;border-collapse:collapse;background-color:#f8fafc;border-radius:10px;border:1px solid #e2e8f0;margin-bottom:16px;">
+          <tr>
+            <td width="50%" style="width:50%;padding:11px 12px;vertical-align:top;border-right:1px solid #e2e8f0;border-bottom:1px solid #e2e8f0;word-wrap:break-word;">
+              <div style="font-size:10px;line-height:1.3;letter-spacing:0.6px;color:#64748b;font-weight:800;text-transform:uppercase;margin-bottom:4px;">Technician</div>
+              <div style="font-size:13.5px;line-height:1.35;font-weight:700;color:#0f172a;word-break:break-word;">${esc(rep.technicianName)}</div>
+            </td>
+            <td width="50%" style="width:50%;padding:11px 12px;vertical-align:top;border-bottom:1px solid #e2e8f0;word-wrap:break-word;">
+              <div style="font-size:10px;line-height:1.3;letter-spacing:0.6px;color:#64748b;font-weight:800;text-transform:uppercase;margin-bottom:5px;">Status</div>
+              <span style="display:inline-block;padding:3px 9px;border-radius:999px;background-color:${statusBg};color:${statusColor};font-size:12px;font-weight:800;line-height:1.25;">${esc(statusLabel)}</span>
+            </td>
+          </tr>
+          <tr>
+            <td width="50%" style="width:50%;padding:11px 12px;vertical-align:top;border-right:1px solid #e2e8f0;word-wrap:break-word;">
+              <div style="font-size:10px;line-height:1.3;letter-spacing:0.6px;color:#64748b;font-weight:800;text-transform:uppercase;margin-bottom:4px;">Date &amp; Time</div>
+              <div style="font-size:13px;line-height:1.35;font-weight:700;color:#0f172a;word-break:break-word;">${esc(dt)}</div>
+            </td>
+            <td width="50%" style="width:50%;padding:11px 12px;vertical-align:top;word-wrap:break-word;">
+              <div style="font-size:10px;line-height:1.3;letter-spacing:0.6px;color:#64748b;font-weight:800;text-transform:uppercase;margin-bottom:4px;">Photos</div>
+              <div style="font-size:13.5px;line-height:1.35;font-weight:800;color:${brand.primaryHex};">${rep.photos.length} attached</div>
+            </td>
+          </tr>
+        </table>
+        <div style="margin-bottom:14px;">
+          <div style="font-size:11.5px;font-weight:800;letter-spacing:0.5px;color:${brand.primaryHex};text-transform:uppercase;margin-bottom:5px;">Work Performed &amp; Diagnosis</div>
+          <div style="font-size:13.5px;line-height:1.5;color:#0f172a;background-color:#f0f9ff;padding:12px;border-radius:10px;border-left:4px solid ${brand.primaryHex};word-break:break-word;">${esc(rep.workPerformed || "Pending repair documentation.")}</div>
+        </div>
+        ${rep.partsReplaced ? `<div style="margin-bottom:14px;"><div style="font-size:11.5px;font-weight:800;letter-spacing:0.5px;color:${brand.primaryHex};text-transform:uppercase;margin-bottom:5px;">Parts &amp; Materials Replaced</div><div style="font-size:13.5px;line-height:1.5;color:#0f172a;background-color:#f8fafc;padding:10px 12px;border-radius:10px;border:1px solid #e2e8f0;word-break:break-word;">${esc(rep.partsReplaced)}</div></div>` : ""}
+        <div style="margin-bottom:14px;padding:10px 12px;border-radius:10px;background-color:${rep.equipmentTested ? "#ecfdf5" : "#f8fafc"};border:1px solid ${rep.equipmentTested ? "#a7f3d0" : "#e2e8f0"};font-size:12.5px;font-weight:700;color:${rep.equipmentTested ? "#047857" : "#475569"};line-height:1.4;">${rep.equipmentTested ? "&#10003; Equipment pressure-tested &amp; verified safe on departure" : "&#9745; Equipment inspection recorded"}</div>
+        ${photosHtml ? `<div style="margin-top:14px;"><div style="font-size:11.5px;font-weight:800;letter-spacing:0.5px;color:${brand.primaryHex};text-transform:uppercase;margin-bottom:8px;">Repair Completion Photos (${rep.photos.length})</div>${photosHtml}</div>` : ""}
+        <hr style="border:none;border-top:1px solid #e2e8f0;margin:18px 0 14px 0;"/>
+        <div style="font-size:12px;color:#475569;font-weight:700;line-height:1.45;">${companyName}${brand.addressLine ? ` &bull; ${esc(brand.addressLine)}` : ""}</div>
+        <div style="font-size:12px;color:#64748b;margin-top:3px;line-height:1.45;">Questions? Contact <a href="mailto:${safeEmail}" style="color:${brand.primaryHex};text-decoration:underline;">${safeEmail}</a> or ${safePhone}.</div>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
     }
 
     function buildWorkOrderRepairReportPlainText(w) {
@@ -15874,6 +16372,8 @@ ${bodyHtml}
       if (!raw || typeof raw !== "object") return null;
       const id = String(raw.id || ("wo_" + Date.now())).trim();
       const estimateNum = Number(raw.estimate);
+      const createdTs = Number(raw.createdAt) || 0;
+      const modifiedTs = Number(raw.lastModified) || createdTs || 0;
       const normalized = {
         ...raw,
         id,
@@ -15886,8 +16386,8 @@ ${bodyHtml}
         estimate: Number.isFinite(estimateNum) && estimateNum >= 0 ? estimateNum : 0,
         status: normalizeWorkOrderStatus(raw.status),
         notes: String(raw.notes || "").trim(),
-        createdAt: Number(raw.createdAt) || Date.now(),
-        lastModified: Number(raw.lastModified) || Number(raw.createdAt) || Date.now()
+        createdAt: createdTs,
+        lastModified: modifiedTs
       };
       normalized.serviceReport = ensureWorkOrderReport(normalized);
       return normalized;
@@ -16000,8 +16500,7 @@ ${bodyHtml}
       }
       const pipeWrap = document.getElementById("wo-pipeline-bar-wrap");
       if (pipeWrap) {
-        if (summary.totalCount > 0) {
-          pipeWrap.innerHTML = `
+        const pipeHtml = summary.totalCount > 0 ? `
             <div class="wo-pipeline-bar" role="img" aria-label="Repair pipeline distribution">
               ${summary.openAndScheduledCount > 0 ? `<div class="wo-pipeline-seg seg-open" style="flex:${summary.openAndScheduledCount}" title="Open / Scheduled: ${summary.openAndScheduledCount}"></div>` : ""}
               ${summary.inProgressCount > 0 ? `<div class="wo-pipeline-seg seg-progress" style="flex:${summary.inProgressCount}" title="In Progress: ${summary.inProgressCount}"></div>` : ""}
@@ -16013,10 +16512,8 @@ ${bodyHtml}
               <span>&#9679; In Progress: ${summary.inProgressCount}</span>
               <span>&#9679; Ready to Bill: ${summary.completedCount}</span>
               <span>&#9679; Billed: ${summary.billedCount}</span>
-            </div>`;
-        } else {
-          pipeWrap.innerHTML = "";
-        }
+            </div>` : "";
+        setHtmlIfChanged(pipeWrap, pipeHtml);
       }
       const heroAlertEl = document.getElementById("wo-hero-urgent-alert");
       if (heroAlertEl) {
@@ -16098,15 +16595,15 @@ ${bodyHtml}
         } else {
           stateHtml = `<span style="color:#d97706;font-weight:700;">Local Draft &mdash; Sign in for Cloud Sync</span>`;
         }
-        syncStrip.innerHTML = `
+        setHtmlIfChanged(syncStrip, `
           <div><strong>Data State:</strong> ${stateHtml}${urgentActiveCount > 0 ? ` &bull; <span style="color:#dc2626;font-weight:800;">&#128293; ${urgentActiveCount} Urgent Active</span>` : ""}</div>
           <div style="color:var(--slate-500);">${summary.totalCount} ${isAdmin ? "total" : "assigned"} &bull; ${summary.openAndScheduledCount} open/scheduled &bull; Last Synced ${esc(verifiedTime)}</div>
-        `;
+        `);
       }
 
       const summaryEl = document.getElementById("wo-summary-strip");
       if (summaryEl) {
-        summaryEl.innerHTML = isAdmin
+        setHtmlIfChanged(summaryEl, isAdmin
           ? `
             <div class="kpi-card kpi-clickable" style="padding:12px;" role="button" tabindex="0" data-kpi-jump="1" onclick="window.__jumpFromKpi('workorders','OPEN_OR_SCHEDULED')"><div class="kpi-sub">Open / Scheduled</div><div class="kpi-value" style="font-size:22px;">${summary.openAndScheduledCount}</div><span class="kpi-open-hint">Filter Open &amp; Sched &rarr;</span></div>
             <div class="kpi-card accent-indigo kpi-clickable" style="padding:12px;" role="button" tabindex="0" data-kpi-jump="1" onclick="window.__jumpFromKpi('workorders','IN_PROGRESS')"><div class="kpi-sub">In Progress</div><div class="kpi-value" style="font-size:22px;">${summary.inProgressCount}</div><span class="kpi-open-hint">Filter Active &rarr;</span></div>
@@ -16118,7 +16615,7 @@ ${bodyHtml}
             <div class="kpi-card accent-indigo kpi-clickable" style="padding:12px;" role="button" tabindex="0" data-kpi-jump="1" onclick="window.__jumpFromKpi('workorders','IN_PROGRESS')"><div class="kpi-sub">In Progress</div><div class="kpi-value" style="font-size:22px;">${summary.inProgressCount}</div><span class="kpi-open-hint">Filter Active &rarr;</span></div>
             <div class="kpi-card accent-emerald kpi-clickable" style="padding:12px;" role="button" tabindex="0" data-kpi-jump="1" onclick="window.__jumpFromKpi('workorders','COMPLETED')"><div class="kpi-sub">Completed Repairs</div><div class="kpi-value" style="font-size:22px;color:#0284c7;">${summary.completedCount}</div><span class="kpi-open-hint">Filter Completed &rarr;</span></div>
             <div class="kpi-card accent-amber kpi-clickable" style="padding:12px;" role="button" tabindex="0" data-kpi-jump="1" onclick="window.__jumpFromKpi('workorders','ALL')"><div class="kpi-sub">My Assigned Jobs</div><div class="kpi-value" style="font-size:22px;">${summary.totalCount}</div><span class="kpi-open-hint">Show All &rarr;</span></div>
-          `;
+          `);
       }
 
       // Ready-to-Bill Batch Invoicing Strip (Admin only when completed photo-verified repairs exist)
@@ -16249,7 +16746,7 @@ ${bodyHtml}
 
       // 1) DISPATCH CARDS VIEW
       if (cardsGridEl) {
-        cardsGridEl.innerHTML = list.length ? list.map(w => {
+        const cardsHtml = list.length ? list.map(w => {
           const rep = ensureWorkOrderReport(w);
           const ready = isWorkOrderReportCompleteReady(w);
           const emailedAt = Number(rep.sentToCustomerAt) || 0;
@@ -16309,7 +16806,7 @@ ${bodyHtml}
                 ` : ""}
               </div>
 
-              ${w.notes ? `<div class="wo-notes-box">${esc(w.notes)}</div>` : ""}
+              ${w.notes ? `<div class="wo-notes-box">${esc(String(w.notes).replace(/\[(?:ESTIMATE SUMMARY|PROPOSAL[^\]]*)[^\]]*\]/gi, m => m.replace(/^\[|\]$/g, "").replace(/^ESTIMATE SUMMARY:\s*/i, "Estimate: ")).trim())}</div>` : ""}
 
               ${labeledStepper}
 
@@ -16317,7 +16814,7 @@ ${bodyHtml}
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                   <div style="min-width:0;flex:1;">
                     <div style="font-size:11.5px;font-weight:800;color:${ready ? "#047857" : "#b45309"};overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                      ${ready ? `&#10003; Report Ready (${esc(rep.id.slice(0, 14))})` : "&#128247; Needs Repair Report &amp; Photo Proof"}
+                      ${ready ? "&#10003; Report Ready" : "&#128247; Needs Repair Report &amp; Photo Proof"}
                     </div>
                     <div class="kpi-sub">${rep.photos.length} photo(s)${rep.equipmentTested ? " &bull; Pressure Tested" : ""}${canEmailRepair ? (emailedAt > 0 ? ` &bull; <span style="color:#059669;font-weight:700;white-space:nowrap;">Emailed &#10003;</span>` : ` &bull; <span style="color:#d97706;font-weight:700;white-space:nowrap;">Not Emailed</span>`) : ""}</div>
                   </div>
@@ -16328,7 +16825,7 @@ ${bodyHtml}
 
               <div class="wo-card-actions" onclick="event.stopPropagation()">
                 <div class="wo-act-main">
-                  <button type="button" class="btn btn-sm btn-primary ${ready ? "" : "wo-act-primary"}" onclick="window.__openWorkOrderReport('${escJsAttr(w.id)}')">${ready ? `Report (${rep.photos.length})` : "Complete w/ Photos"}</button>
+                  <button type="button" class="btn btn-sm btn-primary" onclick="window.__openWorkOrderReport('${escJsAttr(w.id)}')">${ready ? `Report (${rep.photos.length})` : "Complete w/ Photos"}</button>
                   <button type="button" class="btn btn-sm" onclick="window.__openIntelligentEstimator({ workOrderId: '${escJsAttr(w.id)}' })" title="Open in Intelligent Estimating Engine">&#129518; Estimate</button>
                   ${canQuickStart ? `<button type="button" class="btn btn-sm btn-cyan" onclick="window.__quickStartWorkOrder('${escJsAttr(w.id)}')" title="Move job to In Progress">${SVG_ICO.play} Start</button>` : ""}
                   ${ready ? `<button type="button" class="btn btn-sm" onclick="window.__printWorkOrderReport('${escJsAttr(w.id)}')" title="Print or Save PDF Repair Report">${SVG_ICO.print} PDF</button>` : ""}
@@ -16350,6 +16847,7 @@ ${bodyHtml}
             </div>
           </div>`;
         }).join("") : emptyCardHtml;
+        setHtmlIfChanged(cardsGridEl, cardsHtml);
       }
 
       // 2) DRAG-AND-DROP KANBAN PIPELINE BOARD VIEW
@@ -16361,7 +16859,7 @@ ${bodyHtml}
           { key: "COMPLETED", targetStatus: "COMPLETED", title: "Ready to Bill", cls: "col-ready", items: boardSource.filter(w => w.status === "COMPLETED") },
           { key: "BILLED", targetStatus: "BILLED", title: "Billed", cls: "col-billed", items: boardSource.filter(w => w.status === "BILLED") }
         ];
-        kanbanEl.innerHTML = cols.map(col => {
+        const kanbanHtml = cols.map(col => {
           const colSum = col.items.reduce((s, w) => s + (Number(w.estimate) || 0), 0);
           return `
           <div class="wo-kanban-col" data-wo-col="${col.targetStatus}" ondragover="window.__woDragOver(event, this)" ondragleave="window.__woDragLeave(this)" ondrop="window.__woDropOnColumn(event, this, '${col.targetStatus}')">
@@ -16397,12 +16895,13 @@ ${bodyHtml}
             }).join("") : `<div style="font-size:12px;color:var(--slate-400);text-align:center;padding:18px 8px;">Drop a work order here</div>`}
           </div>`;
         }).join("");
+        setHtmlIfChanged(kanbanEl, kanbanHtml);
       }
 
       // 3) TABLE VIEW (default compact spreadsheet view with clickable rows)
       const tbodyEl = document.getElementById("wo-tbody");
       if (!tbodyEl) return;
-      tbodyEl.innerHTML = list.length ? list.map(w => {
+      const tbodyHtml = list.length ? list.map(w => {
         const rep = ensureWorkOrderReport(w);
         const ready = isWorkOrderReportCompleteReady(w);
         const emailedAt = Number(rep.sentToCustomerAt) || 0;
@@ -16428,7 +16927,7 @@ ${bodyHtml}
                   <strong>${esc(w.customerName)}</strong>
                   <span class="wo-ticket-id">#${esc(String(w.id || "").slice(-6).toUpperCase())}</span>
                 </div>
-                <div class="wo-job-notes-preview" title="${esc(w.notes || "No scope notes yet")}">${esc(w.notes || "No scope notes yet")}</div>
+                <div class="wo-job-notes-preview" title="${esc(w.notes || "No scope notes yet")}">${esc((w.notes ? String(w.notes).replace(/\[(?:ESTIMATE SUMMARY|PROPOSAL[^\]]*)[^\]]*\]/gi, m => m.replace(/^\[|\]$/g, "").replace(/^ESTIMATE SUMMARY:\s*/i, "Estimate: ")).trim() : "") || "No scope notes yet")}</div>
               </div>
             </div>
           </td>
@@ -16449,29 +16948,40 @@ ${bodyHtml}
               ${stepperHtml}
             </div>
           </td>
-          <td class="wo-col-report">
+          <td class="wo-col-report" onclick="event.stopPropagation()">
             <div style="font-size:11.5px;font-weight:800;color:${ready ? "#047857" : "#b45309"};line-height:1.25;">
-              ${ready ? `&#10003; ${esc(rep.id.slice(0, 14))}` : "Needs Report &amp; Photo"}
+              ${ready ? "&#10003; Report Ready" : "Needs Report &amp; Photo"}
             </div>
             <div class="kpi-sub" style="margin-top:2px;line-height:1.3;">&#128247; ${rep.photos.length} photo(s)${canEmailRepair ? (emailedAt > 0 ? `<br><span style="color:#059669;font-weight:700;">Emailed &#10003;</span>` : `<br><span style="color:#d97706;font-weight:700;">Not Emailed</span>`) : ""}</div>
+            ${(ready || canEmailRepair) ? `
+              <div class="wo-report-actions">
+                ${ready ? `<button type="button" class="btn btn-xs" onclick="window.__printWorkOrderReport('${escJsAttr(w.id)}')" title="Print or Save PDF Repair Report">${SVG_ICO.print} PDF</button>` : ""}
+                ${canEmailRepair ? `<button type="button" class="btn btn-xs sr-btn-gold" onclick="window.__emailWorkOrderReport('${escJsAttr(w.id)}')" title="Email Repair Service Report w/ Photos to Customer">${SVG_ICO.mail} ${emailedAt > 0 ? "Resend" : "Email"}</button>` : ""}
+              </div>
+            ` : ""}
           </td>
           <td class="col-actions" onclick="event.stopPropagation()">
-            <div class="actions-row">
-              <button type="button" class="btn btn-sm btn-primary" onclick="window.__openWorkOrderReport('${escJsAttr(w.id)}')">${ready ? `Report (${rep.photos.length})` : "Complete"}</button>
-              <button type="button" class="btn btn-sm" onclick="window.__openIntelligentEstimator({ workOrderId: '${escJsAttr(w.id)}' })" title="Open in Intelligent Estimating Engine">Estimate</button>
-              ${canQuickStart ? `<button type="button" class="btn btn-sm btn-cyan" onclick="window.__quickStartWorkOrder('${escJsAttr(w.id)}')">${SVG_ICO.play} Start</button>` : ""}
-              ${ready ? `<button type="button" class="btn btn-sm" onclick="window.__printWorkOrderReport('${escJsAttr(w.id)}')" title="Print or Save PDF Repair Report">${SVG_ICO.print} PDF</button>` : ""}
-              ${canEmailRepair ? `<button type="button" class="btn btn-sm sr-btn-gold" onclick="window.__emailWorkOrderReport('${escJsAttr(w.id)}')" title="Email Repair Service Report w/ Photos to Customer">${SVG_ICO.mail} ${emailedAt > 0 ? "Resend" : "Email"}</button>` : ""}
-              ${isAdmin && !isBilled ? `<button type="button" class="btn btn-sm btn-emerald" onclick="window.__billWorkOrder('${escJsAttr(w.id)}')" title="Bill Work Order to Invoice">Bill</button>` : ""}
-              ${isAdmin && w.status === "BILLED" ? `<button type="button" class="btn btn-sm" onclick="window.__archiveWorkOrder('${escJsAttr(w.id)}')" title="Archive billed ticket out of active queue">Archive</button>` : ""}
-              ${isAdmin && isArchived ? `<button type="button" class="btn btn-sm" onclick="window.__restoreWorkOrder('${escJsAttr(w.id)}')" title="Restore ticket back to Billed">Restore</button>` : ""}
-              ${isAdmin ? `<button type="button" class="btn btn-sm" onclick="window.__editWorkOrder('${escJsAttr(w.id)}')">Edit</button><button type="button" class="btn btn-sm btn-danger" onclick="window.__confirmDeleteWorkOrder('${escJsAttr(w.id)}')">Del</button>` : ""}
+            <div class="wo-tbl-act-stack">
+              <div class="wo-tbl-act-primary">
+                <button type="button" class="btn btn-sm btn-primary" onclick="window.__openWorkOrderReport('${escJsAttr(w.id)}')">${ready ? `Report (${rep.photos.length})` : "Complete"}</button>
+                <button type="button" class="btn btn-sm" onclick="window.__openIntelligentEstimator({ workOrderId: '${escJsAttr(w.id)}' })" title="Open in Intelligent Estimating Engine">Estimate</button>
+              </div>
+              ${(canQuickStart || isAdmin) ? `
+                <div class="wo-tbl-act-util">
+                  ${canQuickStart ? `<button type="button" class="btn btn-xs btn-cyan" onclick="window.__quickStartWorkOrder('${escJsAttr(w.id)}')">${SVG_ICO.play} Start</button>` : ""}
+                  ${isAdmin && !isBilled ? `<button type="button" class="btn btn-xs btn-emerald" onclick="window.__billWorkOrder('${escJsAttr(w.id)}')" title="Bill Work Order to Invoice">Bill</button>` : ""}
+                  ${isAdmin && w.status === "BILLED" ? `<button type="button" class="btn btn-xs" onclick="window.__archiveWorkOrder('${escJsAttr(w.id)}')" title="Archive billed ticket out of active queue">Archive</button>` : ""}
+                  ${isAdmin && isArchived ? `<button type="button" class="btn btn-xs" onclick="window.__restoreWorkOrder('${escJsAttr(w.id)}')" title="Restore ticket back to Billed">Restore</button>` : ""}
+                  ${isAdmin ? `<button type="button" class="btn btn-xs" onclick="window.__editWorkOrder('${escJsAttr(w.id)}')">Edit</button><button type="button" class="btn btn-xs btn-danger" onclick="window.__confirmDeleteWorkOrder('${escJsAttr(w.id)}')">Del</button>` : ""}
+                </div>
+              ` : ""}
             </div>
           </td>
         </tr>`;
       }).join("") : (summary.totalCount > 0 && hasActiveFilters
         ? `<tr><td colspan="6" style="text-align:center;color:var(--slate-500);padding:24px;">No work orders match the active filters (${summary.totalCount} total exist). <button class="btn btn-sm btn-primary" style="margin-left:8px;" onclick="window.__resetWoFilters()">Show All (${summary.totalCount})</button></td></tr>`
         : `<tr><td colspan="6" style="text-align:center;color:var(--slate-500);padding:24px;">${isAdmin ? 'No work orders yet. Click "+ Create Work Order" or "Sync".' : "No repair work orders currently assigned to you."}</td></tr>`);
+      setHtmlIfChanged(tbodyEl, tbodyHtml);
     }
 
     // =========================================================================
@@ -18209,7 +18719,7 @@ return `
               ${flowGpm > 0 ? `<span class="chem-mini-pill">${Math.round(flowGpm)} GPM</span>` : ""}
               ${(bodyLabel || flowGpm > 0) ? `<span class="chem-mini-pill">${r.filterPressurePsi ?? 14} PSI</span>` : ""}
 </div>
-<span class="lsi-pill-badge ${chemAttn ? "attention" : "balanced"}">${chemAttn ? "&#9888; Check Balance" : "&#10003; Balanced"}</span>
+<span class="lsi-pill-badge ${chemAttn ? "attention" : "balanced"}">LSI ${lsi >= 0 ? "+" : ""}${lsi.toFixed(2)} • ${chemAttn ? "Check" : "Balanced"}</span>
 </td>
 <td class="kpi-sub">Cl: ${r.liquidChlorineOz || 0}oz • Acid: ${r.muriaticAcidOz || 0}oz • Shock: ${r.shockLbs || 0}lb</td>
 <td class="kpi-sub">${esc((r.technicianNotes || "Sparkling clean & gate locked.").slice(0, 64))}</td>
@@ -18623,6 +19133,41 @@ return `<div class="bar-row"><div class="bar-label" style="width:130px;">${esc(n
 </div>
 <div class="kpi-sub" style="margin-top:10px;">Evaluated across ${allChemLogs.length} logged chemistry tests and ${activeCusts.length} active weekly route stops.</div>
       `;
+const techScoreEl = document.getElementById("analytics-tech-scorecard");
+if (techScoreEl) {
+  const activeTechs = state.technicians.filter(t => t.isActive !== false);
+  const techRows = (activeTechs.length ? activeTechs : [{ name: "Robert Offenbacker", truckNumber: "Truck #1", isLead: true }]).map(t => {
+    const tName = t.name || "Technician";
+    const tLow = tName.toLowerCase();
+    const pools = activeCusts.filter(c => (c.assignedTechnician || "").toLowerCase() === tLow);
+    const rev = pools.reduce((s, c) => s + (Number(c.monthlyRate) || 0), 0);
+    const avgPool = pools.length ? rev / pools.length : 0;
+    const tReports = state.reports.filter(r => (r.technicianName || "").toLowerCase() === tLow);
+    const balReports = tReports.filter(r => !isReportChemistryAttention(r)).length;
+    const chemCompliance = tReports.length ? Math.round((balReports / tReports.length) * 100) : 100;
+    const doneCustIds = new Set(state.routeStops.filter(s => s.isCompleted).map(s => s.customerId));
+    const poolsDone = pools.filter(c => doneCustIds.has(c.id)).length;
+    const stopRate = pools.length ? Math.round((poolsDone / pools.length) * 100) : 0;
+    return { t, tName, poolsCount: pools.length, rev, avgPool, stopRate, chemCompliance, reportsCount: tReports.length };
+  }).sort((a, b) => b.rev - a.rev);
+  techScoreEl.innerHTML = techRows.length ? `
+    <table>
+      <thead><tr><th>Technician</th><th>Truck / Role</th><th>Active Pools</th><th>Route MRR</th><th>Avg / Pool</th><th>Week Done</th><th>Water Compliance</th></tr></thead>
+      <tbody>
+        ${techRows.map(row => `
+          <tr class="clickable-record-row" role="button" tabindex="0" onclick="window.__jumpToTechRoute('${escJsAttr(row.tName)}')" title="Open ${esc(row.tName)} assigned route">
+            <td><span class="link-btn"><strong>${esc(row.tName)}</strong></span></td>
+            <td>${esc(row.t.truckNumber || "Truck #1")} &bull; ${row.t.isLead ? "Lead" : "Field"}</td>
+            <td><strong>${row.poolsCount}</strong></td>
+            <td style="font-weight:800;color:var(--emerald-600);">${fmtMoney(row.rev)}/mo</td>
+            <td>${fmtMoney(row.avgPool)}</td>
+            <td><strong>${row.stopRate}%</strong></td>
+            <td><span class="health-pill ${row.chemCompliance >= 85 ? "health-a" : row.chemCompliance >= 70 ? "health-b" : "health-c"}">${row.chemCompliance}% (${row.reportsCount} tests)</span></td>
+          </tr>
+        `).join("")}
+      </tbody>
+    </table>` : `<p class="kpi-sub">No active technicians found.</p>`;
+}
 }
 function getRateWizardPreview() {
 const mode = document.getElementById("tool-rate-mode")?.value || "pct";
@@ -21678,23 +22223,43 @@ let token = part.trim().replace(/^["'.]+|["'.]+$/g, "");
       await cloudSaveCustomer(c, true).catch(() => {});
       toast(`Reassigned ${c.name} to ${newTech}.`);
     };
-    window.__toggleStopDone = async custId => {
+    function hasOtherPendingCloudEditsExcept(excludedCol) {
+      const pce = state.pendingCloudEdits;
+      if (!pce) return hasPendingCloudDeletes();
+      if (excludedCol !== "work_orders" && pce.work_orders) return true;
+      if (excludedCol !== "route_notes" && pce.route_notes) return true;
+      if (excludedCol !== "stripe_config" && pce.stripe_config) return true;
+      if (excludedCol !== "company_parameters" && pce.company_parameters) return true;
+      const cols = ["customers", "technicians", "chemicals", "invoices", "reports", "route_stops", "water_chemistry_readings", "pool_equipment"];
+      if (cols.some(k => k !== excludedCol && pce[k] instanceof Set && pce[k].size > 0)) return true;
+      return hasPendingCloudDeletes();
+    }
+
+    window.__toggleStopDone = async (custId, explicitDay = "") => {
       const c = state.customers.find(x => x.id === custId);
       if (!isWebAdminSession() && !getVisibleCustomerIdSetForSession().has(custId)) {
         toast("You can only check off stops assigned to your route.", true);
         return;
       }
-      const currentlyDone = getWebStopCompletion(c, state.selectedDay).isCheckedOff;
+      const targetDay = String(
+        explicitDay ||
+        (state.activeTab === "routes" ? state.selectedDay : "") ||
+        c?.serviceDayOfWeek ||
+        state.selectedDay ||
+        "Monday"
+      ).trim();
+      const currentlyDone = getWebStopCompletion(c, targetDay).isCheckedOff;
       const nextDone = !currentlyDone;
+      const matchingStops = state.routeStops.filter(s => s && s.customerId === custId);
       let stop =
-        state.routeStops.find(s => s.customerId === custId && String(s.dayOfWeek || "").toLowerCase() === String(state.selectedDay || "").toLowerCase()) ||
-        state.routeStops.find(s => s.customerId === custId);
-      const now = Date.now();
+        matchingStops.find(s => String(s.dayOfWeek || "").toLowerCase() === targetDay.toLowerCase()) ||
+        matchingStops[0];
+      const now = adminNow(stop?.lastModified || 0);
       if (!stop) {
         stop = {
           id: `stop_${custId}`,
           customerId: custId,
-          dayOfWeek: c?.serviceDayOfWeek || state.selectedDay,
+          dayOfWeek: c?.serviceDayOfWeek || targetDay,
           stopOrder: c?.stopOrder || 1,
           isCompleted: nextDone,
           completedAt: nextDone ? now : null,
@@ -21703,14 +22268,30 @@ let token = part.trim().replace(/^["'.]+|["'.]+$/g, "");
         };
         state.routeStops.push(stop);
       } else {
-        stop.dayOfWeek = c?.serviceDayOfWeek || state.selectedDay;
+        stop.dayOfWeek = c?.serviceDayOfWeek || targetDay;
         stop.isCompleted = nextDone;
         stop.completedAt = nextDone ? now : null;
         stop.lastModified = now;
       }
-      saveDraftToLocal(); renderAll();
-      await cloudSaveRouteStop(stop).catch(() => {});
-      toast(nextDone ? `${c?.name || "Route stop"} marked Checked Off.` : `${c?.name || "Route stop"} unchecked.`);
+      clearQueuedDeletion("route_stops", stop.id);
+      saveDraftToLocal();
+      renderAll();
+      if (state.user && db) {
+        if (state.cloudAutoSyncTimer && !hasOtherPendingCloudEditsExcept("route_stops")) {
+          clearTimeout(state.cloudAutoSyncTimer);
+          state.cloudAutoSyncTimer = null;
+        }
+        try {
+          const ok = await cloudSaveRouteStop(stop);
+          toast(ok
+            ? (nextDone ? `${c?.name || "Route stop"} marked Checked Off ✓` : `${c?.name || "Route stop"} unchecked.`)
+            : `${c?.name || "Route stop"} saved locally — Firestore retry queued.`, !ok);
+        } catch (err) {
+          toast(`${c?.name || "Route stop"} saved locally — Firestore retry queued (${err?.message || "network"})`, true);
+        }
+      } else {
+        toast(nextDone ? `${c?.name || "Route stop"} marked Checked Off.` : `${c?.name || "Route stop"} unchecked.`);
+      }
     };
 
     document.getElementById("btn-preview-optimize").addEventListener("click", () => { state.previewOptimized = !state.previewOptimized; renderRoutes(); });
@@ -21840,8 +22421,21 @@ let token = part.trim().replace(/^["'.]+|["'.]+$/g, "");
         touched.push(stop);
       }
       saveDraftToLocal(); renderAll();
-      for (const s of touched) await cloudSaveRouteStop(s).catch(() => {});
-      toast(`Reset ${touched.length} checked-off stop(s) for ${state.selectedDay}.`);
+      if (state.user && db && touched.length > 0) {
+        if (state.cloudAutoSyncTimer && !hasOtherPendingCloudEditsExcept("route_stops")) {
+          clearTimeout(state.cloudAutoSyncTimer);
+          state.cloudAutoSyncTimer = null;
+        }
+        const results = await Promise.allSettled(touched.map(s => cloudSaveRouteStop(s)));
+        const failed = results.filter(r => r.status === "rejected" || r.value === false).length;
+        if (failed > 0) {
+          toast(`Reset ${touched.length} stop(s) locally — ${failed} pending Firestore retry.`, true);
+        } else {
+          toast(`Reset ${touched.length} checked-off stop(s) for ${state.selectedDay} ✓`);
+        }
+      } else {
+        toast(`Reset ${touched.length} checked-off stop(s) for ${state.selectedDay}.`);
+      }
     });
 
     document.getElementById("btn-assign-day-tech").addEventListener("click", async () => {
@@ -25358,6 +25952,35 @@ toast(`Bulk delete sync error: ${err.message}`, true);
 ["pnl-comm-pct", "pnl-chem-cost", "pnl-overhead", "pnl-target-margin"].forEach(id => {
 document.getElementById(id).addEventListener("input", renderAnalyticsTab);
 });
+document.getElementById("btn-export-pnl-csv")?.addEventListener("click", () => {
+const activeCusts = state.customers.filter(c => c.isActive !== false);
+const mrr = activeCusts.reduce((s, c) => s + (Number(c.monthlyRate) || 0), 0);
+const woSummary = computeWorkOrderSummary(state.workOrders);
+const woBilled = Math.max(0, woSummary.totalPipelineValue - woSummary.activePipelineTotal);
+const grossRev = mrr + woBilled;
+const commPct = Number(document.getElementById("pnl-comm-pct")?.value ?? 25);
+const chemPerPool = Number(document.getElementById("pnl-chem-cost")?.value ?? 18);
+const overhead = Number(document.getElementById("pnl-overhead")?.value ?? 650);
+const totalComm = grossRev * (commPct / 100);
+const totalChem = activeCusts.length * chemPerPool;
+const netProfit = grossRev - totalComm - totalChem - overhead;
+const rows = [
+  ["Summary", "Active Pool Accounts", activeCusts.length, ""],
+  ["Summary", "Monthly Recurring Revenue (MRR)", mrr.toFixed(2), ""],
+  ["Summary", "Billed Repairs", woBilled.toFixed(2), ""],
+  ["Summary", "Gross Revenue", grossRev.toFixed(2), ""],
+  ["Expense", `Tech Commissions (${commPct}%)`, (-totalComm).toFixed(2), ""],
+  ["Expense", `Chemicals (${activeCusts.length} x $${chemPerPool})`, (-totalChem).toFixed(2), ""],
+  ["Expense", "Fixed Truck / Fuel / Insurance", (-overhead).toFixed(2), ""],
+  ["Net Profit", "Estimated Monthly Net Profit", netProfit.toFixed(2), `${grossRev > 0 ? ((netProfit / grossRev) * 100).toFixed(1) : "0.0"}% margin`]
+];
+state.technicians.filter(t => t.isActive !== false).forEach(t => {
+  const pools = activeCusts.filter(c => (c.assignedTechnician || "").toLowerCase() === (t.name || "").toLowerCase());
+  const rev = pools.reduce((s, c) => s + (Number(c.monthlyRate) || 0), 0);
+  rows.push(["Technician", t.name, rev.toFixed(2), `${pools.length} pools (${t.truckNumber || "Truck #1"})`]);
+});
+downloadCsv("rainbow_pools_boardroom_pnl.csv", ["Section", "Line Item", "Amount ($)", "Notes"], rows);
+});
 document.getElementById("btn-print-pnl").addEventListener("click", () => {
 const pnlHtml = document.getElementById("analytics-pnl-breakdown").innerHTML;
 const agingHtml = document.getElementById("analytics-aging-box").innerHTML;
@@ -25924,6 +26547,7 @@ triggerPhoneCloudSyncNow(false).catch(() => {});
 }
 }
 if (state.user && db) {
+state.cloudQuotaPausedUntil = 0;
 state.cloudSyncRetryStreak = 0;
 state.lastCloudSyncError = "";
 flushImmediateCloudAutoSync(true).catch(() => {});
@@ -31159,6 +31783,50 @@ return words.every(w => nm.includes(w));
 }
 return match || null;
 }
+function buildProposalApprovalUrlWeb(wo, breakdown, custAddress, brand) {
+const proposalNo = breakdown.proposalNumber || generateProposalNumber(breakdown.estimateId, breakdown.createdAtMillis);
+const validUntil = breakdown.proposalValidUntilDate || defaultValidUntilDate(14);
+const depositPct = Math.min(100, Math.max(10, Number(breakdown.depositPercent) || 50));
+const selling = roundCents(Number(breakdown.suggestedSellingPrice || wo.estimate || 0));
+const depositAmt = roundCents(selling * (depositPct / 100));
+const balanceAmt = roundCents(Math.max(0, selling - depositAmt));
+const items = (Array.isArray(breakdown.lineItems) ? breakdown.lineItems : []).slice(0, 12).map(it => ({
+n: String(it.title || "").slice(0, 80),
+q: Math.max(1, Number(it.quantity) || 1)
+}));
+const depInv = breakdown.depositInvoiceId
+? (state.invoices || []).find(inv => inv.id === breakdown.depositInvoiceId)
+: null;
+const payUrl = String(depInv?.stripeCheckoutUrl || depInv?.paymentLinkUrl || "").trim();
+const payload = {
+p: String(proposalNo).slice(0, 40),
+w: String(wo.id || "").slice(0, 64),
+cn: String(wo.customerName || "Valued Customer").slice(0, 80),
+ca: String(custAddress || "").trim().slice(0, 120),
+cat: String(wo.category || "Pool Equipment Repair").slice(0, 80),
+eq: String(breakdown.equipmentSummary || wo.equipmentSummary || "").slice(0, 120),
+t: selling,
+dp: depositPct,
+da: depositAmt,
+ba: balanceAmt,
+v: String(validUntil).slice(0, 32),
+wt: String(breakdown.warrantyTerms || loadEstConfig().defaultWarrantyTerms || "").slice(0, 200),
+li: items,
+co: String(brand.companyName || "Rainbow Pools Unlimited LLC").slice(0, 80),
+ph: String(brand.companyPhone || "(813) 701-4485").slice(0, 32),
+em: String(brand.companyEmail || "robert.offenbacker@gmail.com").slice(0, 100),
+pr: String(brand.primaryColorHex || "#0B2257").slice(0, 16)
+};
+if (/^https:\/\//i.test(payUrl)) payload.pay = payUrl;
+const jsonBytes = new TextEncoder().encode(JSON.stringify(payload));
+let bin = "";
+for (let i = 0; i < jsonBytes.length; i++) bin += String.fromCharCode(jsonBytes[i]);
+const encoded = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const base = (typeof window !== "undefined" && window.location && /^https:\/\/rainbowpools\.netlify\.app/i.test(window.location.origin))
+? `${window.location.origin}/portal`
+: "https://rainbowpools.netlify.app/portal";
+return `${base}?proposal=${encoded}`;
+}
 function formatBrandedProposalHtmlWeb(wo, breakdown, custAddress) {
 const brand = getActiveBrandInfo();
 const safeCompany = esc(brand.companyName);
@@ -31177,6 +31845,10 @@ const depositAmt = roundCents(selling * (depositPct / 100));
 const balanceAmt = roundCents(Math.max(0, selling - depositAmt));
 const dateStr = new Date(Number(breakdown.updatedAtMillis || wo.lastModified || Date.now()))
 .toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+const approvalUrl = esc(buildProposalApprovalUrlWeb(wo, breakdown, custAddress, brand));
+const ctaLabel = depositPct >= 100
+? `Sign, Approve &amp; Pay (${fmtMoney(depositAmt)})`
+: `Sign, Approve &amp; Pay Deposit (${fmtMoney(depositAmt)})`;
 const items = Array.isArray(breakdown.lineItems) ? breakdown.lineItems : [];
 const lineItemsRows = !items.length
 ? `<tr><td style="width:72%;padding:10px 12px;border-bottom:1px solid #e2e8f0;font-size:13px;color:#0f172a;line-height:1.4;"><strong>Equipment &amp; Replacement Parts Package</strong></td><td align="right" valign="top" style="width:28%;padding:10px 12px;border-bottom:1px solid #e2e8f0;font-size:13px;font-weight:700;color:#0f172a;text-align:right;white-space:nowrap;">Included</td></tr>`
@@ -31202,10 +31874,20 @@ const sigBlock = hasSig
 <div style="margin-top:4px;font-size:11px;color:#047857;word-break:break-all;">Verification Digest: <code style="background:#d1fae5;padding:1px 5px;border-radius:4px;font-size:10.5px;">${esc(breakdown.signatureVerificationDigest || "VERIFIED")}</code> &bull; Channel: ${esc(breakdown.approvalChannel || "WEB_ADMIN_SIGNATURE")}</div>
                 ${breakdown.scheduledInstallDate ? `<div style="margin-top:6px;font-weight:700;">Scheduled Installation: ${esc(breakdown.scheduledInstallDate)}</div>` : ""}
 </div>`
-: `<div style="margin-top:14px;padding:12px 14px;background:#f8fafc;border:1.5px dashed #94a3b8;border-radius:10px;color:#334155;font-size:12.5px;line-height:1.45;">
-<div style="font-weight:800;color:#0f172a;font-size:13px;">Customer Approval &amp; Authorization</div>
-<div style="margin-top:4px;">Sign digitally via your Customer Portal link or on-site with your technician to authorize parts reservation and installation scheduling.</div>
-<div style="margin-top:8px;font-size:11px;color:#64748b;">Proposal valid through <strong>${validUntil}</strong>.</div>
+: `<div style="margin-top:14px;padding:14px 16px;background:#f8fafc;border:1.5px solid #0284c7;border-radius:12px;color:#334155;font-size:12.5px;line-height:1.45;">
+<div style="font-weight:800;color:#0f172a;font-size:13.5px;">Customer Approval &amp; Authorization</div>
+<div style="margin-top:4px;">Tap below to review, digitally sign, approve, and pay your deposit online to authorize parts reservation and installation scheduling.</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:12px;">
+<tr>
+<td align="center" bgcolor="#059669" style="background-color:#059669;border-radius:10px;">
+<a href="${approvalUrl}" target="_blank" rel="noopener noreferrer" style="display:block;padding:13px 18px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;font-weight:800;color:#ffffff;text-decoration:none;text-align:center;">&#9997;&#65039; ${ctaLabel} &rarr;</a>
+</td>
+</tr>
+</table>
+<div style="margin-top:9px;text-align:center;font-size:11.5px;">
+<a href="${approvalUrl}" target="_blank" rel="noopener noreferrer" style="color:#0284c7;font-weight:700;text-decoration:underline;">Open Customer Portal to Sign, Approve &amp; Pay</a>
+</div>
+<div style="margin-top:8px;font-size:11px;color:#64748b;text-align:center;">Proposal valid through <strong>${validUntil}</strong>.</div>
 </div>`;
 return `<!DOCTYPE html>
 <html lang="en">
@@ -31638,6 +32320,7 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
             ? `Signed Approval Confirmation — Proposal ${propNo}: ${wo.category} — ${brand.companyName}`
             : `Proposal ${propNo}: ${wo.category} — ${brand.companyName}`;
           const propHtml = formatBrandedProposalHtmlWeb(wo, eb, cust?.address || "");
+          const propApproveUrl = buildProposalApprovalUrlWeb(wo, eb, cust?.address || "", brand);
           const propPlain = [
             `Hi ${wo.customerName},`,
             ``,
@@ -31646,6 +32329,8 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
             `Total Proposal Investment: ${fmtMoney(eb.suggestedSellingPrice || wo.estimate)}`,
             `Payment Schedule: ${eb.depositPercent || 50}% deposit upon approval, balance upon completion.`,
             `Valid Until: ${eb.proposalValidUntilDate || defaultValidUntilDate(14)}`,
+            !isSigned ? `` : null,
+            !isSigned ? `Sign, Approve & Pay Online: ${propApproveUrl}` : null,
             ``,
             `${brand.companyName} • ${brand.companyPhone}`
           ].filter(Boolean).join("\n");

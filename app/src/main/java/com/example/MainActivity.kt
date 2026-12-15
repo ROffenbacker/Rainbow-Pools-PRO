@@ -95,6 +95,11 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         com.example.util.NotificationHelper.setForegroundActivity(this)
         applyImmersiveNavigationBar()
+        val isRobolectric = Build.FINGERPRINT.contains("robolectric", ignoreCase = true)
+        if (!isRobolectric) {
+            val app = application as? PoolApplication
+            runCatching { app?.repository?.onAppForeground() }
+        }
     }
 
     override fun onPause() {

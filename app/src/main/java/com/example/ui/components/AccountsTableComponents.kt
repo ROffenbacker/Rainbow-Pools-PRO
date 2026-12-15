@@ -56,6 +56,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.Customer
 import com.example.ui.theme.LocalIsDarkTheme
+import com.example.util.PoolHealthTier
+import com.example.util.PoolWaterHealthScore
 import java.util.Locale
 
 enum class AccountsTableSortColumn {
@@ -182,7 +184,8 @@ fun AccountsTableRow(
     onSendSms: () -> Unit,
     onLogWaterChemistry: () -> Unit,
     onCreateInvoice: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    healthScore: PoolWaterHealthScore? = null
 ) {
     val context = LocalContext.current
     val isDark = LocalIsDarkTheme.current
@@ -298,17 +301,51 @@ fun AccountsTableRow(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
-                    Text(
-                        text = customer.name,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 13.sp,
-                            lineHeight = 16.sp
-                        ),
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = customer.name,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 13.sp,
+                                lineHeight = 16.sp
+                            ),
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (healthScore != null && healthScore.lsiValue != null) {
+                            val badgeColor = when (healthScore.tier) {
+                                PoolHealthTier.PRISTINE -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
+                                PoolHealthTier.WATCH -> if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
+                                PoolHealthTier.ATTENTION -> if (isDark) Color(0xFFFB7185) else Color(0xFFDC2626)
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(5.dp),
+                                color = badgeColor.copy(alpha = if (isDark) 0.18f else 0.12f),
+                                border = BorderStroke(0.75.dp, badgeColor.copy(alpha = 0.42f)),
+                                modifier = Modifier.testTag("account_health_badge_${customer.id}")
+                            ) {
+                                Text(
+                                    text = "${healthScore.grade} ${healthScore.score}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 9.sp,
+                                        lineHeight = 11.sp,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    fontWeight = FontWeight.Black,
+                                    color = badgeColor,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                    }
                     Text(
                         text = subLine,
                         style = MaterialTheme.typography.labelSmall.copy(

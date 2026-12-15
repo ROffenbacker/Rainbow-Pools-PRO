@@ -5913,6 +5913,79 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun dispatchOverdueInvoiceReminders(
+        context: Context,
+        overdueInvoices: List<Invoice>,
+        onNeedsCredentials: () -> Unit = {}
+    ) {
+        if (overdueInvoices.isEmpty()) return
+        val currentConfig = _emailConfig.value
+        if (!currentConfig.isConfiguredForDirectSend) {
+            onNeedsCredentials()
+            return
+        }
+        val branding = activeBranding.value
+        val companyName = branding.companyName.ifBlank {
+            currentConfig.senderName.ifBlank {
+                stripeConfig.value?.companyName ?: EmailConfig.DEFAULT_SENDER_NAME
+            }
+        }
+        val phone = branding.supportPhone.ifBlank {
+            stripeConfig.value?.companyPhone?.ifBlank { "(813) 701-4485" } ?: "(813) 701-4485"
+        }
+        val fundingCfg = com.example.util.DirectFundingPreferences.load(
+            context = context,
+            tenantId = repository.activeTenantId.value,
+            fallbackEmail = branding.supportEmail.ifBlank { currentConfig.senderEmail },
+            fallbackPhone = phone
+        )
+        _directFundingConfig.value = fundingCfg
+
+        viewModelScope.launch {
+            _isSendingEmail.value = true
+            var sent = 0
+            var skipped = 0
+            for (invoice in overdueInvoices) {
+                val validRecipients = DirectEmailSender.extractValidEmailStrings(invoice.customerEmail)
+                if (validRecipients.isEmpty()) {
+                    skipped++
+                    continue
+                }
+                val html = ReportShareHelper.formatHtmlInvoice(
+                    invoice = invoice,
+                    companyName = companyName,
+                    senderEmail = currentConfig.senderEmail,
+                    companyPhone = phone,
+                    branding = branding,
+                    fundingConfig = fundingCfg,
+                    context = context
+                )
+                val text = ReportShareHelper.formatInvoiceText(
+                    invoice = invoice,
+                    companyName = companyName,
+                    senderEmail = currentConfig.senderEmail,
+                    companyPhone = phone,
+                    fundingConfig = fundingCfg
+                )
+                val res = DirectEmailSender.sendHtmlEmail(
+                    config = currentConfig,
+                    toEmail = validRecipients.joinToString(", "),
+                    subject = "Past Due Reminder: Invoice ${invoice.invoiceNumber} - $companyName",
+                    plainText = text,
+                    htmlBody = html
+                )
+                if (res is EmailDispatchResult.Success) sent++ else skipped++
+            }
+            _isSendingEmail.value = false
+            val msg = if (skipped > 0) {
+                "Sent $sent overdue reminder(s) • $skipped skipped (missing email or error)"
+            } else {
+                "✓ Sent $sent overdue invoice reminder(s)"
+            }
+            _uiEvents.emit(UiMessage(msg, isError = sent == 0))
+        }
+    }
+
     // ==================== COMPANY ORGANIZATION CHAT ====================
 
     fun syncCompanyChatCloud(userId: String?, tenantId: String? = activeTenantId.value) {

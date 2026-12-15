@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -129,6 +130,7 @@ fun InvoicesScreen(
     var selectedMarkPaidInvoice by remember { mutableStateOf<Invoice?>(null) }
     var selectedDeleteInvoice by remember { mutableStateOf<Invoice?>(null) }
     var selectedPreviewInvoice by remember { mutableStateOf<Invoice?>(null) }
+    var showOverdueBlastConfirm by remember { mutableStateOf(false) }
 
     val activeCompanyName = activeBranding.companyName.ifBlank {
         stripeConfig?.companyName.orEmpty().ifBlank { "Rainbow Pools Unlimited LLC" }
@@ -356,6 +358,8 @@ fun InvoicesScreen(
                         }
 
                         if (overdueInvoices.isNotEmpty()) {
+                            val nowMs = System.currentTimeMillis()
+                            val aging30PlusCount = overdueInvoices.count { ((nowMs - it.dueDate) / 86_400_000L) > 30 }
                             Spacer(modifier = Modifier.height(10.dp))
                             Surface(
                                 onClick = { selectedFilter = if (selectedFilter == "OVERDUE") "ALL" else "OVERDUE" },
@@ -373,20 +377,73 @@ fun InvoicesScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = "${overdueInvoices.size} Overdue • $%,.2f past due".format(overdueTotal),
-                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = if (isDark) Color(0xFFFDA4AF) else Color(0xFFBE123C)
-                                    )
-                                    Text(
-                                        text = if (selectedFilter == "OVERDUE") "Show All" else "Filter →",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isDark) Color(0xFFFB7185) else Color(0xFFE11D48)
-                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${overdueInvoices.size} Overdue • $%,.2f past due".format(overdueTotal),
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (isDark) Color(0xFFFDA4AF) else Color(0xFFBE123C)
+                                        )
+                                        Text(
+                                            text = buildString {
+                                                if (aging30PlusCount > 0) append("$aging30PlusCount aged 30+d • ")
+                                                append(if (selectedFilter == "OVERDUE") "Showing overdue • Tap to reset" else "Tap to filter ledger")
+                                            },
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = if (isDark) Color(0xFFFDA4AF).copy(alpha = 0.8f) else Color(0xFF9F1239)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    FilledTonalButton(
+                                        onClick = { showOverdueBlastConfirm = true },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.height(34.dp).testTag("email_all_overdue_button")
+                                    ) {
+                                        Icon(Icons.Default.Email, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Remind All", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                    }
                                 }
                             }
+                        }
+
+                        if (showOverdueBlastConfirm) {
+                            AlertDialog(
+                                onDismissRequest = { showOverdueBlastConfirm = false },
+                                title = { Text("Email Overdue Reminders?", fontWeight = FontWeight.Bold) },
+                                text = {
+                                    Text(
+                                        "Send styled past-due balance reminders with direct funding details to ${overdueInvoices.size} overdue customer(s) ($%,.2f total)?".format(overdueTotal)
+                                    )
+                                },
+                                confirmButton = {
+                                    Button(
+                                        onClick = {
+                                            showOverdueBlastConfirm = false
+                                            viewModel.dispatchOverdueInvoiceReminders(
+                                                context = context,
+                                                overdueInvoices = overdueInvoices,
+                                                onNeedsCredentials = {
+                                                    Toast.makeText(
+                                                        context,
+                                                        "Configure Direct Email in Settings to send batch reminders.",
+                                                        Toast.LENGTH_LONG
+                                                    ).show()
+                                                }
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("confirm_email_all_overdue_button")
+                                    ) {
+                                        Text("Send Reminders", fontWeight = FontWeight.Bold)
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { showOverdueBlastConfirm = false }) {
+                                        Text("Cancel")
+                                    }
+                                }
+                            )
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))

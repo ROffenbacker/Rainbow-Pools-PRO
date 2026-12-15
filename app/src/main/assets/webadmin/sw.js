@@ -1,5 +1,5 @@
 /* Rainbow Pools Admin Dashboard — Offline & Performance Service Worker */
-const SW_VERSION = "rp-dashboard-v42";
+const SW_VERSION = "rp-dashboard-v47";
 const APP_SHELL_CACHE = `${SW_VERSION}-shell`;
 const STATIC_RUNTIME_CACHE = `${SW_VERSION}-static`;
 const MAP_TILE_CACHE = `${SW_VERSION}-tiles`;
@@ -28,7 +28,11 @@ function isApiOrDynamicRequest(request, url) {
       url.pathname.startsWith("/api/") ||
       url.pathname.startsWith("/.netlify/") ||
       url.pathname === "/ssl-setup" ||
-      url.pathname === "/sw.js"
+      url.pathname === "/sw.js" ||
+      url.pathname === "/portal" ||
+      url.pathname.startsWith("/portal/") ||
+      url.pathname === "/customer-portal.html" ||
+      url.pathname === "/platform-admin.html"
     ) {
       return true;
     }
