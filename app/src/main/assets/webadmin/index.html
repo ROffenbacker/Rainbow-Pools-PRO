@@ -730,12 +730,12 @@ html[data-theme="dark"] .studio-preset-chip {color: #e0f2fe;background: rgba(56,
 .money-pill {display: inline-block;font-family: ui-monospace, SFMono-Regular, Menlo, monospace;font-weight: 900;font-size: 13px;padding: 4px 9px;border-radius: 9px;background: rgba(2, 132, 199, 0.10);border: 1px solid rgba(2, 132, 199, 0.25);color: var(--cyan-600);white-space: nowrap;}
 .money-pill.paid {background: rgba(16, 185, 129, 0.12);border-color: rgba(16, 185, 129, 0.32);color: var(--emerald-600);}
 .money-pill.overdue {background: rgba(239, 68, 68, 0.12);border-color: rgba(239, 68, 68, 0.32);color: var(--rose-600);}
-.due-countdown-pill {display: inline-block;margin-top: 3px;font-size: 10.5px;font-weight: 800;padding: 2px 7px;border-radius: 999px;background: rgba(14, 165, 233, 0.12);color: var(--cyan-600);}
+.due-countdown-pill {display: inline-block;margin-top: 3px;font-size: 10.5px;font-weight: 800;padding: 2px 7px;border-radius: 999px;background: rgba(14, 165, 233, 0.12);color: var(--cyan-600);white-space: nowrap;}
 .due-countdown-pill.paid { background: rgba(16, 185, 129, 0.14); color: var(--emerald-600); }
 .due-countdown-pill.overdue { background: rgba(239, 68, 68, 0.14); color: var(--rose-600); }
 .due-countdown-pill.soon { background: rgba(245, 158, 11, 0.16); color: #b45309; }
 html[data-theme="dark"] .due-countdown-pill.soon { color: #fbbf24; }
-.inv-num-stamp {display: inline-flex;align-items: center;gap: 4px;font-family: ui-monospace, SFMono-Regular, Menlo, monospace;font-size: 11.5px;font-weight: 800;padding: 4px 8px;border-radius: 8px;background: var(--card-subtle);border: 1px solid var(--card-border);color: var(--slate-800);cursor: pointer;transition: border-color 0.15s ease, color 0.15s ease;}
+.inv-num-stamp {display: inline-flex;align-items: center;gap: 4px;font-family: ui-monospace, SFMono-Regular, Menlo, monospace;font-size: 11.5px;font-weight: 800;padding: 4px 8px;border-radius: 8px;background: var(--card-subtle);border: 1px solid var(--card-border);color: var(--slate-800);cursor: pointer;white-space: nowrap;transition: border-color 0.15s ease, color 0.15s ease;}
 .inv-num-stamp:hover { border-color: var(--cyan-500); color: var(--cyan-600); }
 .wo-stepper {display: flex;align-items: center;gap: 4px;margin-top: 5px;}
 .wo-step-dot {width: 18px;height: 5px;border-radius: 999px;background: var(--slate-200);}
@@ -1734,6 +1734,39 @@ body.sidebar-collapsed .sidebar-collapse-btn svg { transform: rotate(180deg); }}
 #wo-table-wrap tbody tr {padding: 14px 12px;border-bottom: 1px solid var(--card-border);}
 #wo-table-wrap td {padding: 5px 0;border: none !important;text-align: left !important;}
 .wo-tbl-act-stack {max-width: none;margin-left: 0;margin-top: 6px;}}
+#invoices-table-wrap {overflow-x: auto;}
+#invoices-table-wrap table {width: 100%;min-width: 1040px;table-layout: fixed;border-collapse: separate;border-spacing: 0;}
+#invoices-table-wrap th,#invoices-table-wrap td {padding: 12px 8px;vertical-align: middle;}
+#invoices-table-wrap th.inv-col-check,#invoices-table-wrap td.inv-col-check {width: 34px;padding-left: 8px;padding-right: 4px;text-align: center;}
+#invoices-table-wrap th.inv-col-num,#invoices-table-wrap td.inv-col-num {width: 106px;white-space: nowrap;}
+#invoices-table-wrap th.inv-col-cust,#invoices-table-wrap td.inv-col-cust {width: 174px;overflow: hidden;}
+#invoices-table-wrap th.inv-col-desc,#invoices-table-wrap td.inv-col-desc {width: auto;white-space: normal;overflow-wrap: break-word;word-break: normal;}
+#invoices-table-wrap th.inv-col-amt,#invoices-table-wrap td.inv-col-amt {width: 92px;white-space: nowrap;}
+#invoices-table-wrap th.inv-col-status,#invoices-table-wrap td.inv-col-status {width: 104px;white-space: nowrap;}
+#invoices-table-wrap th.inv-col-issued,#invoices-table-wrap td.inv-col-issued {width: 100px;white-space: nowrap;}
+#invoices-table-wrap th.col-actions,#invoices-table-wrap td.col-actions {width: 174px;white-space: normal;text-align: right;}
+#invoices-table-wrap .money-pill {padding: 4px 8px;font-size: 12.5px;}
+.inv-cust-wrap {display: flex;align-items: center;gap: 8px;min-width: 0;}
+.inv-cust-meta {min-width: 0;flex: 1;}
+.inv-cust-name {font-weight: 700;font-size: 13px;line-height: 1.3;color: var(--slate-900);white-space: nowrap;overflow: hidden;text-overflow: ellipsis;}
+.inv-cust-email {font-size: 11.5px;line-height: 1.3;color: var(--slate-500);margin-top: 2px;white-space: nowrap;overflow: hidden;text-overflow: ellipsis;}
+.inv-desc-title {font-weight: 600;font-size: 13px;line-height: 1.42;color: var(--slate-900);display: -webkit-box;-webkit-line-clamp: 3;-webkit-box-orient: vertical;overflow: hidden;text-overflow: ellipsis;white-space: normal;}
+.inv-desc-sub {margin-top: 4px;font-size: 11.5px;line-height: 1.3;color: var(--slate-500);white-space: nowrap;overflow: hidden;text-overflow: ellipsis;}
+.inv-status-stack {display: flex;flex-direction: column;align-items: flex-start;gap: 4px;}
+#invoices-table-wrap .due-countdown-pill {margin-top: 0;}
+.inv-date-main {font-weight: 600;font-size: 12.5px;line-height: 1.3;white-space: nowrap;}
+.inv-date-sub {margin-top: 3px;font-size: 11.5px;line-height: 1.3;color: var(--slate-500);white-space: nowrap;}
+.inv-tbl-act-stack {display: flex;flex-direction: column;gap: 5px;width: 100%;max-width: 158px;margin-left: auto;}
+.inv-tbl-act-primary {display: grid;grid-template-columns: repeat(2, minmax(0, 1fr));gap: 5px;width: 100%;}
+.inv-tbl-act-util {display: grid;grid-template-columns: repeat(3, minmax(0, 1fr));gap: 4px;width: 100%;}
+#invoices-tbody td.col-actions .btn {width: 100%;min-width: 0;height: 28px;min-height: 28px;padding: 0 6px;font-size: 11px;border-radius: 7px;gap: 3px;justify-content: center;white-space: nowrap;overflow: hidden;text-overflow: ellipsis;}
+#invoices-tbody td.col-actions .inv-tbl-act-util .btn {height: 26px;min-height: 26px;font-size: 10.5px;padding: 0 4px;}
+@media (max-width: 900px) {#invoices-table-wrap thead {display: none;}
+#invoices-table-wrap table,#invoices-table-wrap tbody,#invoices-table-wrap tr,#invoices-table-wrap td {display: block;width: 100% !important;min-width: 0 !important;}
+#invoices-table-wrap tbody tr {padding: 14px 12px;border-bottom: 1px solid var(--card-border);}
+#invoices-table-wrap td {padding: 5px 0;border: none !important;text-align: left !important;}
+#invoices-table-wrap td.inv-col-check {text-align: left !important;}
+.inv-tbl-act-stack {max-width: none;margin-left: 0;margin-top: 6px;}}
 .sms-modal-footer-bar {display: flex;align-items: center;justify-content: flex-end;gap: 8px;flex-wrap: wrap;margin-top: 14px;padding-top: 12px;border-top: 1px solid var(--card-border);}
 .est-hero {background: linear-gradient(135deg, #07193b 0%, #0b2c63 52%, #0284c7 100%);border-radius: 16px;padding: 18px 20px;color: #ffffff;margin-bottom: 14px;border: 1px solid rgba(56, 189, 248, 0.28);box-shadow: 0 10px 28px rgba(7, 25, 59, 0.22);}
 .est-hero-top {display: flex;justify-content: space-between;align-items: flex-start;gap: 14px;flex-wrap: wrap;}
@@ -2908,13 +2941,13 @@ Bulk Email Reports
 <table>
 <thead>
 <tr>
-<th style="width:36px;"><input type="checkbox" id="inv-select-all" title="Select all visible invoices" /></th>
-<th>Invoice #</th>
-<th>Customer</th>
-<th>Description</th>
-<th>Amount</th>
-<th>Status &amp; Due</th>
-<th>Issued</th>
+<th class="inv-col-check"><input type="checkbox" id="inv-select-all" title="Select all visible invoices" /></th>
+<th class="inv-col-num">Invoice #</th>
+<th class="inv-col-cust">Customer</th>
+<th class="inv-col-desc">Description</th>
+<th class="inv-col-amt">Amount</th>
+<th class="inv-col-status">Status &amp; Due</th>
+<th class="inv-col-issued">Issued</th>
 <th class="col-actions">Actions</th>
 </tr>
 </thead>
@@ -18951,42 +18984,47 @@ const duePillText = isPaid ? "Settled &#10003;" : overdue ? `${Math.max(1, Math.
 const checked = state.selectedInvoiceIds.has(i.id);
 return `
 <tr class="${rowAccent} inv-clickable-row" onclick="window.__remindInvoice('${escJsAttr(i.id)}')" title="Click to preview &amp; send Branded Invoice Statement">
-<td onclick="event.stopPropagation()"><input type="checkbox" class="inv-row-check" data-id="${esc(i.id)}" ${checked ? "checked" : ""} /></td>
-<td>
+<td class="inv-col-check" onclick="event.stopPropagation()"><input type="checkbox" class="inv-row-check" data-id="${esc(i.id)}" ${checked ? "checked" : ""} /></td>
+<td class="inv-col-num">
 <button type="button" class="inv-num-stamp" onclick="event.stopPropagation(); window.__remindInvoice('${escJsAttr(i.id)}')" title="Open Branded Invoice Statement &amp; Email Dispatch">${esc(i.invoiceNumber)}</button>
 </td>
-<td>
-<div style="display:flex;align-items:center;gap:9px;">
+<td class="inv-col-cust">
+<div class="inv-cust-wrap">
 <span class="cust-mini-avatar ${avatarCls}">${esc(getInitials(i.customerName || "Pool"))}</span>
-<div>
-<strong>${esc(i.customerName)}</strong>
-<div class="kpi-sub">${esc(i.customerEmail || "No email on file")}</div>
+<div class="inv-cust-meta">
+<div class="inv-cust-name" title="${esc(i.customerName)}">${esc(i.customerName)}</div>
+<div class="inv-cust-email" title="${esc(i.customerEmail || "No email on file")}">${esc(i.customerEmail || "No email on file")}</div>
 </div>
 </div>
 </td>
-<td>
-<div style="font-weight:600;">${esc(i.description)}</div>
-<div class="kpi-sub">${esc(i.paymentMethod || "Zelle / Cash App")}</div>
+<td class="inv-col-desc">
+<div class="inv-desc-title" title="${esc(i.description || "Monthly Pool Service")}">${esc(i.description || "Monthly Pool Service")}</div>
+<div class="inv-desc-sub" title="${esc(i.paymentMethod || "Zelle / Cash App")}">${esc(i.paymentMethod || "Zelle / Cash App")}</div>
 </td>
-<td><span class="money-pill ${isPaid ? "paid" : overdue ? "overdue" : ""}">${fmtMoney(i.amount)}</span></td>
-<td>
+<td class="inv-col-amt"><span class="money-pill ${isPaid ? "paid" : overdue ? "overdue" : ""}">${fmtMoney(i.amount)}</span></td>
+<td class="inv-col-status">
+<div class="inv-status-stack">
 <span class="badge ${badgeCls}">${statusText}</span>
-<div><span class="due-countdown-pill ${duePillCls}">${duePillText}</span></div>
+<span class="due-countdown-pill ${duePillCls}">${duePillText}</span>
+</div>
 </td>
-<td>
-<div>${fmtDate(i.issueDate)}</div>
-<div class="kpi-sub">Due ${fmtDate(i.dueDate)}</div>
+<td class="inv-col-issued">
+<div class="inv-date-main">${fmtDate(i.issueDate)}</div>
+<div class="inv-date-sub">Due ${fmtDate(i.dueDate)}</div>
 </td>
 <td class="col-actions" onclick="event.stopPropagation()">
-<div class="actions-row">
+<div class="inv-tbl-act-stack">
+<div class="inv-tbl-act-primary">
                     ${!isPaid
 ? `<button type="button" class="btn btn-sm btn-primary" onclick="event.stopPropagation(); window.__markInvoicePaid('${escJsAttr(i.id)}')">Mark Paid</button>`
 : `<button type="button" class="btn btn-sm" onclick="event.stopPropagation(); window.__reopenInvoice('${escJsAttr(i.id)}')">Reopen</button>`}
 <button type="button" class="btn btn-sm sr-btn-gold" onclick="event.stopPropagation(); window.__remindInvoice('${escJsAttr(i.id)}')" title="Preview &amp; Email Invoice Statement">${SVG_ICO.mail} Email</button>
+</div>
+<div class="inv-tbl-act-util">
 <button type="button" class="btn btn-sm" onclick="event.stopPropagation(); window.__printInvoice('${escJsAttr(i.id)}')">Receipt</button>
-<span class="action-divider" aria-hidden="true"></span>
 <button type="button" class="btn btn-sm" onclick="event.stopPropagation(); window.__editInvoice('${escJsAttr(i.id)}')">Edit</button>
 <button type="button" class="btn btn-sm btn-danger" onclick="event.stopPropagation(); window.__deleteInvoice('${escJsAttr(i.id)}')">Del</button>
+</div>
 </div>
 </td>
 </tr>

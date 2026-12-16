@@ -1979,7 +1979,10 @@ class DesktopWebAdminSyncTest {
         assertTrue(assetHtml.contains("window.__toggleStopDone('\${escJsAttr(c.id)}', '\${escJsAttr(c.serviceDayOfWeek || \"\")}')"))
 
         // 3. Service worker cache version bumped to force clean Netlify client refresh
-        assertTrue(swJs.contains("rp-dashboard-v47"))
+        assertTrue(swJs.contains("rp-dashboard-v48"))
+        assertTrue(assetHtml.contains("#invoices-table-wrap table {width: 100%;min-width: 1040px;table-layout: fixed;"))
+        assertTrue(assetHtml.contains("inv-col-desc"))
+        assertTrue(assetHtml.contains("inv-desc-title"))
 
         // 4. Android WeeklyProgressCalculator recognizes Web-created stop_<custId> check-off immediately
         val cust = com.example.data.model.Customer(
