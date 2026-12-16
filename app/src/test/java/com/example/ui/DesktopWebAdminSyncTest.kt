@@ -1978,9 +1978,12 @@ class DesktopWebAdminSyncTest {
         // 2. Customer 360 check-off forwards explicit serviceDayOfWeek so modal and toggle never disagree on day
         assertTrue(assetHtml.contains("window.__toggleStopDone('\${escJsAttr(c.id)}', '\${escJsAttr(c.serviceDayOfWeek || \"\")}')"))
 
-        // 3. Service worker cache version bumped to force clean Netlify client refresh
-        assertTrue(swJs.contains("rp-dashboard-v48"))
-        assertTrue(assetHtml.contains("#invoices-table-wrap table {width: 100%;min-width: 1040px;table-layout: fixed;"))
+        // 3. Service worker cache version bumped to force clean Netlify & local HTTPS client refresh
+        assertTrue(swJs.contains("rp-dashboard-v50"))
+        assertTrue(assetHtml.contains("function scheduleCloudCooldownAutoResume("))
+        assertTrue(assetHtml.contains("function scheduleCloudAutoHealRetry("))
+        assertTrue(assetHtml.contains("function runCloudAutoHealPass("))
+        assertTrue(assetHtml.contains("#invoices-table-wrap table {width: 100%;min-width: 1100px;table-layout: fixed;"))
         assertTrue(assetHtml.contains("inv-col-desc"))
         assertTrue(assetHtml.contains("inv-desc-title"))
 

@@ -1735,15 +1735,15 @@ body.sidebar-collapsed .sidebar-collapse-btn svg { transform: rotate(180deg); }}
 #wo-table-wrap td {padding: 5px 0;border: none !important;text-align: left !important;}
 .wo-tbl-act-stack {max-width: none;margin-left: 0;margin-top: 6px;}}
 #invoices-table-wrap {overflow-x: auto;}
-#invoices-table-wrap table {width: 100%;min-width: 1040px;table-layout: fixed;border-collapse: separate;border-spacing: 0;}
+#invoices-table-wrap table {width: 100%;min-width: 1100px;table-layout: fixed;border-collapse: separate;border-spacing: 0;}
 #invoices-table-wrap th,#invoices-table-wrap td {padding: 12px 8px;vertical-align: middle;}
 #invoices-table-wrap th.inv-col-check,#invoices-table-wrap td.inv-col-check {width: 34px;padding-left: 8px;padding-right: 4px;text-align: center;}
 #invoices-table-wrap th.inv-col-num,#invoices-table-wrap td.inv-col-num {width: 106px;white-space: nowrap;}
-#invoices-table-wrap th.inv-col-cust,#invoices-table-wrap td.inv-col-cust {width: 174px;overflow: hidden;}
+#invoices-table-wrap th.inv-col-cust,#invoices-table-wrap td.inv-col-cust {width: 215px;overflow: hidden;}
 #invoices-table-wrap th.inv-col-desc,#invoices-table-wrap td.inv-col-desc {width: auto;white-space: normal;overflow-wrap: break-word;word-break: normal;}
-#invoices-table-wrap th.inv-col-amt,#invoices-table-wrap td.inv-col-amt {width: 92px;white-space: nowrap;}
-#invoices-table-wrap th.inv-col-status,#invoices-table-wrap td.inv-col-status {width: 104px;white-space: nowrap;}
-#invoices-table-wrap th.inv-col-issued,#invoices-table-wrap td.inv-col-issued {width: 100px;white-space: nowrap;}
+#invoices-table-wrap th.inv-col-amt,#invoices-table-wrap td.inv-col-amt {width: 94px;white-space: nowrap;}
+#invoices-table-wrap th.inv-col-status,#invoices-table-wrap td.inv-col-status {width: 106px;white-space: nowrap;}
+#invoices-table-wrap th.inv-col-issued,#invoices-table-wrap td.inv-col-issued {width: 102px;white-space: nowrap;}
 #invoices-table-wrap th.col-actions,#invoices-table-wrap td.col-actions {width: 174px;white-space: normal;text-align: right;}
 #invoices-table-wrap .money-pill {padding: 4px 8px;font-size: 12.5px;}
 .inv-cust-wrap {display: flex;align-items: center;gap: 8px;min-width: 0;}
@@ -4116,9 +4116,11 @@ cloudSyncing: false,
 showSyncingBadge: false,
 syncBadgeDelayTimer: null,
 cloudAutoSyncTimer: null,
+cloudCooldownResumeTimer: null,
 cloudAutoSyncInFlight: null,
 cloudAutoSyncQueued: false,
 cloudSyncRetryStreak: 0,
+cloudQuotaStreak: 0,
 lastCloudSyncAt: 0,
 lastCloudSyncError: "",
 techLiveLocations: [],
@@ -6689,11 +6691,8 @@ ${bodyHtml}
         markCloudCollectionDirty("route_stops", idStr);
         if (!tripCloudQuotaCooldown(err)) {
           state.lastCloudSyncError = `route_stops/${docId}: ${err?.message || "Sync interrupted"}`;
-          state.cloudSyncRetryStreak = Math.min(4, (state.cloudSyncRetryStreak || 0) + 1);
-          if (state.cloudSyncRetryStreak <= 3) {
-            const backoffMs = state.cloudSyncRetryStreak === 1 ? 3000 : state.cloudSyncRetryStreak === 2 ? 10000 : 25000;
-            scheduleImmediateCloudAutoSync("backoff-retry", backoffMs);
-          }
+          state.cloudSyncRetryStreak = (state.cloudSyncRetryStreak || 0) + 1;
+          scheduleCloudAutoHealRetry(state.cloudSyncRetryStreak);
         }
         throw err;
       } finally {
@@ -6987,31 +6986,84 @@ ${bodyHtml}
       return msg.includes("resource-exhausted") || msg.includes("resource_exhausted") || msg.includes("quota exceeded");
     }
 
-    function isCloudQuotaPaused() {
-      return Date.now() < (Number(state.cloudQuotaPausedUntil) || 0);
-    }
-
-    function tripCloudQuotaCooldown(err) {
-      if (!isQuotaExhaustedError(err)) return false;
-      state.cloudQuotaPausedUntil = Date.now() + 15 * 60 * 1000;
-      state.cloudSyncRetryStreak = 4;
-      state.lastCloudSyncError = "Cloud quota cooling down — edits saved locally";
+    function clearCloudAutoTimers() {
       if (state.cloudAutoSyncTimer) {
         clearTimeout(state.cloudAutoSyncTimer);
         state.cloudAutoSyncTimer = null;
       }
-      console.warn("Firestore quota circuit breaker active for 15 minutes");
+      if (state.cloudCooldownResumeTimer) {
+        clearTimeout(state.cloudCooldownResumeTimer);
+        state.cloudCooldownResumeTimer = null;
+      }
+    }
+
+    function scheduleCloudCooldownAutoResume(delayMs) {
+      if (!state.user || !db) return;
+      if (state.cloudCooldownResumeTimer) {
+        clearTimeout(state.cloudCooldownResumeTimer);
+      }
+      const safeDelayMs = Math.max(2000, Math.min(180000, Number(delayMs) || 20000));
+      state.cloudCooldownResumeTimer = setTimeout(() => {
+        state.cloudCooldownResumeTimer = null;
+        if (!state.user || !db) return;
+        if (state.browserOnline === false) return;
+        if (isCloudQuotaPaused()) {
+          const remaining = Math.max(2000, (Number(state.cloudQuotaPausedUntil) || 0) - Date.now() + 400);
+          scheduleCloudCooldownAutoResume(remaining);
+          return;
+        }
+        state.cloudSyncRetryStreak = 0;
+        flushImmediateCloudAutoSync(false).catch(() => {});
+      }, safeDelayMs);
+    }
+
+    function scheduleCloudAutoHealRetry(streak = 1) {
+      if (!state.user || !db || state.browserOnline === false || isCloudQuotaPaused()) return;
+      const n = Math.max(1, Number(streak) || 1);
+      const backoffMs = n === 1 ? 4000 : n === 2 ? 12000 : n === 3 ? 30000 : 60000;
+      if (state.cloudAutoSyncTimer) clearTimeout(state.cloudAutoSyncTimer);
+      state.cloudAutoSyncTimer = setTimeout(() => {
+        state.cloudAutoSyncTimer = null;
+        if (!state.user || !db || state.browserOnline === false || isCloudQuotaPaused()) return;
+        flushImmediateCloudAutoSync(false).catch(() => {});
+      }, backoffMs);
+    }
+
+    function isCloudQuotaPaused() {
+      const until = Number(state.cloudQuotaPausedUntil) || 0;
+      if (until > 0 && Date.now() >= until) {
+        state.cloudQuotaPausedUntil = 0;
+        return false;
+      }
+      return Date.now() < until;
+    }
+
+    function tripCloudQuotaCooldown(err) {
+      if (!isQuotaExhaustedError(err)) return false;
+      const qStreak = Math.min(4, (Number(state.cloudQuotaStreak) || 0) + 1);
+      state.cloudQuotaStreak = qStreak;
+      const cooldownMs = qStreak === 1 ? 20000 : qStreak === 2 ? 45000 : qStreak === 3 ? 90000 : 120000;
+      state.cloudQuotaPausedUntil = Date.now() + cooldownMs;
+      state.cloudSyncRetryStreak = 0;
+      state.lastCloudSyncError = `Cloud quota cooling down (${Math.round(cooldownMs / 1000)}s auto-retry) — edits saved locally`;
+      clearCloudAutoTimers();
+      scheduleCloudCooldownAutoResume(cooldownMs + 500);
+      console.warn(`Firestore quota auto-heal cooldown active for ${Math.round(cooldownMs / 1000)}s`);
       return true;
     }
 
     function scheduleImmediateCloudAutoSync(reason = "edit", delayMs = 140) {
       if (!state.user || !db) return;
-      if (isCloudQuotaPaused()) return;
-      const isUserEdit = reason === "edit" || reason === "manual";
+      if (isCloudQuotaPaused()) {
+        const remaining = Math.max(2000, (Number(state.cloudQuotaPausedUntil) || 0) - Date.now() + 500);
+        scheduleCloudCooldownAutoResume(remaining);
+        return;
+      }
+      const isUserEdit = reason === "edit" || reason === "manual" || reason === "auto-heal" || reason === "server-live-flush";
       if (isUserEdit) {
         state.cloudSyncRetryStreak = 0;
-      } else if (state.cloudSyncRetryStreak >= 3) {
-        // Stop background auto-retry loops after repeated failures; wait for user edit or Tap to Sync
+      } else if (state.cloudSyncRetryStreak >= 5) {
+        scheduleCloudAutoHealRetry(state.cloudSyncRetryStreak);
         return;
       }
       if (state.cloudAutoSyncTimer) clearTimeout(state.cloudAutoSyncTimer);
@@ -7024,11 +7076,14 @@ ${bodyHtml}
     async function flushImmediateCloudAutoSync(notify = false) {
       if (!state.user || !db) return false;
       if (isCloudQuotaPaused()) {
-        if (notify) toast("Cloud quota is cooling down — all edits remain safely saved on this device.");
+        const remaining = Math.max(2000, (Number(state.cloudQuotaPausedUntil) || 0) - Date.now() + 500);
+        scheduleCloudCooldownAutoResume(remaining);
+        if (notify) toast("Cloud quota is cooling down — auto-retrying shortly; edits saved locally.");
         return false;
       }
       if (notify) {
         state.cloudSyncRetryStreak = 0;
+        state.cloudQuotaStreak = 0;
       }
       if (state.cloudAutoSyncInFlight) {
         state.cloudAutoSyncQueued = true;
@@ -7040,6 +7095,8 @@ ${bodyHtml}
       if (!hasDeletes && !hasEdits && !notify) {
         state.lastCloudSyncError = "";
         state.cloudSyncRetryStreak = 0;
+        state.cloudQuotaStreak = 0;
+        updateCountsAndHeader();
         return true;
       }
 
@@ -7176,6 +7233,8 @@ ${bodyHtml}
 
           if (failedEntries.length === 0) {
             state.cloudSyncRetryStreak = 0;
+            state.cloudQuotaStreak = 0;
+            state.cloudQuotaPausedUntil = 0;
             state.lastCloudSyncError = "";
             if (succeededCount > 0 || deletesAttempted || notify) {
               markCloudSyncCompleted({ includesWorkOrders: batch.work_orders });
@@ -7204,32 +7263,34 @@ ${bodyHtml}
             tripCloudQuotaCooldown(firstFail.error);
           } else {
             state.lastCloudSyncError = `${firstFail.col}${firstFail.id ? "/" + firstFail.id : ""}: ${firstMsg}`;
-            state.cloudSyncRetryStreak = hasPermissionError ? 4 : ((state.cloudSyncRetryStreak || 0) + 1);
+            state.cloudSyncRetryStreak = hasPermissionError ? 99 : ((state.cloudSyncRetryStreak || 0) + 1);
           }
           console.warn("Firestore auto-sync isolated failure(s):", failedEntries.map(f => `${f.col}/${f.id}: ${f.error?.message}`));
 
           if (notify) {
             toast(
               hasQuotaError
-                ? "Cloud sync paused briefly (quota cooldown) — edits saved safely locally."
+                ? "Cloud quota cooling down — auto-retrying shortly; edits saved locally."
                 : `Firestore sync warning (${failedEntries.length} item): ${firstMsg}`,
               !hasQuotaError
             );
-          } else if (!hasPermissionError && !hasQuotaError && state.cloudSyncRetryStreak <= 3) {
-            // Exponential backoff for transient network blips: 5s -> 15s -> 30s
-            const backoffMs = state.cloudSyncRetryStreak === 1 ? 5000 : state.cloudSyncRetryStreak === 2 ? 15000 : 30000;
-            scheduleImmediateCloudAutoSync("backoff-retry", backoffMs);
+          } else if (!hasPermissionError && !hasQuotaError) {
+            scheduleCloudAutoHealRetry(state.cloudSyncRetryStreak);
           }
           return false;
         } catch (err) {
           if (tripCloudQuotaCooldown(err)) {
-            if (notify) toast("Cloud sync paused briefly (quota cooldown) — edits saved safely locally.");
+            if (notify) toast("Cloud quota cooling down — auto-retrying shortly; edits saved locally.");
             return false;
           }
           state.lastCloudSyncError = err?.message || "Sync interrupted";
           state.cloudSyncRetryStreak = (state.cloudSyncRetryStreak || 0) + 1;
           console.warn("Immediate Firestore auto-sync warning:", err);
-          if (notify) toast(`Firestore sync warning: ${state.lastCloudSyncError}`, true);
+          if (notify) {
+            toast(`Firestore sync warning: ${state.lastCloudSyncError}`, true);
+          } else {
+            scheduleCloudAutoHealRetry(state.cloudSyncRetryStreak);
+          }
           return false;
         } finally {
           state.cloudSyncing = false;
@@ -7239,7 +7300,7 @@ ${bodyHtml}
           if (state.activeTab === "workorders" && batch.work_orders) renderWorkOrders();
           if (state.cloudAutoSyncQueued) {
             state.cloudAutoSyncQueued = false;
-            if (!state.lastCloudSyncError) {
+            if (!state.lastCloudSyncError && !isCloudQuotaPaused()) {
               scheduleImmediateCloudAutoSync("queued", 250);
             }
           }
@@ -7486,8 +7547,13 @@ ${bodyHtml}
           const nextListSig = canonicalSyncSignature(nextMergedList);
           const dataChanged = nextListSig !== prevListSig;
           state[key] = nextMergedList;
-          if (!hasPendingCloudEdits()) {
+          if (fromServer) {
+            state.cloudQuotaStreak = 0;
+            state.cloudQuotaPausedUntil = 0;
+          }
+          if (!hasPendingCloudEdits() && !hasPendingCloudDeletes()) {
             state.lastCloudSyncError = "";
+            state.cloudSyncRetryStreak = 0;
           }
           if (dataChanged || !wasHydrated) {
             if (fromServer) {
@@ -7511,6 +7577,8 @@ ${bodyHtml}
                 scheduleImmediateCloudAutoSync(`reconcile-${editCol}`, 300);
               }
             }
+          } else if (fromServer && !isCloudQuotaPaused() && (hasPendingCloudEdits() || hasPendingCloudDeletes()) && !state.cloudSyncing && !state.cloudAutoSyncTimer) {
+            scheduleImmediateCloudAutoSync("server-live-flush", 250);
           }
           if (dataChanged || !wasHydrated) {
             renderAll();
@@ -7525,6 +7593,7 @@ ${bodyHtml}
           console.warn(`Listener ${key}:`, err.message);
           if (!tripCloudQuotaCooldown(err)) {
             state.lastCloudSyncError = err.message || "Listener error";
+            scheduleCloudAutoHealRetry((state.cloudSyncRetryStreak || 0) + 1);
           }
           updateCountsAndHeader();
         });
@@ -7594,8 +7663,13 @@ ${bodyHtml}
                   : (state.localServer && state.phoneConnected
                     ? "Phone Wi-Fi + Firestore Auto-Synced"
                     : "Firestore Auto-Synced");
-                if (!hasPendingCloudEdits()) {
+                if (fromServer) {
+                  state.cloudQuotaStreak = 0;
+                  state.cloudQuotaPausedUntil = 0;
+                }
+                if (!hasPendingCloudEdits() && !hasPendingCloudDeletes()) {
                   state.lastCloudSyncError = "";
+                  state.cloudSyncRetryStreak = 0;
                 }
                 if (woChanged || !wasDesktopHydrated) {
                   anyDesktopChanged = true;
@@ -9844,10 +9918,19 @@ ${bodyHtml}
         } else if (showActiveSync) {
           setSyncBadge("badge badge-local", "Auto-Syncing to Firestore...", "Auto-syncing changes to Firestore...", "default");
         } else if (state.lastCloudSyncError || (!state.cloudSyncing && !state.cloudAutoSyncTimer && (hasPendingCloudEdits() || hasPendingCloudDeletes()))) {
+          const pausedNow = isCloudQuotaPaused();
           const detailTip = state.lastCloudSyncError
-            ? `Click to retry Firestore sync (${state.lastCloudSyncError})`
-            : "Click to retry Firestore auto-sync now";
-          setSyncBadge("badge badge-warn", "Firestore Retry Pending — Tap to Sync", detailTip, "pointer");
+            ? `Auto-retrying Firestore sync (${state.lastCloudSyncError}) — tap to sync immediately`
+            : "Auto-retrying Firestore sync — tap to sync immediately";
+          setSyncBadge(
+            "badge badge-warn",
+            pausedNow ? "Firestore Cooling Down — Auto-Retrying" : "Auto-Retrying Firestore Sync...",
+            detailTip,
+            "pointer"
+          );
+          if (!pausedNow && state.browserOnline && !state.cloudSyncing && !state.cloudAutoSyncTimer && !state.cloudCooldownResumeTimer) {
+            scheduleCloudAutoHealRetry(Math.max(1, Number(state.cloudSyncRetryStreak) || 1));
+          }
         } else {
           setSyncBadge("badge badge-online", "Live 2-Way Firestore Auto-Sync", "Immediate 2-way Firestore auto-sync active — click to force refresh", "pointer");
         }
@@ -30367,8 +30450,10 @@ refreshServiceWorkerStats();
 navigator.serviceWorker.addEventListener("controllerchange", () => {
 refreshServiceWorkerStats();
 try {
-if (!sessionStorage.getItem("rp_sw_reloaded_v42")) {
-sessionStorage.setItem("rp_sw_reloaded_v42", "1");
+const nowTs = Date.now();
+const lastTs = Number(sessionStorage.getItem("rp_sw_last_reload_ts") || 0);
+if (!Number.isFinite(lastTs) || (nowTs - lastTs) > 8000) {
+sessionStorage.setItem("rp_sw_last_reload_ts", String(nowTs));
 window.location.reload();
 }
 } catch {}
@@ -30518,20 +30603,33 @@ if (state.localServer && (state.phoneDirty || hasPendingAdminEdits() || hasPendi
 pushToPhoneServer(false).catch(() => {});
 }
 if (state.user && db) {
+state.cloudQuotaPausedUntil = 0;
+state.cloudSyncRetryStreak = 0;
 flushImmediateCloudAutoSync(false).catch(() => {});
 reconcileWorkOrdersAndNotesWithCloud(false).catch(() => {});
 }
 });
-document.addEventListener("visibilitychange", () => {
-if (document.visibilityState === "visible" && state.user && db) {
-if (hasPendingCloudEdits() || hasPendingCloudDeletes()) {
+function runCloudAutoHealPass() {
+if (!state.user || !db || state.browserOnline === false) return;
+if (isCloudQuotaPaused() || state.cloudSyncing) return;
+if (hasPendingCloudEdits() || hasPendingCloudDeletes() || state.lastCloudSyncError) {
+state.cloudSyncRetryStreak = 0;
 flushImmediateCloudAutoSync(false).catch(() => {});
 }
+}
+window.addEventListener("focus", runCloudAutoHealPass);
+document.addEventListener("visibilitychange", () => {
+if (document.visibilityState === "visible" && state.user && db) {
+runCloudAutoHealPass();
 if (state.activeTab === "workorders") {
 reconcileWorkOrdersAndNotesWithCloud(false).catch(() => {});
 }
 }
 });
+setInterval(() => {
+if (typeof document !== "undefined" && document.hidden) return;
+runCloudAutoHealPass();
+}, 45000);
 const SMS_HISTORY_KEY = "rp_sms_history_v1";
 const SMS_CUSTOMER_TEMPLATES = [
 { id: "on_my_way", label: "On My Way", body: "Hi {name}, your {company} pool technician is on the way for your {day} service! Please ensure gate access is unlocked." },

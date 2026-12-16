@@ -156,7 +156,27 @@ class PoolRepository(
     @Volatile
     private var lastForegroundSyncCheckAtMs: Long = 0L
 
-    private fun isQuotaCooldownActive(): Boolean = System.currentTimeMillis() < quotaCooldownUntilMillis
+    @Volatile
+    private var quotaCooldownStreak: Int = 0
+
+    @Volatile
+    private var quotaAutoRetryJob: kotlinx.coroutines.Job? = null
+
+    private fun isQuotaCooldownActive(): Boolean {
+        val until = quotaCooldownUntilMillis
+        if (until > 0L && System.currentTimeMillis() >= until) {
+            quotaCooldownUntilMillis = 0L
+            return false
+        }
+        return System.currentTimeMillis() < until
+    }
+
+    private fun resetQuotaCooldownState() {
+        quotaCooldownUntilMillis = 0L
+        quotaCooldownStreak = 0
+        quotaAutoRetryJob?.cancel()
+        quotaAutoRetryJob = null
+    }
 
     private fun isQuotaExhaustedError(t: Throwable?): Boolean {
         if (t == null) return false
@@ -180,8 +200,22 @@ class PoolRepository(
 
     private fun recordQuotaExhausted(t: Throwable?) {
         if (isQuotaExhaustedError(t)) {
-            quotaCooldownUntilMillis = System.currentTimeMillis() + 15L * 60L * 1000L
-            Log.w(TAG, "Firestore quota circuit breaker activated for 15 minutes")
+            val nextStreak = (quotaCooldownStreak + 1).coerceAtMost(3)
+            quotaCooldownStreak = nextStreak
+            val cooldownMs = when (nextStreak) {
+                1 -> 30_000L
+                2 -> 60_000L
+                else -> 120_000L
+            }
+            quotaCooldownUntilMillis = System.currentTimeMillis() + cooldownMs
+            Log.w(TAG, "Firestore quota auto-heal pause activated for ${cooldownMs / 1000}s")
+            quotaAutoRetryJob?.cancel()
+            quotaAutoRetryJob = scope.launch {
+                kotlinx.coroutines.delay(cooldownMs + 1_000L)
+                if (!isQuotaCooldownActive() && isGoogleSignedIn() && checkNetworkConnection() && hasQueuedOfflineItems()) {
+                    runCatching { syncPendingDataNow() }
+                }
+            }
         }
     }
 
@@ -2003,6 +2037,9 @@ class PoolRepository(
                 getFirestore().enableNetwork()
                 attachUserCloudListeners(uid)
                 reconcileRouteStopsFromServerFast(uid)
+                if (hasQueuedOfflineItems()) {
+                    syncPendingDataNow()
+                }
             }.onFailure { e ->
                 if (isQuotaExhaustedError(e)) {
                     recordQuotaExhausted(e)
@@ -6574,6 +6611,7 @@ class PoolRepository(
             updatePendingSyncCount()
 
             if (stepWarnings.isEmpty()) {
+                resetQuotaCooldownState()
                 val syncedAt = persistLastSuccessfulSync(System.currentTimeMillis())
                 val cacheStatus = com.example.util.DailyDispatchCacheManager.getDispatchCacheStatus(context)
                 _syncInfo.value = _syncInfo.value.copy(
