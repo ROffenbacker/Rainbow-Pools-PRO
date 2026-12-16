@@ -950,8 +950,7 @@ object IntelligentEstimatingEngine {
                 put("pay", stripeCheckoutUrl.trim())
             }
         }
-        val encoded = java.util.Base64.getUrlEncoder().withoutPadding()
-            .encodeToString(payload.toString().toByteArray(Charsets.UTF_8))
+        val encoded = encodeBase64UrlNoPadding(payload.toString().toByteArray(Charsets.UTF_8))
         return "$portalBaseUrl?proposal=$encoded"
     }
 
@@ -1396,6 +1395,29 @@ object IntelligentEstimatingEngine {
             lower.contains("igniter") || lower.contains("sensor") -> 145.0
             else -> 95.0
         }
+    }
+
+    private fun encodeBase64UrlNoPadding(bytes: ByteArray): String {
+        val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+        val out = StringBuilder((bytes.size * 4 + 2) / 3)
+        var i = 0
+        while (i < bytes.size) {
+            val b0 = bytes[i].toInt() and 0xFF
+            val hasB1 = i + 1 < bytes.size
+            val hasB2 = i + 2 < bytes.size
+            val b1 = if (hasB1) bytes[i + 1].toInt() and 0xFF else 0
+            val b2 = if (hasB2) bytes[i + 2].toInt() and 0xFF else 0
+            out.append(alphabet[b0 ushr 2])
+            out.append(alphabet[((b0 and 0x03) shl 4) or (b1 ushr 4)])
+            if (hasB1) {
+                out.append(alphabet[((b1 and 0x0F) shl 2) or (b2 ushr 6)])
+            }
+            if (hasB2) {
+                out.append(alphabet[b2 and 0x3F])
+            }
+            i += 3
+        }
+        return out.toString()
     }
 
     private fun escapeHtml(raw: String): String = raw
