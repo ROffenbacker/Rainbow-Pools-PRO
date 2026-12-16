@@ -88,6 +88,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -754,6 +756,10 @@ fun MainScreen(
                             onNavigate = { viewModel.navigateTo(it) },
                             onOpenWaterChemistry = { viewModel.openWaterChemistryForCustomer() }
                         )
+                        VerticalDivider(
+                            thickness = 0.8.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
+                        )
                     }
 
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -1023,7 +1029,8 @@ fun MainTopAppBar(
                         IconButton(
                             onClick = onAccountClick,
                             modifier = Modifier
-                                .size(36.dp)
+                                .minimumInteractiveComponentSize()
+                                .size(38.dp)
                                 .testTag("top_action_google_account")
                         ) {
                             Icon(
@@ -1037,7 +1044,8 @@ fun MainTopAppBar(
                         IconButton(
                             onClick = onSyncClick,
                             modifier = Modifier
-                                .size(36.dp)
+                                .minimumInteractiveComponentSize()
+                                .size(38.dp)
                                 .testTag("top_action_cloud_sync")
                         ) {
                             if (syncInfo.isSyncing) {
@@ -1079,7 +1087,8 @@ fun MainTopAppBar(
                         IconButton(
                             onClick = onSettingsClick,
                             modifier = Modifier
-                                .size(36.dp)
+                                .minimumInteractiveComponentSize()
+                                .size(38.dp)
                                 .testTag("top_action_settings")
                         ) {
                             Icon(
@@ -1125,9 +1134,9 @@ fun MainTopAppBar(
 
             val greetingPillContent: @Composable (Boolean) -> Unit = { fullWidth ->
                 Surface(
-                    shape = RoundedCornerShape(if (fullWidth) 14.dp else 999.dp),
-                    color = Color(0x66041C3C),
-                    border = BorderStroke(1.2.dp, Color(0x88BAE6FD)),
+                    shape = RoundedCornerShape(if (fullWidth) 12.dp else 999.dp),
+                    color = Color(0x52031229),
+                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.22f)),
                     modifier = Modifier
                         .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier)
                         .testTag("top_greeting_date_pill")
@@ -1144,15 +1153,15 @@ fun MainTopAppBar(
                             imageVector = Icons.Filled.WbSunny,
                             contentDescription = "Greeting and Date",
                             tint = Color(0xFFFDE047),
-                            modifier = Modifier.size(if (fullWidth) 22.dp else 20.dp)
+                            modifier = Modifier.size(if (fullWidth) 20.dp else 18.dp)
                         )
                         Text(
                             text = greetingDateText,
                             style = MaterialTheme.typography.titleSmall.copy(
-                                fontSize = if (fullWidth) 15.sp else 14.sp,
-                                lineHeight = 20.sp
+                                fontSize = if (fullWidth) 14.sp else 13.5.sp,
+                                lineHeight = 19.sp
                             ),
-                            fontWeight = FontWeight.ExtraBold,
+                            fontWeight = FontWeight.Bold,
                             color = Color(0xFFF8FAFC),
                             maxLines = 1,
                             softWrap = false,
@@ -1165,11 +1174,11 @@ fun MainTopAppBar(
             val weatherRadarPillContent: @Composable (Boolean) -> Unit = { fullWidth ->
                 Surface(
                     onClick = onWeatherClick,
-                    shape = RoundedCornerShape(if (fullWidth) 14.dp else 999.dp),
-                    color = if (majorAlertCount > 0) Color(0xEB991B1B) else Color(0x78035388),
+                    shape = RoundedCornerShape(if (fullWidth) 12.dp else 999.dp),
+                    color = if (majorAlertCount > 0) Color(0xEB991B1B) else Color(0x66042A4E),
                     border = BorderStroke(
-                        1.25.dp,
-                        if (majorAlertCount > 0) Color(0xFFFCA5A5) else Color(0xAA7DD3FC)
+                        0.9.dp,
+                        if (majorAlertCount > 0) Color(0xFFFCA5A5) else Color(0x667DD3FC)
                     ),
                     modifier = Modifier
                         .then(
@@ -1352,10 +1361,7 @@ fun MainTopAppBar(
                             if (showBackButton) {
                                 IconButton(
                                     onClick = onBackClick,
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("top_nav_back_button")
+                                    modifier = Modifier.testTag("top_nav_back_button")
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -1584,9 +1590,7 @@ fun MainTopAppBar(
                             if (showBackButton) {
                                 IconButton(
                                     onClick = onBackClick,
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .testTag("top_nav_back_button")
+                                    modifier = Modifier.testTag("top_nav_back_button")
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -1694,14 +1698,13 @@ fun MainTopAppBar(
                         if (showBackButton) {
                             IconButton(
                                 onClick = onBackClick,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .testTag("top_nav_back_button")
+                                modifier = Modifier.testTag("top_nav_back_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = "Go Back",
-                                    tint = Color.White
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                             Spacer(modifier = Modifier.width(4.dp))
@@ -1756,6 +1759,12 @@ fun MainTopAppBar(
                     }
                 }
             }
+
+            HorizontalDivider(
+                thickness = 0.8.dp,
+                color = Color.White.copy(alpha = 0.14f),
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
     }
 }
@@ -1770,21 +1779,26 @@ fun MainBottomNavBar(
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 4.dp,
-        shadowElevation = 4.dp,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
             .testTag("bottom_nav_bar")
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .height(80.dp)
-                .padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(
+                thickness = 0.8.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .height(70.dp)
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceAround,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
             if (hasAdminAccess) {
                 CompactBottomNavItem(
                     selected = destination == NavigationDestination.ROUTE,
@@ -1870,6 +1884,7 @@ fun MainBottomNavBar(
                 )
             }
         }
+        }
     }
 }
 
@@ -1884,35 +1899,36 @@ private fun CompactBottomNavItem(
 ) {
     val activeTint = MaterialTheme.colorScheme.primary
     val inactiveTint = MaterialTheme.colorScheme.onSurfaceVariant
-    val pillColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+    val pillColor = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.13f) else Color.Transparent
     Column(
         modifier = modifier
             .fillMaxHeight()
             .clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Tab, onClick = onClick)
-            .padding(vertical = 8.dp, horizontal = 2.dp),
+            .padding(vertical = 6.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(999.dp))
                 .background(pillColor)
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+                .padding(horizontal = 14.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else inactiveTint,
-                modifier = Modifier.size(24.dp)
+                tint = if (selected) activeTint else inactiveTint,
+                modifier = Modifier.size(22.dp)
             )
         }
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = label,
-            fontSize = 11.sp,
+            fontSize = 10.5.sp,
             lineHeight = 13.sp,
+            letterSpacing = 0.15.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = if (selected) activeTint else inactiveTint,
             maxLines = 1,

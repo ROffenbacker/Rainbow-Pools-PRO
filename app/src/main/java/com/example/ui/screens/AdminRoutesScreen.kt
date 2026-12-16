@@ -44,6 +44,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
@@ -110,6 +111,7 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.WaterDrop
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -3477,6 +3479,13 @@ fun AdminRoutesScreen(
                             editingWorkOrder = null
                         }
                     }
+                },
+                onDelete = editingWorkOrder?.let { targetWo ->
+                    {
+                        showWorkOrderEditDialog = false
+                        editingWorkOrder = null
+                        workOrderPendingDelete = targetWo
+                    }
                 }
             )
         }
@@ -3781,61 +3790,67 @@ private fun AdminBottomNavigationBar(
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 4.dp,
-        shadowElevation = 4.dp,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("admin_bottom_nav_bar")
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .height(80.dp)
-                .padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CompactAdminNavItem(
-                selected = activeSection == AdminMenuSection.MENU,
-                onClick = { onSelectSection(AdminMenuSection.MENU) },
-                icon = if (activeSection == AdminMenuSection.MENU) Icons.Filled.GridView else Icons.Outlined.GridView,
-                contentDescription = "Menu",
-                label = "Menu",
-                modifier = Modifier.weight(1f).testTag("admin_tab_menu")
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(
+                thickness = 0.8.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
             )
-            CompactAdminNavItem(
-                selected = activeSection == AdminMenuSection.ROUTES,
-                onClick = { onSelectSection(AdminMenuSection.ROUTES) },
-                icon = if (activeSection == AdminMenuSection.ROUTES) Icons.Filled.DirectionsCar else Icons.Outlined.DirectionsCar,
-                contentDescription = "Routes",
-                label = "Routes",
-                modifier = Modifier.weight(1f).testTag("admin_tab_routes")
-            )
-            CompactAdminNavItem(
-                selected = activeSection == AdminMenuSection.TECHS,
-                onClick = { onSelectSection(AdminMenuSection.TECHS) },
-                icon = if (activeSection == AdminMenuSection.TECHS) Icons.Filled.Person else Icons.Outlined.Person,
-                contentDescription = "Techs",
-                label = "Techs",
-                modifier = Modifier.weight(1f).testTag("admin_tab_techs")
-            )
-            CompactAdminNavItem(
-                selected = activeSection == AdminMenuSection.CHEM_LOGS,
-                onClick = { onSelectSection(AdminMenuSection.CHEM_LOGS) },
-                icon = if (activeSection == AdminMenuSection.CHEM_LOGS) Icons.Filled.WaterDrop else Icons.Outlined.WaterDrop,
-                contentDescription = "Chem Logs",
-                label = "Chem Logs",
-                modifier = Modifier.weight(1f).testTag("admin_tab_chem_logs")
-            )
-            CompactAdminNavItem(
-                selected = activeSection == AdminMenuSection.REPAIRS,
-                onClick = { onSelectSection(AdminMenuSection.REPAIRS) },
-                icon = if (activeSection == AdminMenuSection.REPAIRS) Icons.Filled.Build else Icons.Outlined.Build,
-                contentDescription = "Repairs",
-                label = if (activeRepairCount > 0) "Repairs ($activeRepairCount)" else "Repairs",
-                modifier = Modifier.weight(1f).testTag("admin_tab_repairs")
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .height(70.dp)
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceAround,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CompactAdminNavItem(
+                    selected = activeSection == AdminMenuSection.MENU,
+                    onClick = { onSelectSection(AdminMenuSection.MENU) },
+                    icon = if (activeSection == AdminMenuSection.MENU) Icons.Filled.GridView else Icons.Outlined.GridView,
+                    contentDescription = "Menu",
+                    label = "Menu",
+                    modifier = Modifier.weight(1f).testTag("admin_tab_menu")
+                )
+                CompactAdminNavItem(
+                    selected = activeSection == AdminMenuSection.ROUTES,
+                    onClick = { onSelectSection(AdminMenuSection.ROUTES) },
+                    icon = if (activeSection == AdminMenuSection.ROUTES) Icons.Filled.DirectionsCar else Icons.Outlined.DirectionsCar,
+                    contentDescription = "Routes",
+                    label = "Routes",
+                    modifier = Modifier.weight(1f).testTag("admin_tab_routes")
+                )
+                CompactAdminNavItem(
+                    selected = activeSection == AdminMenuSection.TECHS,
+                    onClick = { onSelectSection(AdminMenuSection.TECHS) },
+                    icon = if (activeSection == AdminMenuSection.TECHS) Icons.Filled.Person else Icons.Outlined.Person,
+                    contentDescription = "Techs",
+                    label = "Techs",
+                    modifier = Modifier.weight(1f).testTag("admin_tab_techs")
+                )
+                CompactAdminNavItem(
+                    selected = activeSection == AdminMenuSection.CHEM_LOGS,
+                    onClick = { onSelectSection(AdminMenuSection.CHEM_LOGS) },
+                    icon = if (activeSection == AdminMenuSection.CHEM_LOGS) Icons.Filled.WaterDrop else Icons.Outlined.WaterDrop,
+                    contentDescription = "Chem Logs",
+                    label = "Chem Logs",
+                    modifier = Modifier.weight(1f).testTag("admin_tab_chem_logs")
+                )
+                CompactAdminNavItem(
+                    selected = activeSection == AdminMenuSection.REPAIRS,
+                    onClick = { onSelectSection(AdminMenuSection.REPAIRS) },
+                    icon = if (activeSection == AdminMenuSection.REPAIRS) Icons.Filled.Build else Icons.Outlined.Build,
+                    contentDescription = "Repairs",
+                    label = if (activeRepairCount > 0) "Repairs ($activeRepairCount)" else "Repairs",
+                    modifier = Modifier.weight(1f).testTag("admin_tab_repairs")
+                )
+            }
         }
     }
 }
@@ -3851,35 +3866,36 @@ private fun CompactAdminNavItem(
 ) {
     val activeTint = MaterialTheme.colorScheme.primary
     val inactiveTint = MaterialTheme.colorScheme.onSurfaceVariant
-    val pillColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+    val pillColor = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.13f) else Color.Transparent
     Column(
         modifier = modifier
             .fillMaxHeight()
             .clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Tab, onClick = onClick)
-            .padding(vertical = 8.dp, horizontal = 2.dp),
+            .padding(vertical = 6.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(999.dp))
                 .background(pillColor)
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+                .padding(horizontal = 14.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else inactiveTint,
-                modifier = Modifier.size(24.dp)
+                tint = if (selected) activeTint else inactiveTint,
+                modifier = Modifier.size(22.dp)
             )
         }
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = label,
-            fontSize = 11.sp,
+            fontSize = 10.5.sp,
             lineHeight = 13.sp,
+            letterSpacing = 0.15.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = if (selected) activeTint else inactiveTint,
             maxLines = 1,
@@ -3898,40 +3914,52 @@ private fun AdminMenuGridCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    ElevatedCard(
+    Surface(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)),
+        shadowElevation = 0.5.dp,
         modifier = modifier
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = accentColor.copy(alpha = 0.14f),
-                modifier = Modifier.size(38.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(20.dp)
-                    )
+                Surface(
+                    shape = RoundedCornerShape(11.dp),
+                    color = accentColor.copy(alpha = 0.13f),
+                    border = BorderStroke(0.8.dp, accentColor.copy(alpha = 0.25f)),
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
                 }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.size(18.dp)
+                )
             }
             Column {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -95,7 +96,7 @@ fun PlatformUpgradesScreen(
     ) {
         Surface(
             color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 2.dp,
+            tonalElevation = 0.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -129,7 +130,8 @@ fun PlatformUpgradesScreen(
                 }
                 ScrollableTabRow(
                     selectedTabIndex = selectedTab,
-                    edgePadding = 12.dp
+                    edgePadding = 12.dp,
+                    divider = {}
                 ) {
                     tabs.forEachIndexed { idx, title ->
                         Tab(
@@ -145,6 +147,10 @@ fun PlatformUpgradesScreen(
                         )
                     }
                 }
+                HorizontalDivider(
+                    thickness = 0.8.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
+                )
             }
         }
 

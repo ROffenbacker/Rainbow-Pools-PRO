@@ -1562,21 +1562,21 @@ fun RouteStopCard(
     }
 
     ElevatedCard(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.elevatedCardColors(
             containerColor = when {
-                isCheckedOff -> if (isDark) Color(0xFF0B221C) else Color(0xFFF3FDF8)
-                isSkipped -> if (isDark) Color(0xFF271705) else Color(0xFFFFFBEB)
+                isCheckedOff -> if (isDark) Color(0xFF0A201A) else Color(0xFFF3FDF8)
+                isSkipped -> if (isDark) Color(0xFF241505) else Color(0xFFFFFBEB)
                 else -> MaterialTheme.colorScheme.surface
             }
         ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = if (isCheckedOff) 0.5.dp else 1.5.dp),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = if (isCheckedOff) 0.5.dp else 1.dp),
         modifier = modifier
             .fillMaxWidth()
             .border(
                 width = if (themeMode == com.example.ui.theme.AppThemeMode.SUN_GLARE) 1.5.dp else 1.dp,
                 color = cardBorderColor,
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(14.dp)
             )
             .testTag("route_stop_card_${customer.id}")
     ) {
@@ -1585,7 +1585,7 @@ fun RouteStopCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.dp)
+                    .height(2.5.dp)
                     .background(
                         when {
                             isCheckedOff -> completedAccent
@@ -1598,7 +1598,7 @@ fun RouteStopCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
                 // 1. Compact Header Row (Stop # + Name/Address + Done/Check Toggle)
                 Row(
@@ -1609,15 +1609,15 @@ fun RouteStopCard(
                 ) {
                     Surface(
                         onClick = onToggleCheckedOff,
-                        shape = RoundedCornerShape(9.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = when {
                             isCheckedOff -> completedAccent
                             isSkipped -> skippedAccent
                             else -> visualTheme.lightContainer
                         },
                         modifier = Modifier
-                            .size(38.dp)
                             .minimumInteractiveComponentSize()
+                            .size(36.dp)
                             .testTag("stop_number_check_${customer.id}")
                     ) {
                         Box(contentAlignment = Alignment.Center) {

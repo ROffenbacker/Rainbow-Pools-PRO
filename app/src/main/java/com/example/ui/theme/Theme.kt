@@ -92,21 +92,21 @@ fun resolveHeaderGradientColors(themeMode: AppThemeMode, isDark: Boolean): List<
         Color(0xAA0891B2)
     )
     AppThemeMode.DARK -> listOf(
-        Color(0xF007152B),
-        Color(0xD90B2F59),
-        Color(0xBA0284C7)
+        Color(0xF5040B18),
+        Color(0xEB082044),
+        Color(0xD9035388)
     )
     AppThemeMode.LIGHT, AppThemeMode.AUTO -> if (isDark) {
         listOf(
-            Color(0xF007152B),
-            Color(0xD90B2F59),
-            Color(0xBA0284C7)
+            Color(0xF5040B18),
+            Color(0xEB082044),
+            Color(0xD9035388)
         )
     } else {
         listOf(
-            Color(0xEE0B1F4D),
-            Color(0xCC026AA7),
-            Color(0xAA009CDE)
+            Color(0xF2061638),
+            Color(0xE00A356B),
+            Color(0xCC0277BD)
         )
     }
 }
@@ -138,21 +138,21 @@ fun resolveCardHeroGradientColors(themeMode: AppThemeMode, isDark: Boolean): Lis
         Color(0xFF0891B2)
     )
     AppThemeMode.DARK -> listOf(
-        Color(0xFF06162E),
-        Color(0xFF0A3D7A),
-        Color(0xFF0284C7)
+        Color(0xFF050E20),
+        Color(0xFF092552),
+        Color(0xFF0369A1)
     )
     AppThemeMode.LIGHT, AppThemeMode.AUTO -> if (isDark) {
         listOf(
-            Color(0xFF06162E),
-            Color(0xFF0A3D7A),
-            Color(0xFF0284C7)
+            Color(0xFF050E20),
+            Color(0xFF092552),
+            Color(0xFF0369A1)
         )
     } else {
         listOf(
-            Color(0xFF0B1F4D),
-            Color(0xFF026AA7),
-            Color(0xFF009CDE)
+            Color(0xFF081B42),
+            Color(0xFF0B4182),
+            Color(0xFF0284C7)
         )
     }
 }
@@ -187,8 +187,8 @@ private val DarkColorScheme =
         onSurface = PoolOnSurfaceDark,
         surfaceVariant = PoolSurfaceVariantDark,
         onSurfaceVariant = PoolOnSurfaceVariantDark,
-        outline = Color(0xFF3B5B85),
-        outlineVariant = Color(0xFF233E63)
+        outline = Color(0xFF2B456B),
+        outlineVariant = Color(0xFF192C48)
     )
 
 private val LightColorScheme =
@@ -211,8 +211,8 @@ private val LightColorScheme =
         onSurface = PoolOnSurface,
         surfaceVariant = PoolSurfaceVariant,
         onSurfaceVariant = PoolOnSurfaceVariant,
-        outline = Color(0xFF94A3B8),
-        outlineVariant = Color(0xFFCBD5E1)
+        outline = Color(0xFFCBD5E1),
+        outlineVariant = Color(0xFFE2E8F0)
     )
 
 private val EmeraldOasisColorScheme =
@@ -395,6 +395,7 @@ fun MyApplicationTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,
+            shapes = AppShapes,
             content = content
         )
     }

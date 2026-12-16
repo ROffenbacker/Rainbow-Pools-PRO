@@ -611,17 +611,17 @@ fun RepairWorkOrderCard(
     }
 
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(
-            width = if (workOrder.priority.equals("Urgent", ignoreCase = true) && !isDone) 1.6.dp else 1.2.dp,
+            width = if (workOrder.priority.equals("Urgent", ignoreCase = true) && !isDone) 1.5.dp else 1.dp,
             color = if (workOrder.priority.equals("Urgent", ignoreCase = true) && !isDone) {
-                priorityColor.copy(alpha = 0.6f)
+                priorityColor.copy(alpha = 0.55f)
             } else {
-                statusColor.copy(alpha = 0.42f)
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
             }
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = modifier
             .fillMaxWidth()
             .clickable {
@@ -2017,7 +2017,8 @@ fun WorkOrderEditDialog(
     customers: List<Customer>,
     technicians: List<Technician>,
     onDismiss: () -> Unit,
-    onSave: (WorkOrder) -> Unit
+    onSave: (WorkOrder) -> Unit,
+    onDelete: (() -> Unit)? = null
 ) {
     val woId = remember(initial) { initial?.id ?: "wo_${UUID.randomUUID().toString().take(8)}" }
     val defaultCust = remember(initial, customers) {
@@ -2502,6 +2503,21 @@ fun WorkOrderEditDialog(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            if (initial != null && onDelete != null) {
+                                OutlinedButton(
+                                    onClick = onDelete,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                    contentPadding = PaddingValues(horizontal = 10.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .widthIn(min = 48.dp)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("delete_work_order_edit_btn")
+                                ) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Delete Work Order", modifier = Modifier.size(18.dp))
+                                }
+                            }
                             OutlinedButton(
                                 onClick = onDismiss,
                                 shape = RoundedCornerShape(12.dp),

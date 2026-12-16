@@ -119,7 +119,7 @@ fun InteractiveSpectrumSlider(
     )
 
     val thumbDiameter by animateDpAsState(
-        targetValue = if (isActive) 28.dp else 22.dp,
+        targetValue = if (isActive) 24.dp else 18.dp,
         animationSpec = tween(durationMillis = 110),
         label = "spectrumThumbSize"
     )
@@ -145,17 +145,17 @@ fun InteractiveSpectrumSlider(
             interactionSource = interactionSource,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(36.dp)
+                .height(28.dp)
                 .then(if (sliderTestTag != null) Modifier.testTag(sliderTestTag) else Modifier),
             thumb = {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(28.dp)
                 ) {
                     if (isActive) {
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(28.dp)
                                 .background(statusColor.copy(alpha = 0.26f), CircleShape)
                         )
                     }
@@ -163,20 +163,20 @@ fun InteractiveSpectrumSlider(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(thumbDiameter)
-                            .shadow(elevation = if (isActive) 6.dp else 3.dp, shape = CircleShape)
+                            .shadow(elevation = if (isActive) 5.dp else 2.dp, shape = CircleShape)
                             .background(
                                 color = if (isDark) Color(0xFF0F172A) else Color.White,
                                 shape = CircleShape
                             )
                             .border(
-                                width = if (isActive) 3.5.dp else 3.dp,
+                                width = if (isActive) 3.dp else 2.5.dp,
                                 color = statusColor,
                                 shape = CircleShape
                             )
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(if (isActive) 8.dp else 6.dp)
+                                .size(if (isActive) 7.dp else 5.dp)
                                 .background(statusColor, CircleShape)
                         )
                     }
@@ -187,9 +187,9 @@ fun InteractiveSpectrumSlider(
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(22.dp)
+                        .height(16.dp)
                 ) {
-                    val trackHeight = 8.dp.toPx()
+                    val trackHeight = 6.5.dp.toPx()
                     val trackTop = (size.height - trackHeight) / 2f
                     val radius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
 
@@ -269,24 +269,31 @@ fun InteractiveSpectrumSlider(
                 Text(
                     text = minLabel.orEmpty(),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
+                        fontSize = 9.5.sp,
+                        lineHeight = 11.sp,
                         fontFeatureSettings = "tnum"
                     ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
                 )
-                Text(
-                    text = if (isActive) "Sliding..." else "Slide to adjust",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isActive) statusColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                )
+                if (isActive) {
+                    Text(
+                        text = "Adjusting...",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.5.sp,
+                            lineHeight = 11.sp
+                        ),
+                        fontWeight = FontWeight.Bold,
+                        color = statusColor
+                    )
+                }
                 Text(
                     text = maxLabel.orEmpty(),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
+                        fontSize = 9.5.sp,
+                        lineHeight = 11.sp,
                         fontFeatureSettings = "tnum"
                     ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
                 )
             }
         }
@@ -372,17 +379,17 @@ fun InteractiveDosageSlider(
             interactionSource = interactionSource,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(32.dp)
+                .height(28.dp)
                 .then(if (sliderTestTag != null) Modifier.testTag(sliderTestTag) else Modifier),
             thumb = {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(28.dp)
                 ) {
                     if (isActive) {
                         Box(
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(28.dp)
                                 .background(accentColor.copy(alpha = 0.26f), CircleShape)
                         )
                     }
@@ -425,9 +432,9 @@ fun InteractiveDosageSlider(
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(18.dp)
+                        .height(15.dp)
                 ) {
-                    val trackHeight = 7.dp.toPx()
+                    val trackHeight = 6.dp.toPx()
                     val trackTop = (size.height - trackHeight) / 2f
                     val radius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
 

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +28,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.repository.SyncInfo
+import com.example.ui.theme.LocalIsDarkTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -37,6 +39,7 @@ fun OfflineSyncBanner(
     onSyncNow: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIsDarkTheme.current
     val isOffline = !syncInfo.isOnline
     val hasPending = syncInfo.pendingCount > 0
     val lastSyncLabel = remember(syncInfo.lastSyncTimestamp) {
@@ -65,31 +68,31 @@ fun OfflineSyncBanner(
     }
 
     val containerColor = when {
-        isOffline -> Color(0xFFFFF3E0)
-        hasPending -> Color(0xFFE1F5FE)
-        else -> Color(0xFFE8F5E9)
+        isOffline -> if (isDark) Color(0xFF451A03).copy(alpha = 0.55f) else Color(0xFFFFFBEB)
+        hasPending -> if (isDark) Color(0xFF0C3B66).copy(alpha = 0.58f) else Color(0xFFF0F9FF)
+        else -> if (isDark) Color(0xFF064E3B).copy(alpha = 0.50f) else Color(0xFFECFDF5)
     }
     val borderColor = when {
-        isOffline -> Color(0xFFFFB74D)
-        hasPending -> Color(0xFF81D4FA)
-        else -> Color(0xFFA5D6A7)
+        isOffline -> if (isDark) Color(0xFFF59E0B).copy(alpha = 0.55f) else Color(0xFFFCD34D)
+        hasPending -> if (isDark) Color(0xFF38BDF8).copy(alpha = 0.48f) else Color(0xFF7DD3FC)
+        else -> if (isDark) Color(0xFF10B981).copy(alpha = 0.46f) else Color(0xFF6EE7B7)
     }
     val primaryTextColor = when {
-        isOffline -> Color(0xFFBF360C)
-        hasPending -> Color(0xFF01579B)
-        else -> Color(0xFF1B5E20)
+        isOffline -> if (isDark) Color(0xFFFDE68A) else Color(0xFF92400E)
+        hasPending -> if (isDark) Color(0xFFE0F2FE) else Color(0xFF075985)
+        else -> if (isDark) Color(0xFFA7F3D0) else Color(0xFF065F46)
     }
     val secondaryTextColor = when {
-        isOffline -> Color(0xFFE65100)
-        hasPending -> Color(0xFF0277BD)
-        else -> Color(0xFF2E7D32)
+        isOffline -> if (isDark) Color(0xFFFCD34D) else Color(0xFFB45309)
+        hasPending -> if (isDark) Color(0xFF7DD3FC) else Color(0xFF0284C7)
+        else -> if (isDark) Color(0xFF6EE7B7) else Color(0xFF059669)
     }
 
     Surface(
         color = containerColor,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, borderColor),
-        tonalElevation = 1.dp,
+        shape = RoundedCornerShape(ElevateTokens.TileRadius),
+        border = BorderStroke(ElevateTokens.CardBorderWidth, borderColor),
+        tonalElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
             .testTag("sync_status_banner")
@@ -154,7 +157,9 @@ fun OfflineSyncBanner(
             if (syncInfo.isOnline && (hasPending || !syncInfo.isSyncing)) {
                 TextButton(
                     onClick = onSyncNow,
-                    modifier = Modifier.testTag("sync_now_button")
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("sync_now_button")
                 ) {
                     Text(
                         text = if (syncInfo.isSyncing) "Syncing..." else "Sync Now",
