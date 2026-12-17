@@ -1048,6 +1048,22 @@ class LocalWebAdminServer(
                     }.getOrNull()
                     val syncSnapshot = repository.syncInfo.value
                     val autoCloudSyncEnabled = companyPrefs.getBoolean("auto_cloud_sync_on_change", true)
+                    val entityCounts = if (callerIsAdmin) {
+                        runCatching {
+                            runBlocking {
+                                mapOf(
+                                    "customersCount" to database.customerDao().getAllCustomersDirect().size,
+                                    "bodiesOfWaterCount" to database.bodyOfWaterDao().getAllBodiesDirect().size,
+                                    "poolEquipmentCount" to database.poolEquipmentDao().getAllEquipmentDirect().size,
+                                    "chemicalsCount" to database.chemicalDao().getAllChemicalsList().size,
+                                    "invoicesCount" to database.invoiceDao().getAllInvoicesDirect().size,
+                                    "reportsCount" to database.serviceReportDao().getAllReportsDirect().size,
+                                    "techsCount" to database.technicianDao().getAllTechniciansDirect().size,
+                                    "routeStopsCount" to database.routeStopDao().getAllStopsDirect().size
+                                )
+                            }
+                        }.getOrDefault(emptyMap())
+                    } else emptyMap()
                     val statusJson = JSONObject().apply {
                         put("ok", true)
                         put("mode", "android-local-wifi")
@@ -1093,6 +1109,7 @@ class LocalWebAdminServer(
                         put("routeNotesCount", routeNotesStats.totalCount)
                         put("routeNotesActiveCount", routeNotesStats.activeCount)
                         put("routeNotesUpdatedAt", routeNotesUpdatedAt)
+                        entityCounts.forEach { (k, v) -> put(k, v) }
                         put("directEmailReady", if (callerIsAdmin) emailMeta?.isConfiguredForDirectSend == true else false)
                         put("directSendEnabled", if (callerIsAdmin) emailMeta?.directSendEnabled == true else false)
                         put("allowAdminEmailInBulk", if (callerIsAdmin) emailMeta?.allowAdminEmailInBulk == true else false)
@@ -1425,30 +1442,68 @@ class LocalWebAdminServer(
                             isTls
                         )
                     } else {
-                        runCatching {
-                            runBlocking {
-                                repository.syncWorkOrdersWithCloudAndLocal()
-                                repository.syncPendingDataNow()
-                            }
+                        val (woOk, syncOk) = synchronized(syncLock) {
+                            val result = runCatching {
+                                runBlocking {
+                                    val wo = repository.syncWorkOrdersWithCloudAndLocal()
+                                    val main = repository.syncPendingDataNow(forcePushMissing = true)
+                                    wo to main
+                                }
+                            }.getOrElse { false to false }
+                            apiSnapshotCache.clear()
+                            result
                         }
                         val snap = repository.syncInfo.value
-                        val syncedTs = snap.lastSyncTimestamp.takeIf { it > 0L } ?: System.currentTimeMillis()
+                        val syncedFully = syncOk && snap.pendingCount == 0
+                        val confirmedTs = snap.lastSyncTimestamp
+                        val entityCounts = if (callerIsAdmin) {
+                            runCatching {
+                                runBlocking {
+                                    mapOf(
+                                        "customersCount" to database.customerDao().getAllCustomersDirect().size,
+                                        "bodiesOfWaterCount" to database.bodyOfWaterDao().getAllBodiesDirect().size,
+                                        "poolEquipmentCount" to database.poolEquipmentDao().getAllEquipmentDirect().size,
+                                        "chemicalsCount" to database.chemicalDao().getAllChemicalsList().size,
+                                        "invoicesCount" to database.invoiceDao().getAllInvoicesDirect().size,
+                                        "reportsCount" to database.serviceReportDao().getAllReportsDirect().size,
+                                        "techsCount" to database.technicianDao().getAllTechniciansDirect().size,
+                                        "routeStopsCount" to database.routeStopDao().getAllStopsDirect().size,
+                                        "workOrdersCount" to repository.workOrders.value.size,
+                                        "routeNotesCount" to repository.routeNotes.value.size
+                                    )
+                                }
+                            }.getOrDefault(emptyMap())
+                        } else emptyMap()
                         _state.value = _state.value.copy(
-                            lastSyncTimestamp = syncedTs,
-                            lastSyncMessage = "Synced phone & desktop data with Firebase Cloud (${fbUser.email ?: "signed in"})."
+                            lastSyncTimestamp = if (syncedFully && confirmedTs > 0L) confirmedTs else _state.value.lastSyncTimestamp,
+                            lastSyncMessage = if (syncedFully) {
+                                "Synced phone & desktop data with Firebase Cloud (${fbUser.email ?: "signed in"})."
+                            } else {
+                                snap.message.ifBlank { "Cloud sync partial warning — check connection or pending items." }
+                            }
                         )
+                        val resp = JSONObject()
+                            .put("ok", true)
+                            .put("synced", syncedFully)
+                            .put("partialWarning", !syncedFully)
+                            .put("woSynced", woOk)
+                            .put("revision", BackupManager.getRevision(context))
+                            .put("phoneCloudSignedIn", true)
+                            .put("phoneCloudEmail", fbUser.email ?: "")
+                            .put("phoneCloudUid", fbUser.uid)
+                            .put("phoneLastCloudSyncAt", confirmedTs)
+                            .put("phonePendingSyncCount", snap.pendingCount)
+                            .put("phoneIsSyncing", snap.isSyncing)
+                            .put("phoneCloudOnline", snap.isOnline)
+                            .put("phoneCloudMessage", snap.message)
+                        if (!syncedFully) {
+                            resp.put("error", snap.message.ifBlank { "Cloud sync completed with pending items." })
+                        }
+                        entityCounts.forEach { (k, v) -> resp.put(k, v) }
                         sendJson(
                             output,
                             200,
-                            JSONObject()
-                                .put("ok", true)
-                                .put("phoneCloudSignedIn", true)
-                                .put("phoneCloudEmail", fbUser.email ?: "")
-                                .put("phoneCloudUid", fbUser.uid)
-                                .put("phoneLastCloudSyncAt", syncedTs)
-                                .put("phonePendingSyncCount", snap.pendingCount)
-                                .put("phoneCloudOnline", snap.isOnline)
-                                .put("phoneCloudMessage", snap.message),
+                            resp,
                             allowedCorsOrigin,
                             isTls
                         )
@@ -1756,22 +1811,43 @@ class LocalWebAdminServer(
                     val syncSnapAfterPush = repository.syncInfo.value
                     val autoCloudEnabled = context.getSharedPreferences("company_settings", Context.MODE_PRIVATE)
                         .getBoolean("auto_cloud_sync_on_change", true)
+                    val entityCounts = if (callerIsAdmin) {
+                        runCatching {
+                            runBlocking {
+                                mapOf(
+                                    "customersCount" to database.customerDao().getAllCustomersDirect().size,
+                                    "bodiesOfWaterCount" to database.bodyOfWaterDao().getAllBodiesDirect().size,
+                                    "poolEquipmentCount" to database.poolEquipmentDao().getAllEquipmentDirect().size,
+                                    "chemicalsCount" to database.chemicalDao().getAllChemicalsList().size,
+                                    "invoicesCount" to database.invoiceDao().getAllInvoicesDirect().size,
+                                    "reportsCount" to database.serviceReportDao().getAllReportsDirect().size,
+                                    "techsCount" to database.technicianDao().getAllTechniciansDirect().size,
+                                    "routeStopsCount" to database.routeStopDao().getAllStopsDirect().size
+                                )
+                            }
+                        }.getOrDefault(emptyMap())
+                    } else emptyMap()
+                    val dataResp = JSONObject()
+                        .put("ok", true)
+                        .put("applied", applied)
+                        .put("revision", rev)
+                        .put("workOrdersCount", woCount)
+                        .put("routeNotesCount", notesCount)
+                        .put("phoneCloudSignedIn", fbUserAfterPush != null)
+                        .put("phoneCloudEmail", if (callerIsAdmin) (fbUserAfterPush?.email ?: "") else "")
+                        .put("phoneCloudUid", if (callerIsAdmin) (fbUserAfterPush?.uid ?: "") else "")
+                        .put("phoneLastCloudSyncAt", syncSnapAfterPush.lastSyncTimestamp)
+                        .put("phonePendingSyncCount", syncSnapAfterPush.pendingCount)
+                        .put("phoneIsSyncing", syncSnapAfterPush.isSyncing)
+                        .put("phoneCloudOnline", syncSnapAfterPush.isOnline)
+                        .put("phoneCloudMessage", syncSnapAfterPush.message)
+                        .put("cloudAutoSyncTriggered", fbUserAfterPush != null && autoCloudEnabled)
+                        .put("serverTimestamp", serverNow)
+                    entityCounts.forEach { (k, v) -> dataResp.put(k, v) }
                     sendJson(
                         output,
                         200,
-                        JSONObject()
-                            .put("ok", true)
-                            .put("applied", applied)
-                            .put("revision", rev)
-                            .put("workOrdersCount", woCount)
-                            .put("routeNotesCount", notesCount)
-                            .put("phoneCloudSignedIn", fbUserAfterPush != null)
-                            .put("phoneCloudEmail", if (callerIsAdmin) (fbUserAfterPush?.email ?: "") else "")
-                            .put("phoneCloudUid", if (callerIsAdmin) (fbUserAfterPush?.uid ?: "") else "")
-                            .put("phoneLastCloudSyncAt", syncSnapAfterPush.lastSyncTimestamp)
-                            .put("phonePendingSyncCount", syncSnapAfterPush.pendingCount)
-                            .put("cloudAutoSyncTriggered", fbUserAfterPush != null && autoCloudEnabled)
-                            .put("serverTimestamp", serverNow),
+                        dataResp,
                         allowedCorsOrigin,
                         isTls
                     )

@@ -1979,7 +1979,7 @@ class DesktopWebAdminSyncTest {
         assertTrue(assetHtml.contains("window.__toggleStopDone('\${escJsAttr(c.id)}', '\${escJsAttr(c.serviceDayOfWeek || \"\")}')"))
 
         // 3. Service worker cache version bumped to force clean Netlify & local HTTPS client refresh
-        assertTrue(swJs.contains("rp-dashboard-v52"))
+        assertTrue(swJs.contains("rp-dashboard-v54"))
         assertTrue(assetHtml.contains("function scheduleCloudCooldownAutoResume("))
         assertTrue(assetHtml.contains("function scheduleCloudAutoHealRetry("))
         assertTrue(assetHtml.contains("function runCloudAutoHealPass("))
@@ -1989,6 +1989,8 @@ class DesktopWebAdminSyncTest {
         assertTrue(assetHtml.contains("#wo-table-wrap table {width: 100%;min-width: 1040px;table-layout: fixed;"))
         assertTrue(assetHtml.contains("btn-wo-delete-from-edit"))
         assertTrue(assetHtml.contains("deletedWorkOrderIds"))
+        assertTrue(assetHtml.contains("const readyToBillWos = state.workOrders.filter(w => normalizeWorkOrderStatus(w?.status) === \"COMPLETED\");"))
+        assertTrue(assetHtml.contains("Boolean(w.estimateBreakdown)"))
 
         // 4. Android WeeklyProgressCalculator recognizes Web-created stop_<custId> check-off immediately
         val cust = com.example.data.model.Customer(

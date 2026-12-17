@@ -5163,12 +5163,22 @@ ${bodyHtml}
               signedIn: Boolean(respJson.phoneCloudSignedIn),
               email: String(respJson.phoneCloudEmail || state.phoneCloud?.email || ""),
               uid: String(respJson.phoneCloudUid || state.phoneCloud?.uid || ""),
-              lastSyncAt: Math.max(Number(state.phoneCloud?.lastSyncAt) || 0, pTs, respJson.cloudAutoSyncTriggered ? Date.now() : 0),
-              pendingCount: Number(respJson.phonePendingSyncCount || 0)
+              lastSyncAt: pTs > 0 ? pTs : (Number(state.phoneCloud?.lastSyncAt) || 0),
+              pendingCount: Number(respJson.phonePendingSyncCount || 0),
+              isSyncing: Boolean(respJson.phoneIsSyncing),
+              online: respJson.phoneCloudOnline !== false,
+              message: String(respJson.phoneCloudMessage || state.phoneCloud?.message || "")
             };
-            if (state.phoneCloud.lastSyncAt > (Number(state.lastCloudSyncAt) || 0)) {
-              state.lastCloudSyncAt = state.phoneCloud.lastSyncAt;
+            if (pTs > (Number(state.lastCloudSyncAt) || 0)) {
+              state.lastCloudSyncAt = pTs;
             }
+          }
+          if (respJson && (respJson.cloudAutoSyncTriggered || Number(respJson.phonePendingSyncCount || 0) > 0)) {
+            setTimeout(() => {
+              if (state.localServer && !state.phonePushInFlight) {
+                checkPhoneRevisionAndPull();
+              }
+            }, 2200);
           }
           Object.keys(sentDeletedSnapshot).forEach(k => {
             const sentIds = new Set(sentDeletedSnapshot[k]);
@@ -5202,7 +5212,14 @@ ${bodyHtml}
           if (state.activeTab === "settings" && typeof renderCloudTelemetryCard === "function") {
             renderCloudTelemetryCard();
           }
-          if (notify) toast(viaCloud ? "Saved & auto-synced to Android + Firebase Cloud!" : "Saved & synced straight to your Android app!");
+          const cloudPending = Number(state.phoneCloud?.pendingCount || 0);
+          if (notify) {
+            toast(
+              cloudPending > 0
+                ? `Saved to Android (${cloudPending} pending cloud upload — will auto-retry).`
+                : (viaCloud ? "Saved & queued to Android + Firebase Cloud!" : "Saved & synced straight to your Android app!")
+            );
+          }
         }
         return ok;
       } catch (e) {
@@ -5363,6 +5380,14 @@ ${bodyHtml}
         const remoteWoUpdatedAt = Number(info.workOrdersUpdatedAt || 0);
         const remoteNotesCount = typeof info.routeNotesCount === "number" ? info.routeNotesCount : null;
         const remoteNotesUpdatedAt = Number(info.routeNotesUpdatedAt || 0);
+        const remoteCustCount = typeof info.customersCount === "number" ? info.customersCount : null;
+        const remoteBodiesCount = typeof info.bodiesOfWaterCount === "number" ? info.bodiesOfWaterCount : null;
+        const remoteEquipCount = typeof info.poolEquipmentCount === "number" ? info.poolEquipmentCount : null;
+        const remoteChemCount = typeof info.chemicalsCount === "number" ? info.chemicalsCount : null;
+        const remoteInvCount = typeof info.invoicesCount === "number" ? info.invoicesCount : null;
+        const remoteRepCount = typeof info.reportsCount === "number" ? info.reportsCount : null;
+        const remoteTechCount = typeof info.techsCount === "number" ? info.techsCount : null;
+        const remoteStopCount = typeof info.routeStopsCount === "number" ? info.routeStopsCount : null;
         if (remoteWoCount !== null) state.lastPhoneWorkOrdersCount = remoteWoCount;
         if (remoteNotesCount !== null) state.lastPhoneRouteNotesCount = remoteNotesCount;
         const canReconcileCounts = typeof isWebAdminSession === "function" ? isWebAdminSession() : true;
@@ -5370,6 +5395,16 @@ ${bodyHtml}
         const woNewerOnPhone = remoteWoUpdatedAt > (state.lastPhoneWorkOrdersUpdatedAt || 0);
         const notesNewerOnPhone = remoteNotesUpdatedAt > (state.lastPhoneRouteNotesUpdatedAt || 0);
         const notesCountMismatch = canReconcileCounts && remoteNotesCount !== null && !state.isSampleData && remoteNotesCount !== state.routeNotes.length;
+        const coreEntityMismatch = canReconcileCounts && !state.isSampleData && (
+          (remoteCustCount !== null && remoteCustCount !== (state.customers || []).length) ||
+          (remoteBodiesCount !== null && remoteBodiesCount !== (state.bodiesOfWater || []).length) ||
+          (remoteEquipCount !== null && remoteEquipCount !== (state.poolEquipment || []).length) ||
+          (remoteChemCount !== null && remoteChemCount !== (state.chemicals || []).length) ||
+          (remoteInvCount !== null && remoteInvCount !== (state.invoices || []).length) ||
+          (remoteRepCount !== null && remoteRepCount !== (state.reports || []).length) ||
+          (remoteTechCount !== null && remoteTechCount !== (state.technicians || []).length) ||
+          (remoteStopCount !== null && remoteStopCount !== (state.routeStops || []).length)
+        );
 
         if (remoteRev > state.lastPhoneRevision || woNewerOnPhone || notesNewerOnPhone) {
           state.lastCountReconcileSig = "";
@@ -5379,11 +5414,11 @@ ${bodyHtml}
           if (state.phoneDirty || hasPendingAdminEdits()) {
             await pushToPhoneServer(false);
           }
-        } else if (woCountMismatch || notesCountMismatch) {
-          const countSig = `${remoteWoCount}:${state.workOrders.length}|${remoteNotesCount}:${state.routeNotes.length}|${remoteRev}`;
+        } else if (woCountMismatch || notesCountMismatch || coreEntityMismatch) {
+          const countSig = `${remoteWoCount}:${state.workOrders.length}|${remoteNotesCount}:${state.routeNotes.length}|${remoteCustCount}:${(state.customers || []).length}|${remoteBodiesCount}:${(state.bodiesOfWater || []).length}|${remoteEquipCount}:${(state.poolEquipment || []).length}|${remoteChemCount}:${(state.chemicals || []).length}|${remoteInvCount}:${(state.invoices || []).length}|${remoteRepCount}:${(state.reports || []).length}|${remoteTechCount}:${(state.technicians || []).length}|${remoteStopCount}:${(state.routeStops || []).length}|${remoteRev}`;
           if (state.lastCountReconcileSig !== countSig) {
             state.lastCountReconcileSig = countSig;
-            if (state.workOrders.length > (remoteWoCount ?? 0) || state.routeNotes.length > (remoteNotesCount ?? 0)) {
+            if (!coreEntityMismatch && (state.workOrders.length > (remoteWoCount ?? 0) || state.routeNotes.length > (remoteNotesCount ?? 0))) {
               state.workOrders.forEach(w => {
                 if (w && w.id) state.pendingAdminEdits.work_orders.add(String(w.id));
               });
@@ -6269,9 +6304,23 @@ ${bodyHtml}
       for (const ch of (state.chemicals || [])) {
         const docId = sanitizeFirestoreId(ch.id, "chem");
         const cleanCh = sanitizeGenericRuleFields(stripUndefinedAndSecrets(ch));
+        const safeQty = Number.isFinite(Number(ch.quantity)) ? Math.max(0, Number(ch.quantity)) : 0;
+        const safeThreshold = Number.isFinite(Number(ch.reorderThreshold)) ? Math.max(0, Number(ch.reorderThreshold)) : 0;
+        const safeCost = Number.isFinite(Number(ch.unitCost)) ? Math.max(0, Number(ch.unitCost)) : 0;
+        const safeRestock = Math.max(0, Number(ch.lastRestocked) || Number(ch.lastModified) || Date.now());
         ops.push({
           ref: doc(db, "users", uid, "chemicals", docId),
-          data: { ...cleanCh, id: docId, userId: uid, name: String(ch.name || "Chemical"), lastModified: Number(ch.lastModified) || Date.now() },
+          data: {
+            ...cleanCh,
+            id: docId,
+            userId: uid,
+            name: String(ch.name || "Chemical").trim().slice(0, 120) || "Chemical",
+            quantity: safeQty,
+            reorderThreshold: safeThreshold,
+            unitCost: safeCost,
+            lastRestocked: safeRestock,
+            lastModified: safeRestock
+          },
           merge: true
         });
       }
@@ -6294,6 +6343,30 @@ ${bodyHtml}
         ops.push({
           ref: doc(db, "users", uid, "route_stops", docId),
           data: { ...cleanStop, id: docId, userId: uid, lastModified: Number(s.lastModified) || Date.now(), updatedAt: serverTimestamp() },
+          merge: true
+        });
+      }
+      for (const eq of (state.poolEquipment || [])) {
+        const docId = sanitizeFirestoreId(eq.id, "eq");
+        ops.push({
+          ref: doc(db, "users", uid, "pool_equipment", docId),
+          data: buildPoolEquipmentCloudPayload(eq, uid, docId),
+          merge: true
+        });
+      }
+      for (const bow of (state.bodiesOfWater || [])) {
+        const docId = sanitizeFirestoreId(bow.id, "bow");
+        const cleanBow = sanitizeGenericRuleFields(stripUndefinedAndSecrets(bow));
+        ops.push({
+          ref: doc(db, "users", uid, "bodies_of_water", docId),
+          data: {
+            ...cleanBow,
+            id: docId,
+            userId: uid,
+            customerId: String(bow.customerId || ""),
+            lastModified: Math.max(0, Math.floor(Number(bow.lastModified) || Date.now())),
+            updatedAt: serverTimestamp()
+          },
           merge: true
         });
       }
@@ -6516,14 +6589,19 @@ ${bodyHtml}
       }
       const docId = sanitizeFirestoreId(ch.id, "chem");
       const cleanCh = sanitizeGenericRuleFields(stripUndefinedAndSecrets(ch));
+      const safeQty = Number.isFinite(Number(ch.quantity)) ? Math.max(0, Number(ch.quantity)) : 0;
+      const safeThreshold = Number.isFinite(Number(ch.reorderThreshold)) ? Math.max(0, Number(ch.reorderThreshold)) : 0;
+      const safeCost = Number.isFinite(Number(ch.unitCost)) ? Math.max(0, Number(ch.unitCost)) : 0;
       try {
         await setDoc(doc(db, "users", state.user.uid, "chemicals", docId), {
           ...cleanCh,
           id: docId,
           userId: state.user.uid,
           tenantId: String(ch.tenantId || "tenant_rainbow_pools"),
-          name: String(ch.name || "Chemical"),
-          unitCost: Math.max(0, Number(ch.unitCost) || 0),
+          name: String(ch.name || "Chemical").trim().slice(0, 120) || "Chemical",
+          quantity: safeQty,
+          reorderThreshold: safeThreshold,
+          unitCost: safeCost,
           lastRestocked: effectiveTs,
           lastModified: effectiveTs,
           updatedAt: serverTimestamp()
@@ -6585,13 +6663,30 @@ ${bodyHtml}
       const sortedOrders = [...(state.workOrders || [])]
         .filter(w => w && w.id)
         .sort((a, b) => ((Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)) || String(a.id).localeCompare(String(b.id)));
-      await setDoc(doc(db, "users", uid, "backups", "desktop_state"), {
+      const desktopRef = doc(db, "users", uid, "backups", "desktop_state");
+      const woPayload = {
         userId: uid,
         workOrdersJson: JSON.stringify(sortedOrders),
         deletedWorkOrderIds: Array.isArray(state.deleted?.work_orders) ? state.deleted.work_orders.slice(-200) : [],
         updatedAtMillis: nowTs,
         updatedAt: serverTimestamp()
-      }, { merge: true });
+      };
+      try {
+        await setDoc(desktopRef, woPayload, { merge: true });
+      } catch (err) {
+        const code = String(err?.code || err?.message || "").toLowerCase();
+        if (code.includes("permission")) {
+          const sortedNotes = [...(state.routeNotes || [])]
+            .filter(n => n && n.id)
+            .sort((a, b) => ((Number(b.createdAtMillis || b.createdAt) || 0) - (Number(a.createdAtMillis || a.createdAt) || 0)) || String(a.id).localeCompare(String(b.id)));
+          await setDoc(desktopRef, {
+            ...woPayload,
+            routeNotesJson: JSON.stringify(sortedNotes)
+          });
+        } else {
+          throw err;
+        }
+      }
       clearPendingAdminEditAfterCloudSync("work_orders");
       markCloudSyncCompleted({ includesWorkOrders: true });
     }
@@ -6967,9 +7062,9 @@ ${bodyHtml}
       const onNewerLocal = options && typeof options.onNewerLocal === "function" ? options.onNewerLocal : null;
       const isCloudListener = Boolean(options && options.isCloudListener);
       const pendingSet = preservePendingAdmin && state.pendingAdminEdits ? state.pendingAdminEdits[editCol] : null;
-      const pendingCloudSet = preservePendingAdmin && state.pendingCloudEdits && state.pendingCloudEdits[editCol] instanceof Set
-        ? state.pendingCloudEdits[editCol]
-        : null;
+      const pendingCloudVal = preservePendingAdmin && state.pendingCloudEdits ? state.pendingCloudEdits[editCol] : null;
+      const pendingCloudSet = pendingCloudVal instanceof Set ? pendingCloudVal : null;
+      const pendingCloudBool = typeof pendingCloudVal === "boolean" ? pendingCloudVal : false;
       const currentById = new Map();
       const localPendingById = new Map();
       const safeCurrent = Array.isArray(currentList) ? currentList : [];
@@ -6980,8 +7075,8 @@ ${bodyHtml}
           const idStr = String(item.id);
           currentById.set(idStr, item);
           const isPending = isCloudListener
-            ? Boolean(pendingCloudSet && pendingCloudSet.has(idStr))
-            : Boolean((pendingSet && pendingSet.has(idStr)) || (pendingCloudSet && pendingCloudSet.has(idStr)));
+            ? Boolean((pendingCloudSet && pendingCloudSet.has(idStr)) || (pendingCloudBool && pendingSet && pendingSet.has(idStr)))
+            : Boolean((pendingSet && pendingSet.has(idStr)) || (pendingCloudSet && pendingCloudSet.has(idStr)) || (pendingCloudBool && pendingSet && pendingSet.has(idStr)));
           if (isPending) {
             localPendingById.set(idStr, item);
           }
@@ -6997,7 +7092,7 @@ ${bodyHtml}
         }
         const transformedIncoming = transform(raw);
         const existingLocal = currentById.get(idStr);
-        const isPendingCloud = Boolean(pendingCloudSet && pendingCloudSet.has(idStr));
+        const isPendingCloud = Boolean((pendingCloudSet && pendingCloudSet.has(idStr)) || (pendingCloudBool && pendingSet && pendingSet.has(idStr)));
         const isPending = localPendingById.has(idStr);
         if (preservePendingAdmin && existingLocal) {
           const localTs = getRecordTimestamp(existingLocal, editCol);
@@ -9820,7 +9915,7 @@ ${bodyHtml}
       setText("count-customers", visibleCusts.length);
       setText("count-routes", visibleCusts.filter(c => c.isActive !== false).length);
       setText("count-workorders", woHeaderSummary.activeWorkCount);
-      setText("count-estimates", visibleWos.filter(w => w && w.status !== "ARCHIVED" && (w.estimateBreakdown || Number(w.estimate) > 0)).length);
+      setText("count-estimates", visibleWos.filter(w => w && normalizeWorkOrderStatus(w.status) !== "ARCHIVED" && Boolean(w.estimateBreakdown)).length);
       setText("count-techs", isAdmin ? state.technicians.filter(t => t.isActive !== false).length : 1);
       setText("count-chems", state.chemicals.length);
       setText("count-reports", visibleReps.length + visibleWater.length);
@@ -9920,22 +10015,44 @@ ${bodyHtml}
           );
         } else if (state.phoneConnected) {
           const phoneCloudActive = Boolean(state.phoneCloud?.signedIn);
-          setSyncBadge(
-            "badge badge-online",
-            state.user
-              ? (isEncrypted ? "HTTPS • Phone + Firestore Synced" : "Live Phone + Firestore Auto-Sync")
-              : phoneCloudActive
-                ? (isEncrypted ? "HTTPS • Phone + Cloud Synced" : "Phone Wi-Fi • Cloud Synced via Phone")
-                : (isEncrypted
-                    ? (sslInfo.tokenVerified ? "HTTPS Encrypted • Synced to Android" : "HTTPS Encrypted • Local SSL")
-                    : "Live Phone Wi-Fi Sync • Synced"),
-            state.user
-              ? "All changes auto-sync immediately with your Android app & Firestore"
-              : phoneCloudActive
-                ? `Synced to your Android phone (${state.phoneCloud?.email || "Google Cloud Connected"}), which syncs automatically with Firestore`
-                : "All Admin Website changes are synced to your Android app",
-            "default"
-          );
+          const phoneCloudSyncing = Boolean(state.phoneCloud?.isSyncing);
+          const phonePendingCloud = Number(state.phoneCloud?.pendingCount || 0);
+          const phoneCloudMsg = String(state.phoneCloud?.message || "");
+          const phoneCloudWarn = /\b(warning|partial|paused|error|failed)\b/i.test(phoneCloudMsg);
+          if (phoneCloudActive && phoneCloudSyncing) {
+            setSyncBadge(
+              "badge badge-local",
+              isEncrypted ? "HTTPS • Syncing Phone → Cloud..." : "Phone Syncing to Cloud...",
+              "Android is actively synchronizing local SQLite records with Firestore",
+              "default"
+            );
+          } else if (!state.user && phoneCloudActive && (phonePendingCloud > 0 || phoneCloudWarn)) {
+            setSyncBadge(
+              "badge badge-warn",
+              phonePendingCloud > 0
+                ? `Phone Synced • ${phonePendingCloud} Cloud Pending (Tap)`
+                : "Phone Synced • Cloud Warning (Tap)",
+              phoneCloudMsg || "Some phone records still need to finish uploading to Firestore — click to retry sync",
+              "pointer"
+            );
+          } else {
+            setSyncBadge(
+              "badge badge-online",
+              state.user
+                ? (isEncrypted ? "HTTPS • Phone + Firestore Synced" : "Live Phone + Firestore Auto-Sync")
+                : phoneCloudActive
+                  ? (isEncrypted ? "HTTPS • Phone + Cloud Synced" : "Phone Wi-Fi • Cloud Synced via Phone")
+                  : (isEncrypted
+                      ? (sslInfo.tokenVerified ? "HTTPS Encrypted • Synced to Android" : "HTTPS Encrypted • Local SSL")
+                      : "Live Phone Wi-Fi Sync • Synced"),
+              state.user
+                ? "All changes auto-sync immediately with your Android app & Firestore"
+                : phoneCloudActive
+                  ? `Synced to your Android phone (${state.phoneCloud?.email || "Google Cloud Connected"}), which syncs automatically with Firestore`
+                  : "All Admin Website changes are synced to your Android app",
+              "default"
+            );
+          }
         } else {
           setSyncBadge(
             "badge badge-warn",
@@ -10209,7 +10326,7 @@ ${bodyHtml}
       const sentReportsCount = state.reports.filter(r => Number(r.sentToCustomerTimestamp || 0) > 0).length;
       const unsentReportsCount = Math.max(0, state.reports.length - sentReportsCount);
       const reportSentPct = state.reports.length ? Math.round((sentReportsCount / state.reports.length) * 100) : 100;
-      const readyToBillWos = state.workOrders.filter(w => w.status === "COMPLETED" && isWorkOrderReportCompleteReady(w));
+      const readyToBillWos = state.workOrders.filter(w => normalizeWorkOrderStatus(w?.status) === "COMPLETED");
       const readyToBillVal = readyToBillWos.reduce((s, w) => s + (Number(w.estimate) || 0), 0);
       const syncChannelLabel = state.localServer && state.user ? "Wi-Fi + Cloud Live"
         : state.localServer ? "Phone Wi-Fi Live"
@@ -16671,7 +16788,7 @@ ${bodyHtml}
         const b = getWorkOrderScheduleBadge(w.scheduledDate, w.status);
         return b && b.cls === "overdue";
       }).length;
-      const readyToBillList = normalizedAll.filter(w => w.status === "COMPLETED" && isWorkOrderReportCompleteReady(w));
+      const readyToBillList = normalizedAll.filter(w => normalizeWorkOrderStatus(w?.status) === "COMPLETED");
 
       // Populate Branded Dispatch Command Hero metrics, 4-stage pipeline bar, & urgent alert ribbon
       const heroSubEl = document.getElementById("wo-hero-subtitle");
@@ -21132,7 +21249,7 @@ let token = part.trim().replace(/^["'.]+|["'.]+$/g, "");
       const effectiveLastCloudSyncAt = Math.max(
         Number(state.lastCloudSyncAt) || 0,
         isPhoneRelaySignedIn ? (Number(state.phoneCloud?.lastSyncAt) || 0) : 0,
-        isCloudConnected ? (Number(state.lastSuccessfulSyncAt) || 0) : 0
+        isDirectSignedIn ? (Number(state.lastSuccessfulSyncAt) || 0) : 0
       );
       const autoSyncActive = state.autoSyncOnChange !== false && (!state.localServer || state.phoneCloud?.autoSyncEnabled !== false);
       const liveTrucks = (state.techLiveLocations || []).filter(isLiveTechLocationFresh).length;
@@ -24052,9 +24169,9 @@ await flushAdminSaveToPhone(`Moved ${w.customerName} repair to ${targetStatus.re
 };
 window.__billAllReadyWorkOrders = async () => {
 if (!requireAdminAccess("Billing completed work orders")) return;
-const readyList = state.workOrders.filter(w => w.status === "COMPLETED" && isWorkOrderReportCompleteReady(w));
+const readyList = state.workOrders.filter(w => normalizeWorkOrderStatus(w?.status) === "COMPLETED");
 if (!readyList.length) {
-toast("No photo-verified completed repairs are waiting to be billed.");
+toast("No completed repairs are waiting to be billed.");
 return;
 }
 const totalAmt = readyList.reduce((s, w) => s + Math.max(1, Number(w.estimate) || 100), 0);
@@ -26798,26 +26915,49 @@ if (!res.ok || !data) throw new Error(`HTTP ${res.status}`);
 if (!data.ok) {
 state.phoneCloud = { ...(state.phoneCloud || {}), signedIn: Boolean(data.phoneCloudSignedIn) };
 renderCloudTelemetryCard();
+updateCountsAndHeader();
 if (notify) toast(data.error || "Sign in with Google on the Android app first.", true);
 return false;
 }
-const syncedTs = Number(data.phoneLastCloudSyncAt) || Date.now();
+const syncedTs = Number(data.phoneLastCloudSyncAt) || 0;
+const pendingCount = Number(data.phonePendingSyncCount || 0);
+const hasWarning = Boolean(data.partialWarning) || pendingCount > 0;
 state.phoneCloud = {
 ...(state.phoneCloud || {}),
 signedIn: true,
 email: String(data.phoneCloudEmail || state.phoneCloud?.email || ""),
 uid: String(data.phoneCloudUid || state.phoneCloud?.uid || ""),
-lastSyncAt: syncedTs,
-pendingCount: Number(data.phonePendingSyncCount || 0),
+lastSyncAt: syncedTs > 0 ? syncedTs : (Number(state.phoneCloud?.lastSyncAt) || 0),
+pendingCount,
+isSyncing: Boolean(data.phoneIsSyncing),
 online: data.phoneCloudOnline !== false,
-message: String(data.phoneCloudMessage || "Synced with Firebase Cloud")
+message: String(data.phoneCloudMessage || (hasWarning ? "Cloud sync partial warning" : "Synced with Firebase Cloud"))
 };
+if (syncedTs > 0 && !hasWarning) {
 state.lastCloudSyncAt = Math.max(Number(state.lastCloudSyncAt) || 0, syncedTs);
 state.lastCloudSyncError = "";
 recordSuccessfulSync("Phone Wi-Fi + Cloud", syncedTs);
+} else if (hasWarning) {
+state.lastCloudSyncError = String(data.error || state.phoneCloud.message || "Some records remain pending cloud sync");
+}
+if (typeof data.customersCount === "number" && (
+data.customersCount !== (state.customers || []).length ||
+data.invoicesCount !== (state.invoices || []).length ||
+data.chemicalsCount !== (state.chemicals || []).length ||
+data.workOrdersCount !== (state.workOrders || []).length
+)) {
+await pullFromPhoneServer(false);
+}
 renderCloudTelemetryCard();
-if (notify) toast(`Synced to Firebase Cloud via Android (${state.phoneCloud.email || "connected"})!`);
-return true;
+updateCountsAndHeader();
+if (notify) {
+if (hasWarning) {
+toast(state.lastCloudSyncError || `Cloud sync incomplete (${pendingCount} pending)`, true);
+} else {
+toast(`Synced to Firebase Cloud via Android (${state.phoneCloud.email || "connected"})!`);
+}
+}
+return !hasWarning;
 } catch (err) {
 if (notify) toast(`Cloud relay sync error: ${err.message}`, true);
 return false;
@@ -27657,7 +27797,7 @@ applySidebarCollapsedState(!document.body.classList.contains("sidebar-collapsed"
 function buildActionCenterAlerts() {
 const isAdmin = isWebAdminSession();
 const overdueInvs = isAdmin ? state.invoices.filter(i => i.status !== "PAID" && isInvoiceOverdue(i)) : [];
-const readyWos = isAdmin ? state.workOrders.filter(w => w.status === "COMPLETED" && isWorkOrderReportCompleteReady(w)) : [];
+const readyWos = isAdmin ? state.workOrders.filter(w => normalizeWorkOrderStatus(w?.status) === "COMPLETED") : [];
 const urgentWos = getVisibleWorkOrdersForSession().filter(w => {
 if (!w) return false;
 const st = String(w.status || "").trim().toUpperCase();
@@ -33005,7 +33145,7 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
             d.targetGrossMarginPercent
           );
           const visibleWos = getVisibleWorkOrdersForSession().map(normalizeWorkOrderRecord).filter(Boolean);
-          const estimateWos = visibleWos.filter(w => w.status !== "ARCHIVED" && (w.estimateBreakdown || Number(w.estimate) > 0));
+          const estimateWos = visibleWos.filter(w => normalizeWorkOrderStatus(w?.status) !== "ARCHIVED" && Boolean(w.estimateBreakdown));
           const approvedCount = estimateWos.filter(w => w.estimateBreakdown && ["APPROVED", "SCHEDULED", "INVOICED"].includes(w.estimateBreakdown.approvalStatus)).length;
 
           const heroHtml = `

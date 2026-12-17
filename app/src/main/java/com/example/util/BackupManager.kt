@@ -107,6 +107,22 @@ object BackupManager {
             .getLong(tombstoneKey(canonicalCol, cleanId), 0L)
     }
 
+    fun getRecentDeletedIds(context: Context, collection: String, limit: Int = 200): List<String> {
+        val canonicalCol = if (collection == "reports") "service_reports" else collection.trim()
+        val prefix = "del_${canonicalCol}_"
+        val prefs = context.getSharedPreferences(TOMBSTONE_PREFS, Context.MODE_PRIVATE)
+        return prefs.all.entries
+            .mapNotNull { (k, v) ->
+                if (k.startsWith(prefix) && v is Long && v > 0L) {
+                    val id = k.removePrefix(prefix).trim()
+                    if (id.isNotEmpty()) id to v else null
+                } else null
+            }
+            .sortedByDescending { it.second }
+            .take(limit.coerceAtLeast(0))
+            .map { it.first }
+    }
+
     fun getPendingCloudDeletes(context: Context): List<Pair<String, String>> {
         val raw = context.getSharedPreferences(TOMBSTONE_PREFS, Context.MODE_PRIVATE)
             .getStringSet(KEY_PENDING_CLOUD_DELETES, emptySet()) ?: emptySet()
@@ -913,7 +929,7 @@ object BackupManager {
                 }
                 val rootJson = JSONObject(jsonString)
                 // Re-use timestamp-safe merge so newer SQLite rows ALWAYS win over older auto-backup
-                if (restoreFromJson(context, database, rootJson, preserveNewerLocal = true, markDirtyOnAdopt = false)) 1 else 0
+                if (restoreFromJson(context, database, rootJson, preserveNewerLocal = true, markDirtyOnAdopt = true)) 1 else 0
             } catch (e: Exception) {
                 Log.w(TAG, "Post-update full backup merge warning: ${e.message}")
                 0
@@ -1045,11 +1061,17 @@ object BackupManager {
                 val delWorkOrders = deletedObj.optJSONArray("work_orders").toIdList()
                 incomingDeletedIds["work_orders"] = delWorkOrders.toSet()
                 for (id in delWorkOrders) {
+                    if (getDeletedTimestamp(context, "work_orders", id) <= 0L) {
+                        restoredCount += 1
+                    }
                     recordDeletion(context, "work_orders", id, queueForCloud = false)
                 }
                 val delRouteNotes = deletedObj.optJSONArray("route_notes").toIdList()
                 incomingDeletedIds["route_notes"] = delRouteNotes.toSet()
                 for (id in delRouteNotes) {
+                    if (getDeletedTimestamp(context, "route_notes", id) <= 0L) {
+                        restoredCount += 1
+                    }
                     recordDeletion(context, "route_notes", id, queueForCloud = false)
                 }
                 val delBodies = deletedObj.optJSONArray("bodies_of_water").toIdList()
@@ -1248,7 +1270,7 @@ object BackupManager {
                         maintenanceHistoryJson = obj.optString("maintenanceHistoryJson", "[]"),
                         aiScannedDataPlate = obj.optBoolean("aiScannedDataPlate", false),
                         notes = obj.optString("notes", ""),
-                        syncStatus = SyncStatus.SYNCED,
+                        syncStatus = SyncStatus.PENDING_SYNC,
                         lastModified = effectiveMod
                     )
                     equipList.add(entity)
@@ -1799,7 +1821,7 @@ object BackupManager {
                     companyPrefs.edit()
                         .putString("desktop_work_orders", mergedStr)
                         .putLong("desktop_work_orders_updated_at", incomingUpdatedAt)
-                        .apply { if (preserveNewerLocal) putBoolean("desktop_work_orders_cloud_dirty", true) }
+                        .apply { if (markDirtyOnAdopt) putBoolean("desktop_work_orders_cloud_dirty", true) }
                         .commit()
                     restoredCount += 1
                 }
@@ -1871,7 +1893,7 @@ object BackupManager {
                     companyPrefs.edit()
                         .putString("desktop_route_notes", mergedStr)
                         .putLong("desktop_route_notes_updated_at", incomingUpdatedAt)
-                        .apply { if (preserveNewerLocal) putBoolean("desktop_route_notes_cloud_dirty", true) }
+                        .apply { if (markDirtyOnAdopt) putBoolean("desktop_route_notes_cloud_dirty", true) }
                         .commit()
                     restoredCount += 1
                 }
@@ -2418,6 +2440,7 @@ object BackupManager {
                     .set(
                         mapOf(
                             "workOrdersJson" to workOrdersJson,
+                            "deletedWorkOrderIds" to getRecentDeletedIds(context, "work_orders", 200),
                             "routeNotesJson" to routeNotesJson,
                             "updatedAtMillis" to nowTs,
                             "userId" to uid

@@ -720,6 +720,18 @@ test("backups hardening: allows desktop_state and latest with valid subcollectio
     backupsCol.doc("arbitrary_dump").set({ leaked: true })
   );
 
+  // Owner can sync workOrdersJson + deletedWorkOrderIds + routeNotesJson to backups/desktop_state
+  await assertSucceeds(
+    backupsCol.doc("desktop_state").set({
+      userId: ALICE_UID,
+      workOrdersJson: "[]",
+      deletedWorkOrderIds: ["wo_deleted_1", "wo_deleted_2"],
+      routeNotesJson: "[]",
+      deletedRouteNoteIds: ["rnote_deleted_1"],
+      updatedAtMillis: Date.now(),
+    }, { merge: true })
+  );
+
   // Reject ghost fields or secretKey in desktop_state
   await assertFails(
     backupsCol.doc("desktop_state").set({

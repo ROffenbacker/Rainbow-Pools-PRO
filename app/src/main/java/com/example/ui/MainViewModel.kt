@@ -4487,7 +4487,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun syncCloudNow() {
         viewModelScope.launch {
-            val synced = repository.syncPendingDataNow()
+            val synced = repository.syncPendingDataNow(forcePushMissing = true)
             val message = if (synced) {
                 "Cloud synchronization complete!"
             } else {

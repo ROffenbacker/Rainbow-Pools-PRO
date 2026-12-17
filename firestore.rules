@@ -50,7 +50,7 @@ service cloud.firestore {
       match /backups/{bdoc} {
         allow read, delete: if request.auth.uid == userId && bdoc in ['desktop_state','latest'];
         allow create, update: if request.auth.uid == userId && bdoc == 'desktop_state' && request.resource.data.get('userId', userId) == userId
-          && request.resource.data.keys().hasOnly(['userId','workOrdersJson','routeNotesJson','route_notes','routeNotesUpdatedAt','updatedAtMillis','updatedAt']);
+          && request.resource.data.keys().hasOnly(['userId','workOrdersJson','deletedWorkOrderIds','routeNotesJson','deletedRouteNoteIds','route_notes','routeNotesUpdatedAt','updatedAtMillis','updatedAt']);
         allow create, update: if request.auth.uid == userId && bdoc == 'latest'
           && request.resource.data.get('syncMode', 'FULL_BATCH') in ['FULL_BATCH','DELTA_BATCH']
           && request.resource.data.get('platformUpgradesJson', '').size() <= 250000
