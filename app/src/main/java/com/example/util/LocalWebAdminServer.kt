@@ -1057,6 +1057,7 @@ class LocalWebAdminServer(
                                     "poolEquipmentCount" to database.poolEquipmentDao().getAllEquipmentDirect().size,
                                     "chemicalsCount" to database.chemicalDao().getAllChemicalsList().size,
                                     "invoicesCount" to database.invoiceDao().getAllInvoicesDirect().size,
+                                    "cloudConfirmedInvoicesCount" to repository.countConfirmedLocalInvoices(fbUser?.uid),
                                     "reportsCount" to database.serviceReportDao().getAllReportsDirect().size,
                                     "techsCount" to database.technicianDao().getAllTechniciansDirect().size,
                                     "routeStopsCount" to database.routeStopDao().getAllStopsDirect().size
@@ -1425,6 +1426,11 @@ class LocalWebAdminServer(
                 }
 
                 method == "POST" && rawPath == "/api/cloud/sync-now" -> {
+                    val reqBytes = if (contentLength > 0) readExactBytes(input, contentLength) else ByteArray(0)
+                    val reqJson = runCatching {
+                        if (reqBytes.isNotEmpty()) JSONObject(String(reqBytes, StandardCharsets.UTF_8)) else JSONObject()
+                    }.getOrDefault(JSONObject())
+                    val forcePushMissing = reqJson.optBoolean("forcePushMissing", false)
                     val fbUser = runCatching {
                         if (com.google.firebase.FirebaseApp.getApps(context).isNotEmpty()) {
                             com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
@@ -1446,7 +1452,7 @@ class LocalWebAdminServer(
                             val result = runCatching {
                                 runBlocking {
                                     val wo = repository.syncWorkOrdersWithCloudAndLocal()
-                                    val main = repository.syncPendingDataNow(forcePushMissing = true)
+                                    val main = repository.syncPendingDataNow(forcePushMissing = forcePushMissing)
                                     wo to main
                                 }
                             }.getOrElse { false to false }
@@ -1465,6 +1471,7 @@ class LocalWebAdminServer(
                                         "poolEquipmentCount" to database.poolEquipmentDao().getAllEquipmentDirect().size,
                                         "chemicalsCount" to database.chemicalDao().getAllChemicalsList().size,
                                         "invoicesCount" to database.invoiceDao().getAllInvoicesDirect().size,
+                                        "cloudConfirmedInvoicesCount" to repository.countConfirmedLocalInvoices(fbUser.uid),
                                         "reportsCount" to database.serviceReportDao().getAllReportsDirect().size,
                                         "techsCount" to database.technicianDao().getAllTechniciansDirect().size,
                                         "routeStopsCount" to database.routeStopDao().getAllStopsDirect().size,

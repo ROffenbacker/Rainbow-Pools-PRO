@@ -3946,6 +3946,7 @@ cashAppTag: "",
 lastModified: 0
 });
 const DELETED_STORAGE_KEY = "rainbow_pools_deleted_queue_v1";
+const DELETED_TS_STORAGE_KEY = "rainbow_pools_deleted_ts_v1";
 const ADMIN_EDITS_STORAGE_KEY = `${STORAGE_KEY}_admin_edits_v1`;
 const LOCAL_TOKEN_SESS_KEY = "rainbow_pools_local_api_token_sess_v1";
 const LOCAL_TOKEN_PERSIST_KEY = "rainbow_pools_local_api_token_persist_v1";
@@ -4025,7 +4026,9 @@ invoices: [],
 service_reports: [],
 route_stops: [],
 water_chemistry_readings: [],
-work_orders: []
+pool_equipment: [],
+work_orders: [],
+route_notes: []
 };
 try {
 const raw = localStorage.getItem(DELETED_STORAGE_KEY);
@@ -4040,6 +4043,21 @@ return base;
 function saveDeletedQueue() {
 try {
 localStorage.setItem(DELETED_STORAGE_KEY, JSON.stringify(state.deleted));
+} catch {}
+}
+function loadDeletedTimestamps() {
+try {
+const raw = localStorage.getItem(DELETED_TS_STORAGE_KEY);
+if (!raw) return {};
+const parsed = JSON.parse(raw);
+return parsed && typeof parsed === "object" ? parsed : {};
+} catch {
+return {};
+}
+}
+function saveDeletedTimestamps() {
+try {
+localStorage.setItem(DELETED_TS_STORAGE_KEY, JSON.stringify(state.deletedTimestamps || {}));
 } catch {}
 }
 const CLOUD_DELETABLE_COLLECTIONS = new Set([
@@ -4232,6 +4250,7 @@ pool_equipment: [],
 work_orders: [],
 route_notes: []
 },
+deletedTimestamps: {},
 recentlyDeleted: {},
 activeTab: "dashboard",
 selectedDay: "Monday",
@@ -4634,7 +4653,10 @@ ${bodyHtml}
         issuedTimestamp: issueTs,
         dueDate: dueTs,
         dueDateTimestamp: dueTs,
-        status: ["PENDING", "PAID", "OVERDUE"].includes(d.status) ? d.status : "PENDING",
+        status: (() => {
+          const st = String(d.status || "PENDING").trim().toUpperCase();
+          return ["PENDING", "PAID", "OVERDUE"].includes(st) ? st : "PENDING";
+        })(),
         stripeCheckoutUrl: String(d.stripeCheckoutUrl || ""),
         stripePaymentIntentId: stripeId,
         stripeChargeId: stripeId,
@@ -4928,50 +4950,169 @@ ${bodyHtml}
     }
 
     state.deleted = loadDeletedQueue();
+    state.deletedTimestamps = loadDeletedTimestamps();
+
+    (function sanitizeLocalDeleteQueuesOnStartup() {
+      const SANITIZE_MIGRATION_KEY = "rp_delq_sanitized_v2";
+      const MAX_STARTUP_STALE_MS = 48 * 60 * 60 * 1000;
+      const MAX_QUEUE_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+      const now = Date.now();
+      let firstTimeV2 = false;
+      try {
+        if (!localStorage.getItem(SANITIZE_MIGRATION_KEY)) {
+          firstTimeV2 = true;
+          localStorage.setItem(SANITIZE_MIGRATION_KEY, "1");
+        }
+      } catch {}
+      const ttl = firstTimeV2 ? MAX_STARTUP_STALE_MS : MAX_QUEUE_AGE_MS;
+      let changedQ = false;
+      let changedTs = false;
+      Object.keys(state.deleted || {}).forEach(col => {
+        const arr = state.deleted[col];
+        if (!Array.isArray(arr) || arr.length === 0) return;
+        const tsMap = (state.deletedTimestamps && state.deletedTimestamps[col]) || {};
+        const kept = arr.filter(raw => {
+          const rawId = String(raw || "").trim();
+          if (!rawId) return false;
+          const safe = sanitizeFirestoreId(rawId, "doc");
+          const ts = Number(tsMap[rawId] || tsMap[safe] || 0);
+          if (!(ts > 0) || (now - ts) > ttl) {
+            if (tsMap && rawId in tsMap) { delete tsMap[rawId]; changedTs = true; }
+            if (tsMap && safe in tsMap) { delete tsMap[safe]; changedTs = true; }
+            return false;
+          }
+          return true;
+        });
+        if (kept.length !== arr.length) {
+          state.deleted[col] = kept;
+          changedQ = true;
+        }
+      });
+      if (changedQ) saveDeletedQueue();
+      if (changedTs) saveDeletedTimestamps();
+    })();
 
     function markRecentlyDeleted(colName, id) {
       if (!id) return;
+      const now = Date.now();
+      const rawId = String(id);
+      const safe = sanitizeFirestoreId(rawId, "doc");
       if (!state.recentlyDeleted[colName]) state.recentlyDeleted[colName] = new Map();
-      state.recentlyDeleted[colName].set(String(id), Date.now() + 20000);
+      state.recentlyDeleted[colName].set(rawId, now + 20000);
+      if (!state.deletedTimestamps || typeof state.deletedTimestamps !== "object") state.deletedTimestamps = {};
+      if (!state.deletedTimestamps[colName] || typeof state.deletedTimestamps[colName] !== "object") {
+        state.deletedTimestamps[colName] = {};
+      }
+      state.deletedTimestamps[colName][rawId] = now;
+      if (safe && safe !== rawId) state.deletedTimestamps[colName][safe] = now;
+      saveDeletedTimestamps();
       if (!Array.isArray(state.deleted[colName])) state.deleted[colName] = [];
-      if (!state.deleted[colName].includes(id)) {
-        state.deleted[colName].push(id);
+      if (!state.deleted[colName].includes(rawId)) {
+        state.deleted[colName].push(rawId);
         saveDeletedQueue();
       }
       const editCol = colName === "service_reports" ? "reports" : colName;
       if (state.pendingAdminEdits && state.pendingAdminEdits[editCol]) {
-        state.pendingAdminEdits[editCol].delete(String(id));
+        state.pendingAdminEdits[editCol].delete(rawId);
         savePendingAdminEdits();
       }
       if (state.pendingCloudEdits) {
         if (colName === "work_orders") state.pendingCloudEdits.work_orders = true;
         else if (colName === "route_notes") state.pendingCloudEdits.route_notes = true;
-        else if (state.pendingCloudEdits[editCol] instanceof Set) state.pendingCloudEdits[editCol].delete(String(id));
+        else if (state.pendingCloudEdits[editCol] instanceof Set) state.pendingCloudEdits[editCol].delete(rawId);
       }
     }
 
     function clearQueuedDeletion(colName, id) {
-      if (!id || !Array.isArray(state.deleted[colName])) return;
-      const safe = sanitizeFirestoreId(id, "doc");
-      state.deleted[colName] = state.deleted[colName].filter(x => x !== id && x !== safe);
-      saveDeletedQueue();
+      if (!id) return;
+      const rawId = String(id);
+      const safe = sanitizeFirestoreId(rawId, "doc");
+      if (Array.isArray(state.deleted[colName])) {
+        state.deleted[colName] = state.deleted[colName].filter(x => x !== rawId && x !== safe);
+        saveDeletedQueue();
+      }
+      if (state.deletedTimestamps && state.deletedTimestamps[colName]) {
+        let tsChanged = false;
+        if (rawId in state.deletedTimestamps[colName]) {
+          delete state.deletedTimestamps[colName][rawId];
+          tsChanged = true;
+        }
+        if (safe in state.deletedTimestamps[colName]) {
+          delete state.deletedTimestamps[colName][safe];
+          tsChanged = true;
+        }
+        if (tsChanged) saveDeletedTimestamps();
+      }
+      if (state.recentlyDeleted && state.recentlyDeleted[colName]) {
+        state.recentlyDeleted[colName].delete(rawId);
+        state.recentlyDeleted[colName].delete(safe);
+      }
     }
 
-    function isItemHiddenByDeletion(colName, id) {
+    function isItemHiddenByDeletion(colName, id, incomingTs = 0) {
       if (!id) return false;
-      const safe = sanitizeFirestoreId(id, "doc");
-      const queued = Array.isArray(state.deleted[colName]) && (state.deleted[colName].includes(id) || state.deleted[colName].includes(safe));
-      if (queued) return true;
+      const rawId = String(id);
+      const safe = sanitizeFirestoreId(rawId, "doc");
+      const incTs = Number(incomingTs) || 0;
+      const tsMap = (state.deletedTimestamps && state.deletedTimestamps[colName]) || {};
+      const queued = Array.isArray(state.deleted[colName]) && (state.deleted[colName].includes(rawId) || state.deleted[colName].includes(safe));
+      if (queued) {
+        const deletedAt = Number(tsMap[rawId] || tsMap[safe] || 0);
+        // Never allow untimestamped legacy or >7d expired local queue entries to hide live records forever
+        if (!(deletedAt > 0) || (Date.now() - deletedAt) > 7 * 24 * 60 * 60 * 1000) {
+          clearQueuedDeletion(colName, rawId);
+          return false;
+        }
+        if (incTs > 0 && incTs > deletedAt + 2000) {
+          clearQueuedDeletion(colName, rawId);
+          return false;
+        }
+        return true;
+      }
       const map = state.recentlyDeleted[colName];
       if (!map) return false;
-      const until = map.get(String(id)) || map.get(safe);
+      const until = map.get(rawId) || map.get(safe);
       if (!until) return false;
       if (Date.now() > until) {
-        map.delete(String(id));
+        map.delete(rawId);
+        map.delete(safe);
+        return false;
+      }
+      const recentDeletedAt = until - 20000;
+      if (incTs > 0 && recentDeletedAt > 0 && incTs > recentDeletedAt + 2000) {
+        map.delete(rawId);
         map.delete(safe);
         return false;
       }
       return true;
+    }
+
+    async function clearStaleLocalDeleteFiltersAndResync() {
+      state.deleted = {
+        customers: [],
+        technicians: [],
+        chemicals: [],
+        invoices: [],
+        service_reports: [],
+        route_stops: [],
+        water_chemistry_readings: [],
+        pool_equipment: [],
+        work_orders: [],
+        route_notes: []
+      };
+      state.deletedTimestamps = {};
+      state.recentlyDeleted = {};
+      saveDeletedQueue();
+      saveDeletedTimestamps();
+      if (state.localServer) {
+        await pullFromPhoneServer(false).catch(() => {});
+      }
+      if (state.user && db) {
+        attachCloudListeners(state.user);
+        await syncWorkOrdersFromCloud(false).catch(() => {});
+      }
+      renderAll();
+      toast("Cleared local delete filters & refreshed live cloud records.");
     }
 
     function readTokenFromUrlFragment() {
@@ -5031,7 +5172,10 @@ ${bodyHtml}
           isSyncing: Boolean(info.phoneIsSyncing),
           online: info.phoneCloudOnline !== false,
           message: String(info.phoneCloudMessage || ""),
-          autoSyncEnabled: info.autoCloudSyncEnabled !== false
+          autoSyncEnabled: info.autoCloudSyncEnabled !== false,
+          confirmedInvoicesCount: (typeof info.cloudConfirmedInvoicesCount === "number")
+            ? info.cloudConfirmedInvoicesCount
+            : null
         };
         if (phoneSyncTs > (Number(state.lastCloudSyncAt) || 0)) {
           state.lastCloudSyncAt = phoneSyncTs;
@@ -6161,16 +6305,11 @@ ${bodyHtml}
       }
     }
 
-    async function cloudSaveCustomer(c, knownExisting = false) {
-      if (!state.user || !db) return;
-      const uid = state.user.uid;
-      const docId = sanitizeFirestoreId(c.id, "cust");
-      const ref = doc(db, "users", uid, "customers", docId);
-      const payload = buildCustomerPayload(c, uid, false, docId);
+    async function setDocWithLegacySelfHeal(ref, payload) {
       try {
         await setDoc(ref, payload, { merge: true });
       } catch (err) {
-        // Self-heal legacy Firestore customer docs that contain deprecated extra keys blocked by hasOnly()
+        // Self-heal legacy Firestore docs that contain deprecated extra keys blocked by hasOnly()
         const code = String(err?.code || err?.message || "").toLowerCase();
         if (code.includes("permission")) {
           const snap = await getDoc(ref).catch(() => null);
@@ -6183,6 +6322,15 @@ ${bodyHtml}
           throw err;
         }
       }
+    }
+
+    async function cloudSaveCustomer(c, knownExisting = false) {
+      if (!state.user || !db) return;
+      const uid = state.user.uid;
+      const docId = sanitizeFirestoreId(c.id, "cust");
+      const ref = doc(db, "users", uid, "customers", docId);
+      const payload = buildCustomerPayload(c, uid, false, docId);
+      await setDocWithLegacySelfHeal(ref, payload);
       clearCloudEditAfterDirectSync("customers", c.id, Number(c.lastModified) || 0);
     }
 
@@ -6196,8 +6344,31 @@ ${bodyHtml}
           if (op.merge) batch.set(op.ref, op.data, { merge: true });
           else batch.set(op.ref, op.data);
         }
-        await batch.commit();
-        committed += slice.length;
+        try {
+          await batch.commit();
+          committed += slice.length;
+        } catch (err) {
+          const code = String(err?.code || err?.message || "").toLowerCase();
+          if (code.includes("permission") && slice.length > 0) {
+            let firstNonRecoverable = null;
+            for (const op of slice) {
+              try {
+                if (op.merge) {
+                  await setDocWithLegacySelfHeal(op.ref, op.data);
+                } else {
+                  await setDoc(op.ref, op.data);
+                }
+                committed++;
+              } catch (itemErr) {
+                console.warn("Isolated batch write failure:", op.ref?.path, itemErr?.message || itemErr);
+                if (!firstNonRecoverable) firstNonRecoverable = itemErr;
+              }
+            }
+            if (committed === 0 && firstNonRecoverable) throw firstNonRecoverable;
+          } else {
+            throw err;
+          }
+        }
       }
       return committed;
     }
@@ -6260,16 +6431,21 @@ ${bodyHtml}
     function buildInvoiceCloudDocPayload(inv, uid) {
       const norm = normalizeInvoiceRecord(inv);
       const docId = sanitizeFirestoreId(norm.id, "inv");
+      const activeTenantId = (typeof TenantWorkspaceManager !== "undefined" && TenantWorkspaceManager.getActiveTenantId)
+        ? TenantWorkspaceManager.getActiveTenantId()
+        : "tenant_rainbow_pools";
+      const safeAmount = Number.isFinite(Number(norm.amount)) ? Math.max(0, Number(norm.amount)) : 0;
       return {
         docId,
         data: {
           id: docId,
           userId: uid,
+          tenantId: String(norm.tenantId || activeTenantId || "tenant_rainbow_pools").trim().slice(0, 64),
           invoiceNumber: norm.invoiceNumber,
           customerId: norm.customerId,
           customerName: norm.customerName,
           customerEmail: norm.customerEmail,
-          amount: Math.max(0.01, Number(norm.amount) || 100),
+          amount: safeAmount,
           description: norm.description,
           issueDate: norm.issueDate,
           issuedTimestamp: norm.issueDate,
@@ -6481,6 +6657,8 @@ ${bodyHtml}
 
     async function flushQueuedCloudDeletes(user) {
       if (!db || !user) return;
+      const now = Date.now();
+      const maxFlushAgeMs = 7 * 24 * 60 * 60 * 1000;
       const cols = Object.keys(state.deleted || {});
       for (const colName of cols) {
         if (!CLOUD_DELETABLE_COLLECTIONS.has(colName)) {
@@ -6490,8 +6668,15 @@ ${bodyHtml}
           }
           continue;
         }
+        const tsMap = (state.deletedTimestamps && state.deletedTimestamps[colName]) || {};
         const ids = Array.isArray(state.deleted[colName]) ? [...state.deleted[colName]] : [];
         for (const id of ids) {
+          const safe = sanitizeFirestoreId(String(id), "doc");
+          const deletedAt = Number(tsMap[String(id)] || tsMap[safe] || 0);
+          if (!(deletedAt > 0) || (now - deletedAt) > maxFlushAgeMs) {
+            clearQueuedDeletion(colName, id);
+            continue;
+          }
           try {
             await deleteCloudDocBothIds(user.uid, colName, id);
           } catch (e) {
@@ -6559,7 +6744,7 @@ ${bodyHtml}
         ? TenantWorkspaceManager.getActiveTenantId()
         : "tenant_rainbow_pools";
       const cleanT = sanitizeGenericRuleFields(stripUndefinedAndSecrets(t));
-      await setDoc(doc(db, "users", state.user.uid, "technicians", docId), {
+      await setDocWithLegacySelfHeal(doc(db, "users", state.user.uid, "technicians", docId), {
         ...cleanT,
         id: docId,
         userId: state.user.uid,
@@ -6571,7 +6756,7 @@ ${bodyHtml}
         startLon: hasCoords ? Math.max(-180, Math.min(180, lon)) : null,
         lastModified: Number(t.lastModified) || Date.now(),
         updatedAt: serverTimestamp()
-      }, { merge: true });
+      });
       clearCloudEditAfterDirectSync("technicians", t.id, Number(t.lastModified) || 0);
     }
 
@@ -6593,7 +6778,7 @@ ${bodyHtml}
       const safeThreshold = Number.isFinite(Number(ch.reorderThreshold)) ? Math.max(0, Number(ch.reorderThreshold)) : 0;
       const safeCost = Number.isFinite(Number(ch.unitCost)) ? Math.max(0, Number(ch.unitCost)) : 0;
       try {
-        await setDoc(doc(db, "users", state.user.uid, "chemicals", docId), {
+        await setDocWithLegacySelfHeal(doc(db, "users", state.user.uid, "chemicals", docId), {
           ...cleanCh,
           id: docId,
           userId: state.user.uid,
@@ -6605,7 +6790,7 @@ ${bodyHtml}
           lastRestocked: effectiveTs,
           lastModified: effectiveTs,
           updatedAt: serverTimestamp()
-        }, { merge: true });
+        });
         if (state.pendingCloudEdits?.chemicals instanceof Set) {
           const latest = (state.chemicals || []).find(x => x && String(x.id) === idStr);
           const latestTs = latest ? Math.max(Number(latest.lastRestocked) || 0, Number(latest.lastModified) || 0) : 0;
@@ -6628,32 +6813,9 @@ ${bodyHtml}
     async function cloudSaveInvoice(inv) {
       if (!state.user || !db) return;
       const uid = state.user.uid;
-      const norm = normalizeInvoiceRecord(inv);
-      const docId = sanitizeFirestoreId(norm.id, "inv");
-      await setDoc(doc(db, "users", uid, "invoices", docId), {
-        id: docId,
-        userId: uid,
-        invoiceNumber: norm.invoiceNumber,
-        customerId: norm.customerId,
-        customerName: norm.customerName,
-        customerEmail: norm.customerEmail,
-        amount: Math.max(0.01, Number(norm.amount) || 100),
-        description: norm.description,
-        issueDate: norm.issueDate,
-        issuedTimestamp: norm.issueDate,
-        dueDate: norm.dueDate,
-        dueDateTimestamp: norm.dueDate,
-        status: norm.status,
-        stripeCheckoutUrl: norm.stripeCheckoutUrl,
-        stripePaymentIntentId: norm.stripePaymentIntentId,
-        stripeChargeId: norm.stripePaymentIntentId,
-        paymentMethod: norm.paymentMethod,
-        paidDate: norm.paidDate,
-        paidTimestamp: norm.paidDate || 0,
-        lastModified: Number(norm.lastModified) || Date.now(),
-        updatedAt: serverTimestamp()
-      }, { merge: true });
-      clearCloudEditAfterDirectSync("invoices", inv.id || norm.id, Number(norm.lastModified) || 0);
+      const { docId, data } = buildInvoiceCloudDocPayload(inv, uid);
+      await setDocWithLegacySelfHeal(doc(db, "users", uid, "invoices", docId), data);
+      clearCloudEditAfterDirectSync("invoices", inv.id || docId, Number(data.lastModified) || 0);
     }
 
     async function cloudSaveWorkOrders() {
@@ -6763,7 +6925,7 @@ ${bodyHtml}
       const uid = state.user.uid;
       const fallbackId = canonicalDailyReportId(r.customerId, r.serviceTimestamp || r.lastModified);
       const docId = sanitizeFirestoreId(r.id || fallbackId, "rep");
-      await setDoc(doc(db, "users", uid, "service_reports", docId), buildReportCloudPayload(r, uid, docId), { merge: true });
+      await setDocWithLegacySelfHeal(doc(db, "users", uid, "service_reports", docId), buildReportCloudPayload(r, uid, docId));
       clearCloudEditAfterDirectSync("reports", r.id || docId, Number(r.lastModified) || 0);
     }
 
@@ -6820,7 +6982,7 @@ ${bodyHtml}
       delete cleanStop.updatedAt;
       beginSyncBadgeActivity(false);
       try {
-        await setDoc(doc(db, "users", state.user.uid, "route_stops", docId), {
+        await setDocWithLegacySelfHeal(doc(db, "users", state.user.uid, "route_stops", docId), {
           ...cleanStop,
           id: docId,
           userId: state.user.uid,
@@ -6833,7 +6995,7 @@ ${bodyHtml}
           notes: String(s.notes || ""),
           lastModified: effectiveTs,
           updatedAt: serverTimestamp()
-        }, { merge: true });
+        });
         clearCloudEditAfterDirectSync("route_stops", idStr, effectiveTs);
         if (docId !== idStr && state.pendingCloudEdits?.route_stops instanceof Set) {
           state.pendingCloudEdits.route_stops.delete(docId);
@@ -6856,7 +7018,7 @@ ${bodyHtml}
     async function cloudSavePoolEquipment(eq) {
       if (!state.user || !db) return;
       const docId = sanitizeFirestoreId(eq.id, "eq");
-      await setDoc(doc(db, "users", state.user.uid, "pool_equipment", docId), buildPoolEquipmentCloudPayload(eq, state.user.uid, docId), { merge: true });
+      await setDocWithLegacySelfHeal(doc(db, "users", state.user.uid, "pool_equipment", docId), buildPoolEquipmentCloudPayload(eq, state.user.uid, docId));
       clearCloudEditAfterDirectSync("pool_equipment", eq.id, Number(eq.lastModified) || 0);
     }
 
@@ -7087,10 +7249,11 @@ ${bodyHtml}
       safeIncoming.forEach(raw => {
         if (!raw || raw.id == null) return;
         const idStr = String(raw.id);
-        if (isItemHiddenByDeletion(deleteCol, raw.id) || isDeletedInPhoneTombstones(deleteCol, raw.id, tombstonesOverride)) {
+        const transformedIncoming = transform(raw);
+        const incTs = getRecordTimestamp(transformedIncoming, editCol);
+        if (isItemHiddenByDeletion(deleteCol, raw.id, incTs) || isDeletedInPhoneTombstones(deleteCol, raw.id, tombstonesOverride)) {
           return;
         }
-        const transformedIncoming = transform(raw);
         const existingLocal = currentById.get(idStr);
         const isPendingCloud = Boolean((pendingCloudSet && pendingCloudSet.has(idStr)) || (pendingCloudBool && pendingSet && pendingSet.has(idStr)));
         const isPending = localPendingById.has(idStr);
@@ -7633,15 +7796,18 @@ ${bodyHtml}
         const unsub = onSnapshot(ref, snap => {
           if (snap.metadata && snap.metadata.hasPendingWrites) return;
           const fromServer = !(snap.metadata && snap.metadata.fromCache) && state.browserOnline;
+          const mapped = snap.docs
+            .map(d => (mapper ? mapper(d) : { ...d.data(), id: d.id }));
+          const incoming = mapped
+            .filter(item => !isItemHiddenByDeletion(deleteKey, item.id, getRecordTimestamp(item, editCol)));
+          const hiddenByDeleteCount = mapped.length - incoming.length;
           state.cloudCollectionMeta[key] = {
             count: snap.size,
+            hiddenByDeleteCount,
             source: fromServer ? "Live Server" : "IndexedDB Cache",
             fromServer,
             updatedAt: Date.now()
           };
-          const incoming = snap.docs
-            .map(d => (mapper ? mapper(d) : { ...d.data(), id: d.id }))
-            .filter(item => !isItemHiddenByDeletion(deleteKey, item.id));
           const currentList = Array.isArray(state[key]) ? state[key] : [];
           const currentLen = currentList.length;
 
@@ -10244,8 +10410,8 @@ ${bodyHtml}
 
       const activeCustsForPulse = visibleCusts.filter(c => c.isActive !== false);
       const mrrPulse = isAdmin ? activeCustsForPulse.reduce((s, c) => s + (Number(c.monthlyRate) || 0), 0) : 0;
-      const unpaidCountPulse = isAdmin ? state.invoices.filter(i => i.status !== "PAID").length : 0;
-      const paidAmt = isAdmin ? state.invoices.filter(i => i.status === "PAID").reduce((s, i) => s + (Number(i.amount) || 0), 0) : 0;
+      const unpaidCountPulse = isAdmin ? state.invoices.filter(i => String(i?.status || "").trim().toUpperCase() !== "PAID").length : 0;
+      const paidAmt = isAdmin ? state.invoices.filter(i => String(i?.status || "").trim().toUpperCase() === "PAID").reduce((s, i) => s + (Number(i.amount) || 0), 0) : 0;
       const totalBilledAmt = isAdmin ? state.invoices.reduce((s, i) => s + (Number(i.amount) || 0), 0) : 0;
       const arPct = totalBilledAmt > 0 ? Math.round((paidAmt / totalBilledAmt) * 100) : 100;
       const balancedReps = visibleReps.filter(r => Math.abs(computeExactAppLsi(r)) <= 0.35).length;
@@ -10300,8 +10466,8 @@ ${bodyHtml}
       const activeCusts = state.customers.filter(c => c.isActive !== false);
       const mrr = activeCusts.reduce((s, c) => s + (Number(c.monthlyRate) || 0), 0);
       const avgRate = activeCusts.length ? mrr / activeCusts.length : 0;
-      const paidTotal = state.invoices.filter(i => i.status === "PAID").reduce((s, i) => s + (Number(i.amount) || 0), 0);
-      const pendingInvs = state.invoices.filter(i => i.status !== "PAID");
+      const paidTotal = state.invoices.filter(i => String(i?.status || "").trim().toUpperCase() === "PAID").reduce((s, i) => s + (Number(i.amount) || 0), 0);
+      const pendingInvs = state.invoices.filter(i => String(i?.status || "").trim().toUpperCase() !== "PAID");
       const pendingTotal = pendingInvs.reduce((s, i) => s + (Number(i.amount) || 0), 0);
       const overdueInvs = pendingInvs.filter(isInvoiceOverdue);
       const lowStock = state.chemicals.filter(ch => Number(ch.quantity) <= Number(ch.reorderThreshold));
@@ -19096,8 +19262,8 @@ renderInvoices();
 };
 function renderInvoices() {
 const nowMs = Date.now();
-const paidTotal = state.invoices.filter(i => i.status === "PAID").reduce((s, i) => s + (Number(i.amount) || 0), 0);
-const pendingList = state.invoices.filter(i => i.status !== "PAID");
+const paidTotal = state.invoices.filter(i => String(i?.status || "").trim().toUpperCase() === "PAID").reduce((s, i) => s + (Number(i.amount) || 0), 0);
+const pendingList = state.invoices.filter(i => String(i?.status || "").trim().toUpperCase() !== "PAID");
 const pendingTotal = pendingList.reduce((s, i) => s + (Number(i.amount) || 0), 0);
 const overdueList = pendingList.filter(isInvoiceOverdue);
 const overdueTotal = overdueList.reduce((s, i) => s + (Number(i.amount) || 0), 0);
@@ -19106,6 +19272,7 @@ const overdue1to30 = overdueList.filter(i => Math.floor((nowMs - (Number(i.dueDa
 const overdue30Plus = overdueList.filter(i => Math.floor((nowMs - (Number(i.dueDate) || nowMs)) / 86400000) > 30);
 const totalBilled = paidTotal + pendingTotal;
 const rate = totalBilled > 0 ? Math.round((paidTotal / totalBilled) * 100) : 100;
+const hiddenInvCount = Number(state.cloudCollectionMeta?.invoices?.hiddenByDeleteCount || 0);
 document.getElementById("invoice-kpis").innerHTML = `
 <div class="kpi-card accent-emerald kpi-clickable" role="button" tabindex="0" data-kpi-jump="1" onclick="window.__jumpFromKpi('invoices','PAID')"><div class="kpi-sub">Collected Revenue</div><div class="kpi-value" style="font-size:23px;color:var(--emerald-600);">${fmtMoney(paidTotal)}</div><span class="kpi-open-hint">Filter Paid &rarr;</span></div>
 <div class="kpi-card accent-amber kpi-clickable" role="button" tabindex="0" data-kpi-jump="1" onclick="window.__jumpFromKpi('invoices','PENDING')"><div class="kpi-sub">Pending Balance</div><div class="kpi-value" style="font-size:23px;">${fmtMoney(pendingTotal)}</div><span class="kpi-open-hint">Filter Pending &rarr;</span></div>
@@ -19115,7 +19282,13 @@ document.getElementById("invoice-kpis").innerHTML = `
 const agingBucket = state.invoiceAgingFilter || "ALL";
 const cmdStrip = document.getElementById("invoice-command-strip");
 if (cmdStrip) {
+const hiddenInvBanner = hiddenInvCount > 0 ? `
+<div style="grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border-radius:10px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.35);font-size:12px;font-weight:700;">
+<span>&#9888; ${hiddenInvCount} cloud invoice(s) are currently hidden by a local browser delete filter.</span>
+<button type="button" class="btn btn-xs btn-primary" onclick="clearStaleLocalDeleteFiltersAndResync()">Restore Cloud Invoices &amp; Sync</button>
+</div>` : "";
 cmdStrip.innerHTML = `
+${hiddenInvBanner}
 <div class="inv-progress-wrap">
 <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:800;">
 <span>Collection Progress (${rate}% collected)</span>
@@ -21320,12 +21493,27 @@ let token = part.trim().replace(/^["'.]+|["'.]+$/g, "");
         <div class="cloud-matrix-grid">
           ${cols.map(c => {
             const m = meta[c.key];
-            const dotCls = m ? (m.fromServer ? "ok" : "warn") : (isPhoneRelaySignedIn ? "ok" : "off");
+            const hiddenCount = Number(m?.hiddenByDeleteCount || 0);
+            const hasMismatch = Boolean(m && m.fromServer && Number.isFinite(m.count) && m.count !== c.local);
+            const phoneInvConfirmed = (c.key === "invoices" && isPhoneRelaySignedIn && typeof state.phoneCloud?.confirmedInvoicesCount === "number")
+              ? state.phoneCloud.confirmedInvoicesCount
+              : null;
+            const phoneRelayInvMismatch = phoneInvConfirmed !== null && phoneInvConfirmed !== c.local;
+            const dotCls = m
+              ? ((m.fromServer && !hasMismatch && hiddenCount === 0) ? "ok" : "warn")
+              : (isPhoneRelaySignedIn ? (phoneRelayInvMismatch ? "warn" : "ok") : "off");
+            const hiddenNote = hiddenCount > 0 ? ` • ${hiddenCount} hidden locally` : "";
             const statusTxt = m
-              ? `${m.source} • ${m.count} cloud`
+              ? `${m.source} • ${m.count} cloud${hiddenNote}`
               : (isDirectSignedIn
                 ? "Listening…"
-                : (isPhoneRelaySignedIn ? "Auto-synced via Android" : "Local only"));
+                : (isPhoneRelaySignedIn
+                  ? (phoneInvConfirmed !== null
+                    ? (phoneRelayInvMismatch
+                      ? `${phoneInvConfirmed} cloud confirmed vs ${c.local} local`
+                      : `Auto-synced via Android • ${phoneInvConfirmed} cloud`)
+                    : "Auto-synced via Android")
+                  : "Local only"));
             return `
               <div class="cloud-matrix-item">
                 <div>
@@ -21340,6 +21528,9 @@ let token = part.trim().replace(/^["'.]+|["'.]+$/g, "");
             `;
           }).join("")}
         </div>
+        <div style="margin-top:10px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+          <button type="button" class="btn btn-secondary btn-xs" id="btn-clear-delete-filters-sync">Clear Local Delete Filters &amp; Sync Cloud</button>
+        </div>
         ${state.lastCloudSyncError ? `<div style="margin-top:10px;padding:8px 10px;border-radius:9px;background:rgba(239,68,68,0.10);border:1px solid rgba(239,68,68,0.3);color:#b91c1c;font-size:12px;font-weight:600;">Last Cloud Warning: ${esc(state.lastCloudSyncError)}</div>` : ""}
       `;
 
@@ -21353,6 +21544,12 @@ let token = part.trim().replace(/^["'.]+|["'.]+$/g, "");
       };
       bindTile("tile-cloud-auth-config", () => openCloudAutoSyncConfigModal("auth"));
       bindTile("tile-cloud-workspace-config", () => openCloudAutoSyncConfigModal("workspace"));
+      const clearDelBtn = document.getElementById("btn-clear-delete-filters-sync");
+      if (clearDelBtn) {
+        clearDelBtn.addEventListener("click", () => {
+          clearStaleLocalDeleteFiltersAndResync().catch(() => {});
+        });
+      }
     }
 
     const TAB_RENDERERS = {
@@ -25581,11 +25778,18 @@ ${!isEdit ? `<div class="full-span" style="display:flex;align-items:center;gap:8
     function isMonthlyServiceInvoice(inv) {
       if (!inv) return false;
       if (String(inv.id || "").startsWith("inv_monthly_")) return true;
-      const desc = String(inv.description || "").toLowerCase();
-      if (desc.includes("monthly") || desc.includes("regular pool maintenance") || desc.includes("recurring pool")) {
-        return true;
-      }
-      return BILLING_MONTH_NAMES.some(m => desc.includes(m) && /\b20\d{2}\b/.test(desc));
+      const desc = String(inv.description || "").toLowerCase().trim().replace(/\s+/g, " ");
+      return (
+        desc.startsWith("monthly pool service") ||
+        desc.startsWith("monthly service") ||
+        desc.startsWith("monthly pool maintenance") ||
+        desc.startsWith("regular pool maintenance") ||
+        desc.startsWith("recurring pool service") ||
+        desc.includes("monthly pool service —") ||
+        desc.includes("monthly pool service -") ||
+        desc.includes("regular pool maintenance") ||
+        desc.includes("recurring pool service")
+      );
     }
 
     function extractLabeledMonthYear(inv) {
@@ -25681,6 +25885,7 @@ ${!isEdit ? `<div class="full-span" style="display:flex;align-items:center;gap:8
       const monthlyGroups = new Map();
       invoices.filter(isMonthlyServiceInvoice).forEach(inv => {
         const ck = canonicalCustomerKeyForInvoice(inv, lookups);
+        if (!ck || ck === "unknown") return;
         const ym = invoiceBillingYearMonth(inv);
         const key = `monthly|${ck}|${formatMonthTag(ym.year, ym.month)}`;
         if (!monthlyGroups.has(key)) monthlyGroups.set(key, []);
@@ -25696,6 +25901,7 @@ ${!isEdit ? `<div class="full-span" style="display:flex;align-items:center;gap:8
       const exactGroups = new Map();
       invoices.filter(inv => !dupMap.has(inv.id)).forEach(inv => {
         const ck = canonicalCustomerKeyForInvoice(inv, lookups);
+        if (!ck || ck === "unknown") return;
         const d = new Date(Number(inv.issueDate) || 0);
         const ym = formatMonthTag(d.getFullYear(), d.getMonth());
         const cents = Math.round((Number(inv.amount) || 0) * 100);
@@ -26908,7 +27114,8 @@ await pushToPhoneServer(false);
 }
 const res = await fetch("./api/cloud/sync-now", {
 method: "POST",
-headers: localApiHeaders({ "Content-Type": "application/json" })
+headers: localApiHeaders({ "Content-Type": "application/json" }),
+body: JSON.stringify({ forcePushMissing: false })
 });
 const data = await res.json().catch(() => null);
 if (!res.ok || !data) throw new Error(`HTTP ${res.status}`);
@@ -26931,7 +27138,10 @@ lastSyncAt: syncedTs > 0 ? syncedTs : (Number(state.phoneCloud?.lastSyncAt) || 0
 pendingCount,
 isSyncing: Boolean(data.phoneIsSyncing),
 online: data.phoneCloudOnline !== false,
-message: String(data.phoneCloudMessage || (hasWarning ? "Cloud sync partial warning" : "Synced with Firebase Cloud"))
+message: String(data.phoneCloudMessage || (hasWarning ? "Cloud sync partial warning" : "Synced with Firebase Cloud")),
+confirmedInvoicesCount: (typeof data.cloudConfirmedInvoicesCount === "number")
+  ? data.cloudConfirmedInvoicesCount
+  : (state.phoneCloud?.confirmedInvoicesCount ?? null)
 };
 if (syncedTs > 0 && !hasWarning) {
 state.lastCloudSyncAt = Math.max(Number(state.lastCloudSyncAt) || 0, syncedTs);
@@ -26940,14 +27150,7 @@ recordSuccessfulSync("Phone Wi-Fi + Cloud", syncedTs);
 } else if (hasWarning) {
 state.lastCloudSyncError = String(data.error || state.phoneCloud.message || "Some records remain pending cloud sync");
 }
-if (typeof data.customersCount === "number" && (
-data.customersCount !== (state.customers || []).length ||
-data.invoicesCount !== (state.invoices || []).length ||
-data.chemicalsCount !== (state.chemicals || []).length ||
-data.workOrdersCount !== (state.workOrders || []).length
-)) {
-await pullFromPhoneServer(false);
-}
+await pullFromPhoneServer(false).catch(() => {});
 renderCloudTelemetryCard();
 updateCountsAndHeader();
 if (notify) {

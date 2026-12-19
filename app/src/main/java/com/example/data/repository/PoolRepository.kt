@@ -2100,9 +2100,11 @@ class PoolRepository(
         val remoteTsById = mutableMapOf<String, Long>()
         val existingStops = routeStopDao.getAllStopsDirect()
         val existingById = existingStops.associateBy { it.id }
+        val prevConfirmed = BackupManager.getConfirmedCloudIds(context, uid, "route_stops")
         val toUpsert = mutableListOf<RouteStop>()
         val toDelete = mutableListOf<RouteStop>()
         val adoptedKeys = mutableListOf<Pair<String, String>>()
+        var anyPushFailure = false
 
         for (doc in docs) {
             val id = doc.getString("id") ?: doc.id
@@ -2171,6 +2173,7 @@ class PoolRepository(
                 val delTs = BackupManager.getDeletedTimestamp(context, "route_stops", local.id)
                 if (SyncTimestampPolicy.isDeletedByTombstone(delTs, local.lastModified)) continue
                 val remoteTs = remoteTsById[local.id] ?: remoteTsById[safeId]
+                val wasConfirmed = local.id in prevConfirmed || safeId in prevConfirmed
                 val shouldPush = if (remoteTs != null) {
                     SyncTimestampPolicy.shouldPushLocalToRemote(
                         local.lastModified,
@@ -2179,25 +2182,39 @@ class PoolRepository(
                     )
                 } else {
                     forcePushMissing ||
+                        !wasConfirmed ||
                         (remoteWasEmpty && !SyncTimestampPolicy.isSeededOrDefault(local.lastModified)) ||
                         local.syncStatus != SyncStatus.SYNCED
                 }
-                if (shouldPush && !isQuotaCooldownActive() && (forcePushMissing || shouldAllowListenerReconcilePush(
+                if (shouldPush && !isQuotaCooldownActive() && (forcePushMissing || !wasConfirmed || shouldAllowListenerReconcilePush(
                         key = "listener:route_stops:$safeId",
                         fingerprint = "${local.lastModified}:${remoteTs ?: 0L}",
                         cooldownMs = 60_000L
                     ))
                 ) {
-                    runCatching {
-                        pushTargetCollection.document(safeId)
-                            .set(stopToMap(local, uid), SetOptions.merge()).awaitResult()
+                    try {
+                        val tenant = resolveWriteTenantId(local.tenantId)
+                        setOperationalDocWithOptionalMirror(
+                            uid = uid,
+                            collection = "route_stops",
+                            docId = safeId,
+                            payload = stopToMap(local.copy(tenantId = tenant), uid),
+                            tenantId = tenant,
+                            rawId = local.id
+                        )
                         if (local.syncStatus != SyncStatus.SYNCED) {
                             toUpsert += local.copy(syncStatus = SyncStatus.SYNCED)
                         }
                         remoteIds.add(local.id)
                         remoteIds.add(safeId)
-                    }.onFailure { recordQuotaExhausted(it) }
+                    } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        anyPushFailure = true
+                        recordQuotaExhausted(e)
+                    }
                 } else if (!forcePushMissing &&
+                    wasConfirmed &&
                     (remoteIds.isNotEmpty() || hasExplicitRemoved || (allowDeleteMissingWhenRemoteEmpty && remoteWasEmpty && existingStops.size <= 1)) &&
                     !(!allowDeleteMissingWhenRemoteEmpty && remoteWasEmpty && existingStops.size > 1) &&
                     local.syncStatus == SyncStatus.SYNCED && local.id !in remoteIds && safeId !in remoteIds
@@ -2205,6 +2222,11 @@ class PoolRepository(
                     BackupManager.recordDeletion(context, "route_stops", local.id, queueForCloud = false)
                     toDelete += local
                 }
+            }
+            if (!anyPushFailure) {
+                BackupManager.replaceCloudConfirmedIds(context, uid, "route_stops", remoteIds)
+            } else if (remoteIds.isNotEmpty()) {
+                BackupManager.addCloudConfirmedIds(context, uid, "route_stops", remoteIds)
             }
         }
 
@@ -4741,14 +4763,77 @@ class PoolRepository(
                 val pendingDeletes = BackupManager.getPendingCloudDeletes(context).size
                 val pendingWorkOrders = if (prefs.getBoolean(KEY_WORK_ORDERS_CLOUD_DIRTY, false)) 1 else 0
                 val pendingRouteNotes = if (prefs.getBoolean(KEY_ROUTE_NOTES_CLOUD_DIRTY, false)) 1 else 0
+                val uid = currentFirebaseUidOrNull()
+                val unconfirmedCloud = if (!uid.isNullOrBlank()) {
+                    var count = 0
+                    val custConf = BackupManager.getConfirmedCloudIds(context, uid, "customers")
+                    if (custConf.isNotEmpty()) {
+                        for (c in customerDao.getAllCustomersDirect()) {
+                            if (c.syncStatus == SyncStatus.SYNCED) {
+                                val delTs = BackupManager.getDeletedTimestamp(context, "customers", c.id)
+                                if (!SyncTimestampPolicy.isDeletedByTombstone(delTs, c.lastModified) &&
+                                    c.id !in custConf && safeFirestoreId(c.id, "cust") !in custConf
+                                ) count++
+                            }
+                        }
+                    }
+                    val invConf = BackupManager.getConfirmedCloudIds(context, uid, "invoices")
+                    if (invConf.isNotEmpty()) {
+                        for (i in invoiceDao.getAllInvoicesDirect()) {
+                            if (i.syncStatus == SyncStatus.SYNCED) {
+                                val delTs = BackupManager.getDeletedTimestamp(context, "invoices", i.id)
+                                if (!SyncTimestampPolicy.isDeletedByTombstone(delTs, i.lastModified) &&
+                                    i.id !in invConf && safeFirestoreId(i.id, "inv") !in invConf
+                                ) count++
+                            }
+                        }
+                    }
+                    val repConf = BackupManager.getConfirmedCloudIds(context, uid, "service_reports")
+                    if (repConf.isNotEmpty()) {
+                        for (r in serviceReportDao.getAllReportsDirect()) {
+                            if (r.syncStatus == SyncStatus.SYNCED) {
+                                val delTs = BackupManager.getDeletedTimestamp(context, "service_reports", r.id)
+                                if (!SyncTimestampPolicy.isDeletedByTombstone(delTs, r.lastModified) &&
+                                    r.id !in repConf && safeFirestoreId(r.id, "rep") !in repConf
+                                ) count++
+                            }
+                        }
+                    }
+                    val chemConf = BackupManager.getConfirmedCloudIds(context, uid, "chemicals")
+                    val dirtyChemSet = BackupManager.getDirtyCloudEntityIds(context, "chemicals")
+                    if (chemConf.isNotEmpty()) {
+                        for (ch in chemicalDao.getAllChemicalsList()) {
+                            if (ch.id !in dirtyChemSet) {
+                                val delTs = BackupManager.getDeletedTimestamp(context, "chemicals", ch.id)
+                                if (!SyncTimestampPolicy.isDeletedByTombstone(delTs, ch.lastRestocked) &&
+                                    ch.id !in chemConf && safeFirestoreId(ch.id, "chem") !in chemConf
+                                ) count++
+                            }
+                        }
+                    }
+                    val techConf = BackupManager.getConfirmedCloudIds(context, uid, "technicians")
+                    val dirtyTechSet = BackupManager.getDirtyCloudEntityIds(context, "technicians")
+                    if (techConf.isNotEmpty()) {
+                        for (t in technicianDao.getAllTechniciansDirect()) {
+                            if (t.id !in dirtyTechSet) {
+                                val delTs = BackupManager.getDeletedTimestamp(context, "technicians", t.id)
+                                if (!SyncTimestampPolicy.isDeletedByTombstone(delTs, t.lastModified) &&
+                                    t.id !in techConf && safeFirestoreId(t.id, "tech") !in techConf
+                                ) count++
+                            }
+                        }
+                    }
+                    count
+                } else 0
                 val totalPending = pendingCust + pendingBodies + pendingEquipment + pendingQaReviews +
                     pendingAutoRules + pendingAutoExecs + pendingStops + pendingReps + pendingInvs +
                     pendingWater + pendingChems + pendingTechs + pendingPhotos + pendingEmails +
-                    pendingStripe + pendingParams + pendingDeletes + pendingWorkOrders + pendingRouteNotes
+                    pendingStripe + pendingParams + pendingDeletes + pendingWorkOrders + pendingRouteNotes +
+                    unconfirmedCloud
 
                 val cacheStatus = com.example.util.DailyDispatchCacheManager.getDispatchCacheStatus(context)
                 val online = checkNetworkConnection()
-                val isGoogleConnected = isGoogleSignedIn()
+                val isGoogleConnected = !uid.isNullOrBlank()
                 val needsPostUpdateCloudSync =
                     prefs.getInt(KEY_LAST_BILLING_CLOUD_SYNC_VERSION, 0) != currentAppVersionCode
                 val msg = when {
@@ -4906,6 +4991,16 @@ class PoolRepository(
             map["photoDataUrl"] = compactPhoto
         }
         return map
+    }
+
+    suspend fun countConfirmedLocalInvoices(uid: String?): Int {
+        val cleanUid = uid?.trim().orEmpty()
+        if (cleanUid.isEmpty()) return 0
+        val confirmed = BackupManager.getConfirmedCloudIds(context, cleanUid, "invoices")
+        if (confirmed.isEmpty()) return 0
+        return invoiceDao.getAllInvoicesDirect().count { inv ->
+            inv.id in confirmed || safeFirestoreId(inv.id, "inv") in confirmed
+        }
     }
 
     private fun invoiceToMap(invoice: Invoice, uid: String): Map<String, Any> {
@@ -5262,15 +5357,43 @@ class PoolRepository(
         collection: String,
         docId: String,
         payload: Map<String, Any>,
-        tenantId: String = activeTenantId.value
+        tenantId: String = activeTenantId.value,
+        rawId: String? = null
     ) {
-        operationalCollectionRef(uid, collection, tenantId)
-            .document(docId)
-            .set(payload, SetOptions.merge())
-            .awaitResult()
+        val docRef = operationalCollectionRef(uid, collection, tenantId).document(docId)
+        try {
+            docRef.set(payload, SetOptions.merge()).awaitResult()
+        } catch (e: Exception) {
+            val isPermDenied = (e as? com.google.firebase.firestore.FirebaseFirestoreException)?.code ==
+                com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED ||
+                e.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true
+            if (!isPermDenied) throw e
+            val snap = runCatching { docRef.get().awaitResult() }.getOrNull()
+            val cleanPayload = payload.filterValues { it != FieldValue.delete() }.toMutableMap()
+            snap?.takeIf { it.exists() }?.get("createdAt")?.let { existingCreated ->
+                cleanPayload.putIfAbsent("createdAt", existingCreated)
+            }
+            docRef.set(cleanPayload).awaitResult()
+        }
+        BackupManager.addCloudConfirmedIds(
+            context,
+            uid,
+            collection,
+            listOfNotNull(docId, rawId?.takeIf { it.isNotBlank() })
+        )
         mirrorCollectionRefIfDualWrite(uid, collection, tenantId)?.let { mirror ->
             runCatching {
-                mirror.document(docId).set(payload, SetOptions.merge()).awaitResult()
+                val mirrorRef = mirror.document(docId)
+                try {
+                    mirrorRef.set(payload, SetOptions.merge()).awaitResult()
+                } catch (_: Exception) {
+                    val snap = runCatching { mirrorRef.get().awaitResult() }.getOrNull()
+                    val cleanPayload = payload.filterValues { it != FieldValue.delete() }.toMutableMap()
+                    snap?.takeIf { it.exists() }?.get("createdAt")?.let { existingCreated ->
+                        cleanPayload.putIfAbsent("createdAt", existingCreated)
+                    }
+                    mirrorRef.set(cleanPayload).awaitResult()
+                }
             }
         }
     }
@@ -5279,7 +5402,8 @@ class PoolRepository(
         uid: String,
         docId: String,
         payload: Map<String, Any>,
-        tenantId: String = activeTenantId.value
+        tenantId: String = activeTenantId.value,
+        rawId: String? = null
     ) {
         val docRef = operationalCollectionRef(uid, "customers", tenantId).document(docId)
         try {
@@ -5290,12 +5414,18 @@ class PoolRepository(
                 e.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true
             if (!isPermDenied) throw e
             val snap = runCatching { docRef.get().awaitResult() }.getOrNull()
-            val cleanPayload = payload.toMutableMap()
+            val cleanPayload = payload.filterValues { it != FieldValue.delete() }.toMutableMap()
             snap?.takeIf { it.exists() }?.get("createdAt")?.let { existingCreated ->
                 cleanPayload["createdAt"] = existingCreated
             }
             docRef.set(cleanPayload).awaitResult()
         }
+        BackupManager.addCloudConfirmedIds(
+            context,
+            uid,
+            "customers",
+            listOfNotNull(docId, rawId?.takeIf { it.isNotBlank() })
+        )
         mirrorCollectionRefIfDualWrite(uid, "customers", tenantId)?.let { mirror ->
             runCatching {
                 val mirrorRef = mirror.document(docId)
@@ -5303,7 +5433,7 @@ class PoolRepository(
                     mirrorRef.set(payload, SetOptions.merge()).awaitResult()
                 } catch (_: Exception) {
                     val snap = runCatching { mirrorRef.get().awaitResult() }.getOrNull()
-                    val cleanPayload = payload.toMutableMap()
+                    val cleanPayload = payload.filterValues { it != FieldValue.delete() }.toMutableMap()
                     snap?.takeIf { it.exists() }?.get("createdAt")?.let { existingCreated ->
                         cleanPayload["createdAt"] = existingCreated
                     }
@@ -5328,7 +5458,7 @@ class PoolRepository(
             )
             try {
                 val payload = customerToMap(customer.copy(tenantId = targetTenant), uid)
-                setCustomerDocWithLegacySelfHeal(uid, docId, payload, targetTenant)
+                setCustomerDocWithLegacySelfHeal(uid, docId, payload, targetTenant, rawId = customer.id)
                 val current = customerDao.getCustomerById(customer.id)
                 if (current != null && current.lastModified <= customer.lastModified) {
                     customerDao.insertCustomer(current.copy(syncStatus = SyncStatus.SYNCED))
@@ -5382,9 +5512,15 @@ class PoolRepository(
                         val targetTenant = resolveWriteTenantId(customer.tenantId)
                         val docId = safeFirestoreId(customer.id, "cust")
                         val payload = customerToMap(customer.copy(tenantId = targetTenant), uid)
-                        setCustomerDocWithLegacySelfHeal(uid, docId, payload, targetTenant)
+                        setCustomerDocWithLegacySelfHeal(uid, docId, payload, targetTenant, rawId = customer.id)
                     }
                 }
+                BackupManager.addCloudConfirmedIds(
+                    context,
+                    uid,
+                    "customers",
+                    customers.flatMap { listOf(it.id, safeFirestoreId(it.id, "cust")) }
+                )
 
                 database.withTransaction {
                     val existingById = customerDao.getAllCustomersDirect().associateBy { it.id }
@@ -5427,6 +5563,8 @@ class PoolRepository(
             mirrorCollectionRefIfDualWrite(uid, collectionName, targetTenant)?.let { mirror ->
                 runCatching { mirror.document(safeId).delete().awaitResult() }
             }
+            BackupManager.removeCloudConfirmedId(context, collectionName, rawId, uid)
+            BackupManager.removeCloudConfirmedId(context, collectionName, safeId, uid)
             BackupManager.markCloudDeleteSynced(context, collectionName, rawId)
             markSingleRecordCloudSynced()
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
@@ -5509,12 +5647,7 @@ class PoolRepository(
             )
             try {
                 val payload = stopToMap(stop.copy(tenantId = targetTenant), uid)
-                operationalCollectionRef(uid, "route_stops", targetTenant)
-                    .document(docId)
-                    .set(payload, SetOptions.merge()).awaitResult()
-                mirrorCollectionRefIfDualWrite(uid, "route_stops", targetTenant)?.let { mirror ->
-                    runCatching { mirror.document(docId).set(payload, SetOptions.merge()).awaitResult() }
-                }
+                setOperationalDocWithOptionalMirror(uid, "route_stops", docId, payload, targetTenant, rawId = stop.id)
                 val current = routeStopDao.getStopById(stop.id)
                 if (current != null && current.lastModified <= stop.lastModified) {
                     routeStopDao.insertStop(current.copy(syncStatus = SyncStatus.SYNCED))
@@ -5544,12 +5677,7 @@ class PoolRepository(
             )
             try {
                 val payload = reportToMap(report.copy(tenantId = targetTenant), uid)
-                operationalCollectionRef(uid, "service_reports", targetTenant)
-                    .document(docId)
-                    .set(payload, SetOptions.merge()).awaitResult()
-                mirrorCollectionRefIfDualWrite(uid, "service_reports", targetTenant)?.let { mirror ->
-                    runCatching { mirror.document(docId).set(payload, SetOptions.merge()).awaitResult() }
-                }
+                setOperationalDocWithOptionalMirror(uid, "service_reports", docId, payload, targetTenant, rawId = report.id)
                 val current = serviceReportDao.getReportById(report.id)
                 if (current != null && current.lastModified <= report.lastModified) {
                     serviceReportDao.insertReport(current.copy(syncStatus = SyncStatus.SYNCED))
@@ -5581,12 +5709,7 @@ class PoolRepository(
             )
             try {
                 val payload = invoiceToMap(invoice.copy(tenantId = targetTenant), uid)
-                operationalCollectionRef(uid, "invoices", targetTenant)
-                    .document(docId)
-                    .set(payload, SetOptions.merge()).awaitResult()
-                mirrorCollectionRefIfDualWrite(uid, "invoices", targetTenant)?.let { mirror ->
-                    runCatching { mirror.document(docId).set(payload, SetOptions.merge()).awaitResult() }
-                }
+                setOperationalDocWithOptionalMirror(uid, "invoices", docId, payload, targetTenant, rawId = invoice.id)
                 val current = invoiceDao.getInvoiceById(invoice.id)
                 if (current != null && current.lastModified <= invoice.lastModified) {
                     invoiceDao.insertInvoice(current.copy(syncStatus = SyncStatus.SYNCED))
@@ -5621,12 +5744,7 @@ class PoolRepository(
             )
             try {
                 val map = chemicalToMap(chemical.copy(tenantId = targetTenant), uid)
-                operationalCollectionRef(uid, "chemicals", targetTenant)
-                    .document(docId)
-                    .set(map, SetOptions.merge()).awaitResult()
-                mirrorCollectionRefIfDualWrite(uid, "chemicals", targetTenant)?.let { mirror ->
-                    runCatching { mirror.document(docId).set(map, SetOptions.merge()).awaitResult() }
-                }
+                setOperationalDocWithOptionalMirror(uid, "chemicals", docId, map, targetTenant, rawId = chemical.id)
                 val latestLocal = chemicalDao.getChemicalById(chemical.id)
                 if (latestLocal == null || latestLocal.lastRestocked <= chemical.lastRestocked) {
                     BackupManager.clearEntityCloudDirty(context, "chemicals", chemical.id)
@@ -5668,12 +5786,7 @@ class PoolRepository(
             )
             try {
                 val payload = technicianToMap(technician.copy(tenantId = targetTenant), uid)
-                operationalCollectionRef(uid, "technicians", targetTenant)
-                    .document(docId)
-                    .set(payload, SetOptions.merge()).awaitResult()
-                mirrorCollectionRefIfDualWrite(uid, "technicians", targetTenant)?.let { mirror ->
-                    runCatching { mirror.document(docId).set(payload, SetOptions.merge()).awaitResult() }
-                }
+                setOperationalDocWithOptionalMirror(uid, "technicians", docId, payload, targetTenant, rawId = technician.id)
                 val latestLocal = technicianDao.getTechnicianById(technician.id)
                 if (latestLocal == null || latestLocal.lastModified <= technician.lastModified) {
                     BackupManager.clearEntityCloudDirty(context, "technicians", technician.id)
@@ -5782,20 +5895,53 @@ class PoolRepository(
                 }
             }
 
+            suspend fun runSyncItem(
+                section: String,
+                itemId: String,
+                opType: OperationType,
+                block: suspend () -> Unit
+            ): Boolean {
+                if (isQuotaCooldownActive()) {
+                    if ("QUOTA_EXHAUSTED" !in stepWarnings) stepWarnings.add("QUOTA_EXHAUSTED")
+                    return false
+                }
+                return try {
+                    block()
+                    true
+                } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (isQuotaExhaustedError(e)) {
+                        recordQuotaExhausted(e)
+                        if ("QUOTA_EXHAUSTED" !in stepWarnings) stepWarnings.add("QUOTA_EXHAUSTED")
+                        Log.w(TAG, "Cloud sync paused in $section/$itemId due to Firestore quota limit")
+                    } else {
+                        handleFirestoreError(e, opType, "users/$uid/$section/$itemId")
+                        Log.w(TAG, "Cloud sync item warning in $section/$itemId: ${e.message}", e)
+                        stepWarnings.add("$section/$itemId (${e.localizedMessage ?: "sync error"})")
+                    }
+                    false
+                }
+            }
+
             // 0. Flush any queued local deletions to Firestore first so deleted items never resurrect on pull
             runSyncStep("pending_deletes", OperationType.DELETE) {
                 val pendingDeletes = BackupManager.getPendingCloudDeletes(context)
                 for ((colName, rawId) in pendingDeletes) {
-                    val safeId = safeFirestoreId(rawId, "doc")
-                    val colRef = operationalCollectionRef(uid, colName)
-                    colRef.document(safeId).delete().awaitResult()
-                    if (safeId != rawId && rawId.isNotBlank()) {
-                        colRef.document(rawId).delete().awaitResult()
+                    runSyncItem("pending_deletes", rawId, OperationType.DELETE) {
+                        val safeId = safeFirestoreId(rawId, "doc")
+                        val colRef = operationalCollectionRef(uid, colName)
+                        colRef.document(safeId).delete().awaitResult()
+                        if (safeId != rawId && rawId.isNotBlank()) {
+                            colRef.document(rawId).delete().awaitResult()
+                        }
+                        mirrorCollectionRefIfDualWrite(uid, colName)?.let { mirror ->
+                            runCatching { mirror.document(safeId).delete().awaitResult() }
+                        }
+                        BackupManager.removeCloudConfirmedId(context, colName, rawId, uid)
+                        BackupManager.removeCloudConfirmedId(context, colName, safeId, uid)
+                        BackupManager.markCloudDeleteSynced(context, colName, rawId)
                     }
-                    mirrorCollectionRefIfDualWrite(uid, colName)?.let { mirror ->
-                        runCatching { mirror.document(safeId).delete().awaitResult() }
-                    }
-                    BackupManager.markCloudDeleteSynced(context, colName, rawId)
                 }
             }
 
@@ -5808,20 +5954,24 @@ class PoolRepository(
                 runCatching { syncAllCustomerEquipmentSummaries() }
                 val pendingCust = customerDao.getPendingSyncCustomers()
                 for (c in pendingCust) {
-                    val docId = safeFirestoreId(c.id, "cust")
-                    val tenant = resolveWriteTenantId(c.tenantId)
-                    setCustomerDocWithLegacySelfHeal(uid, docId, customerToMap(c.copy(tenantId = tenant), uid), tenant)
-                    customerDao.insertCustomer(c.copy(syncStatus = SyncStatus.SYNCED))
+                    runSyncItem("customers", c.id, OperationType.WRITE) {
+                        val docId = safeFirestoreId(c.id, "cust")
+                        val tenant = resolveWriteTenantId(c.tenantId)
+                        setCustomerDocWithLegacySelfHeal(uid, docId, customerToMap(c.copy(tenantId = tenant), uid), tenant, rawId = c.id)
+                        customerDao.insertCustomer(c.copy(syncStatus = SyncStatus.SYNCED))
+                    }
                 }
             }
 
             runSyncStep("route_stops", OperationType.WRITE) {
                 val pendingStops = routeStopDao.getPendingSyncStops()
                 for (s in pendingStops) {
-                    val docId = safeFirestoreId(s.id, "stop")
-                    val tenant = resolveWriteTenantId(s.tenantId)
-                    setOperationalDocWithOptionalMirror(uid, "route_stops", docId, stopToMap(s.copy(tenantId = tenant), uid), tenant)
-                    routeStopDao.insertStop(s.copy(syncStatus = SyncStatus.SYNCED))
+                    runSyncItem("route_stops", s.id, OperationType.WRITE) {
+                        val docId = safeFirestoreId(s.id, "stop")
+                        val tenant = resolveWriteTenantId(s.tenantId)
+                        setOperationalDocWithOptionalMirror(uid, "route_stops", docId, stopToMap(s.copy(tenantId = tenant), uid), tenant, rawId = s.id)
+                        routeStopDao.insertStop(s.copy(syncStatus = SyncStatus.SYNCED))
+                    }
                 }
             }
 
@@ -5838,23 +5988,27 @@ class PoolRepository(
                         com.example.util.DailyDispatchCacheManager.markPhotoSynced(context, repId)
                         continue
                     }
-                    val docId = safeFirestoreId(r.id, "rep")
-                    val tenant = resolveWriteTenantId(r.tenantId)
-                    setOperationalDocWithOptionalMirror(uid, "service_reports", docId, reportToMap(r.copy(tenantId = tenant), uid), tenant)
-                    if (r.syncStatus != SyncStatus.SYNCED) {
-                        serviceReportDao.insertReport(r.copy(syncStatus = SyncStatus.SYNCED))
+                    runSyncItem("service_reports", r.id, OperationType.WRITE) {
+                        val docId = safeFirestoreId(r.id, "rep")
+                        val tenant = resolveWriteTenantId(r.tenantId)
+                        setOperationalDocWithOptionalMirror(uid, "service_reports", docId, reportToMap(r.copy(tenantId = tenant), uid), tenant, rawId = r.id)
+                        if (r.syncStatus != SyncStatus.SYNCED) {
+                            serviceReportDao.insertReport(r.copy(syncStatus = SyncStatus.SYNCED))
+                        }
+                        com.example.util.DailyDispatchCacheManager.markPhotoSynced(context, r.id)
                     }
-                    com.example.util.DailyDispatchCacheManager.markPhotoSynced(context, r.id)
                 }
             }
 
             runSyncStep("invoices", OperationType.WRITE) {
                 val pendingInvs = invoiceDao.getPendingSyncInvoices()
                 for (inv in pendingInvs) {
-                    val docId = safeFirestoreId(inv.id, "inv")
-                    val tenant = resolveWriteTenantId(inv.tenantId)
-                    setOperationalDocWithOptionalMirror(uid, "invoices", docId, invoiceToMap(inv.copy(tenantId = tenant), uid), tenant)
-                    invoiceDao.insertInvoice(inv.copy(syncStatus = SyncStatus.SYNCED))
+                    runSyncItem("invoices", inv.id, OperationType.WRITE) {
+                        val docId = safeFirestoreId(inv.id, "inv")
+                        val tenant = resolveWriteTenantId(inv.tenantId)
+                        setOperationalDocWithOptionalMirror(uid, "invoices", docId, invoiceToMap(inv.copy(tenantId = tenant), uid), tenant, rawId = inv.id)
+                        invoiceDao.insertInvoice(inv.copy(syncStatus = SyncStatus.SYNCED))
+                    }
                 }
             }
 
@@ -5862,86 +6016,94 @@ class PoolRepository(
                 val pendingWater = waterChemistryDao.getPendingSyncReadings()
                 val waterColRef = operationalCollectionRef(uid, "water_chemistry_readings")
                 for (w in pendingWater) {
-                    val docId = safeFirestoreId(w.id, "chem")
-                    val docRef = waterColRef.document(docId)
-                    val safeCustId = safeFirestoreId(w.customerId.ifBlank { "cust_general" }, "cust")
-                    val safeName = w.customerName.trim().take(120).ifBlank { "Pool Customer" }
-                    val safeGallons = w.poolGallons.coerceIn(0, 500000)
-                    val safeType = w.poolType.trim().take(40).ifBlank { "Chlorine" }
-                    val safePh = (w.ph.takeIf { it.isFinite() } ?: 7.4).coerceIn(0.0, 14.0)
-                    val safeCl = (w.freeChlorine.takeIf { it.isFinite() } ?: 3.0).coerceIn(0.0, 50.0)
-                    val safeAlk = w.totalAlkalinity.coerceIn(0, 500)
-                    val safeTech = w.technicianName.trim().take(100)
-                    val safeNotes = w.notes.trim().take(1000)
-                    val safeSummary = w.statusSummary.trim().take(60)
-                    val remoteSnap = docRef.get().awaitResult()
-                    if (remoteSnap != null && remoteSnap.exists()) {
-                        val remoteServerTs = maxOf(
-                            remoteSnap.getTimestamp("updatedAt")?.toDate()?.time ?: 0L,
-                            remoteSnap.getTimestamp("createdAt")?.toDate()?.time ?: 0L
-                        )
-                        if (waterReadingMatchesRemote(w, remoteSnap)) {
-                            waterChemistryDao.markSyncStatus(
-                                w.id,
-                                SyncStatus.SYNCED,
-                                if (remoteServerTs > 0L) remoteServerTs else w.lastModified
+                    runSyncItem("water_chemistry_readings", w.id, OperationType.WRITE) {
+                        val docId = safeFirestoreId(w.id, "chem")
+                        val docRef = waterColRef.document(docId)
+                        val safeCustId = safeFirestoreId(w.customerId.ifBlank { "cust_general" }, "cust")
+                        val safeName = w.customerName.trim().take(120).ifBlank { "Pool Customer" }
+                        val safeGallons = w.poolGallons.coerceIn(0, 500000)
+                        val safeType = w.poolType.trim().take(40).ifBlank { "Chlorine" }
+                        val safePh = (w.ph.takeIf { it.isFinite() } ?: 7.4).coerceIn(0.0, 14.0)
+                        val safeCl = (w.freeChlorine.takeIf { it.isFinite() } ?: 3.0).coerceIn(0.0, 50.0)
+                        val safeAlk = w.totalAlkalinity.coerceIn(0, 500)
+                        val safeTech = w.technicianName.trim().take(100)
+                        val safeNotes = w.notes.trim().take(1000)
+                        val safeSummary = w.statusSummary.trim().take(60)
+                        val remoteSnap = docRef.get().awaitResult()
+                        if (remoteSnap != null && remoteSnap.exists()) {
+                            val remoteServerTs = maxOf(
+                                remoteSnap.getTimestamp("updatedAt")?.toDate()?.time ?: 0L,
+                                remoteSnap.getTimestamp("createdAt")?.toDate()?.time ?: 0L
                             )
-                            continue
+                            if (waterReadingMatchesRemote(w, remoteSnap)) {
+                                BackupManager.addCloudConfirmedIds(context, uid, "water_chemistry_readings", listOf(w.id, docId))
+                                waterChemistryDao.markSyncStatus(
+                                    w.id,
+                                    SyncStatus.SYNCED,
+                                    if (remoteServerTs > 0L) remoteServerTs else w.lastModified
+                                )
+                                return@runSyncItem
+                            }
+                            docRef.update(
+                                mapOf(
+                                    "customerName" to safeName,
+                                    "poolGallons" to safeGallons,
+                                    "poolType" to safeType,
+                                    "ph" to safePh,
+                                    "freeChlorine" to safeCl,
+                                    "totalAlkalinity" to safeAlk,
+                                    "technicianName" to safeTech,
+                                    "notes" to safeNotes,
+                                    "statusSummary" to safeSummary,
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            ).awaitResult()
+                        } else {
+                            docRef.set(
+                                mapOf<String, Any>(
+                                    "userId" to uid,
+                                    "customerId" to safeCustId,
+                                    "customerName" to safeName,
+                                    "poolGallons" to safeGallons,
+                                    "poolType" to safeType,
+                                    "ph" to safePh,
+                                    "freeChlorine" to safeCl,
+                                    "totalAlkalinity" to safeAlk,
+                                    "technicianName" to safeTech,
+                                    "notes" to safeNotes,
+                                    "statusSummary" to safeSummary,
+                                    "createdAt" to FieldValue.serverTimestamp(),
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            ).awaitResult()
                         }
-                        docRef.update(
-                            mapOf(
-                                "customerName" to safeName,
-                                "poolGallons" to safeGallons,
-                                "poolType" to safeType,
-                                "ph" to safePh,
-                                "freeChlorine" to safeCl,
-                                "totalAlkalinity" to safeAlk,
-                                "technicianName" to safeTech,
-                                "notes" to safeNotes,
-                                "statusSummary" to safeSummary,
-                                "updatedAt" to FieldValue.serverTimestamp()
-                            )
-                        ).awaitResult()
-                    } else {
-                        docRef.set(
-                            mapOf<String, Any>(
-                                "userId" to uid,
-                                "customerId" to safeCustId,
-                                "customerName" to safeName,
-                                "poolGallons" to safeGallons,
-                                "poolType" to safeType,
-                                "ph" to safePh,
-                                "freeChlorine" to safeCl,
-                                "totalAlkalinity" to safeAlk,
-                                "technicianName" to safeTech,
-                                "notes" to safeNotes,
-                                "statusSummary" to safeSummary,
-                                "createdAt" to FieldValue.serverTimestamp(),
-                                "updatedAt" to FieldValue.serverTimestamp()
-                            )
-                        ).awaitResult()
+                        BackupManager.addCloudConfirmedIds(context, uid, "water_chemistry_readings", listOf(w.id, docId))
+                        waterChemistryDao.markSyncStatus(w.id, SyncStatus.SYNCED, w.lastModified)
                     }
-                    waterChemistryDao.markSyncStatus(w.id, SyncStatus.SYNCED, w.lastModified)
                 }
             }
 
             runSyncStep("bodies_of_water", OperationType.WRITE) {
                 val pendingBodies = bodyOfWaterDao.getPendingSyncBodiesAll()
                 for (b in pendingBodies) {
-                    val safeId = safeFirestoreId(b.id, "bow")
-                    val tenant = resolveWriteTenantId(b.tenantId)
-                    setOperationalDocWithOptionalMirror(uid, "bodies_of_water", safeId, bodyOfWaterToMap(b.copy(tenantId = tenant), uid), tenant)
-                    bodyOfWaterDao.insertBody(b.copy(syncStatus = SyncStatus.SYNCED))
+                    runSyncItem("bodies_of_water", b.id, OperationType.WRITE) {
+                        val safeId = safeFirestoreId(b.id, "bow")
+                        val tenant = resolveWriteTenantId(b.tenantId)
+                        setOperationalDocWithOptionalMirror(uid, "bodies_of_water", safeId, bodyOfWaterToMap(b.copy(tenantId = tenant), uid), tenant, rawId = b.id)
+                        bodyOfWaterDao.insertBody(b.copy(syncStatus = SyncStatus.SYNCED))
+                    }
                 }
             }
 
             runSyncStep("pool_equipment", OperationType.WRITE) {
                 val pendingEquip = poolEquipmentDao.getPendingSyncEquipmentAll()
                 for (eq in pendingEquip) {
-                    val safeId = safeFirestoreId(eq.id, "eq")
-                    val tenant = resolveWriteTenantId(eq.tenantId)
-                    setOperationalDocWithOptionalMirror(uid, "pool_equipment", safeId, poolEquipmentToMap(eq.copy(tenantId = tenant), uid), tenant)
-                    poolEquipmentDao.insertEquipment(eq.copy(syncStatus = SyncStatus.SYNCED))
+                    runSyncItem("pool_equipment", eq.id, OperationType.WRITE) {
+                        val safeId = safeFirestoreId(eq.id, "eq")
+                        val tenant = resolveWriteTenantId(eq.tenantId)
+                        setOperationalDocWithOptionalMirror(uid, "pool_equipment", safeId, poolEquipmentToMap(eq.copy(tenantId = tenant), uid), tenant, rawId = eq.id)
+                        poolEquipmentDao.insertEquipment(eq.copy(syncStatus = SyncStatus.SYNCED))
+                    }
                 }
             }
 
@@ -5958,12 +6120,14 @@ class PoolRepository(
                         BackupManager.clearEntityCloudDirty(context, "chemicals", chemId)
                         continue
                     }
-                    val safeId = safeFirestoreId(localChem.id, "chem")
-                    val tenant = resolveWriteTenantId(localChem.tenantId)
-                    setOperationalDocWithOptionalMirror(uid, "chemicals", safeId, chemicalToMap(localChem.copy(tenantId = tenant), uid), tenant)
-                    val afterPush = chemicalDao.getChemicalById(chemId)
-                    if (afterPush == null || afterPush.lastRestocked <= localChem.lastRestocked) {
-                        BackupManager.clearEntityCloudDirty(context, "chemicals", chemId)
+                    runSyncItem("chemicals", localChem.id, OperationType.WRITE) {
+                        val safeId = safeFirestoreId(localChem.id, "chem")
+                        val tenant = resolveWriteTenantId(localChem.tenantId)
+                        setOperationalDocWithOptionalMirror(uid, "chemicals", safeId, chemicalToMap(localChem.copy(tenantId = tenant), uid), tenant, rawId = localChem.id)
+                        val afterPush = chemicalDao.getChemicalById(chemId)
+                        if (afterPush == null || afterPush.lastRestocked <= localChem.lastRestocked) {
+                            BackupManager.clearEntityCloudDirty(context, "chemicals", chemId)
+                        }
                     }
                 }
             }
@@ -5981,12 +6145,14 @@ class PoolRepository(
                         BackupManager.clearEntityCloudDirty(context, "technicians", techId)
                         continue
                     }
-                    val safeId = safeFirestoreId(localTech.id, "tech")
-                    val tenant = resolveWriteTenantId(localTech.tenantId)
-                    setOperationalDocWithOptionalMirror(uid, "technicians", safeId, technicianToMap(localTech.copy(tenantId = tenant), uid), tenant)
-                    val afterPush = technicianDao.getTechnicianById(techId)
-                    if (afterPush == null || afterPush.lastModified <= localTech.lastModified) {
-                        BackupManager.clearEntityCloudDirty(context, "technicians", techId)
+                    runSyncItem("technicians", localTech.id, OperationType.WRITE) {
+                        val safeId = safeFirestoreId(localTech.id, "tech")
+                        val tenant = resolveWriteTenantId(localTech.tenantId)
+                        setOperationalDocWithOptionalMirror(uid, "technicians", safeId, technicianToMap(localTech.copy(tenantId = tenant), uid), tenant, rawId = localTech.id)
+                        val afterPush = technicianDao.getTechnicianById(techId)
+                        if (afterPush == null || afterPush.lastModified <= localTech.lastModified) {
+                            BackupManager.clearEntityCloudDirty(context, "technicians", techId)
+                        }
                     }
                 }
             }
@@ -6004,8 +6170,10 @@ class PoolRepository(
             runSyncStep("customers (pull)", OperationType.LIST) {
                 val remoteCustSnap = operationalCollectionRef(uid, "customers").get().awaitResult()
                 val fromCache = remoteCustSnap.metadata.isFromCache
+                val prevConfirmed = BackupManager.getConfirmedCloudIds(context, uid, "customers")
                 val remoteIds = mutableSetOf<String>()
                 val remoteTsById = mutableMapOf<String, Long>()
+                var anyPushFailure = false
                 for (doc in remoteCustSnap.documents) {
                     val id = doc.getString("id") ?: doc.id
                     remoteIds.add(id)
@@ -6062,26 +6230,41 @@ class PoolRepository(
                     val delTs = BackupManager.getDeletedTimestamp(context, "customers", local.id)
                     if (SyncTimestampPolicy.isDeletedByTombstone(delTs, local.lastModified)) continue
                     val remoteTs = remoteTsById[local.id] ?: remoteTsById[safeId]
+                    val wasConfirmed = local.id in prevConfirmed || safeId in prevConfirmed
                     val shouldPushBack = if (remoteTs != null) {
                         SyncTimestampPolicy.shouldPushLocalToRemote(local.lastModified, remoteTs, local.syncStatus != SyncStatus.SYNCED)
                     } else {
                         forcePushMissing ||
+                            !wasConfirmed ||
                             (remoteWasEmpty && !SyncTimestampPolicy.isSeededOrDefault(local.lastModified)) ||
                             local.syncStatus != SyncStatus.SYNCED
                     }
                     if (shouldPushBack) {
-                        val tenant = resolveWriteTenantId(local.tenantId)
-                        setCustomerDocWithLegacySelfHeal(uid, safeId, customerToMap(local.copy(tenantId = tenant), uid), tenant)
-                        if (local.syncStatus != SyncStatus.SYNCED) {
-                            customerDao.insertCustomer(local.copy(syncStatus = SyncStatus.SYNCED))
+                        val pushed = runSyncItem("customers (push-back)", local.id, OperationType.WRITE) {
+                            val tenant = resolveWriteTenantId(local.tenantId)
+                            setCustomerDocWithLegacySelfHeal(uid, safeId, customerToMap(local.copy(tenantId = tenant), uid), tenant, rawId = local.id)
+                            if (local.syncStatus != SyncStatus.SYNCED) {
+                                customerDao.insertCustomer(local.copy(syncStatus = SyncStatus.SYNCED))
+                            }
                         }
-                        remoteIds.add(local.id)
-                        remoteIds.add(safeId)
-                    } else if (!forcePushMissing && !fromCache && !(remoteWasEmpty && localCusts.size > 1) &&
+                        if (pushed) {
+                            remoteIds.add(local.id)
+                            remoteIds.add(safeId)
+                        } else {
+                            anyPushFailure = true
+                        }
+                    } else if (!forcePushMissing && !fromCache && wasConfirmed && !(remoteWasEmpty && localCusts.size > 1) &&
                         local.syncStatus == SyncStatus.SYNCED && local.id !in remoteIds && safeId !in remoteIds
                     ) {
                         BackupManager.recordDeletion(context, "customers", local.id, queueForCloud = false)
                         customerDao.deleteCustomer(local)
+                    }
+                }
+                if (!fromCache) {
+                    if (!anyPushFailure) {
+                        BackupManager.replaceCloudConfirmedIds(context, uid, "customers", remoteIds)
+                    } else if (remoteIds.isNotEmpty()) {
+                        BackupManager.addCloudConfirmedIds(context, uid, "customers", remoteIds)
                     }
                 }
             }
@@ -6089,8 +6272,10 @@ class PoolRepository(
             runSyncStep("bodies_of_water (pull)", OperationType.LIST) {
                 val remoteBodySnap = operationalCollectionRef(uid, "bodies_of_water").get().awaitResult()
                 val fromCache = remoteBodySnap.metadata.isFromCache
+                val prevConfirmed = BackupManager.getConfirmedCloudIds(context, uid, "bodies_of_water")
                 val remoteIds = mutableSetOf<String>()
                 val remoteTsById = mutableMapOf<String, Long>()
+                var anyPushFailure = false
                 for (doc in remoteBodySnap.documents) {
                     val parsed = parseBodyOfWaterDoc(doc) ?: continue
                     remoteIds.add(parsed.id)
@@ -6121,26 +6306,41 @@ class PoolRepository(
                     val delTs = BackupManager.getDeletedTimestamp(context, "bodies_of_water", local.id)
                     if (SyncTimestampPolicy.isDeletedByTombstone(delTs, local.lastModified)) continue
                     val remoteTs = remoteTsById[local.id] ?: remoteTsById[safeId]
+                    val wasConfirmed = local.id in prevConfirmed || safeId in prevConfirmed
                     val shouldPushBack = if (remoteTs != null) {
                         SyncTimestampPolicy.shouldPushLocalToRemote(local.lastModified, remoteTs, local.syncStatus != SyncStatus.SYNCED)
                     } else {
                         forcePushMissing ||
+                            !wasConfirmed ||
                             (remoteWasEmpty && !SyncTimestampPolicy.isSeededOrDefault(local.lastModified)) ||
                             local.syncStatus != SyncStatus.SYNCED
                     }
                     if (shouldPushBack) {
-                        val tenant = resolveWriteTenantId(local.tenantId)
-                        setOperationalDocWithOptionalMirror(uid, "bodies_of_water", safeId, bodyOfWaterToMap(local.copy(tenantId = tenant), uid), tenant)
-                        if (local.syncStatus != SyncStatus.SYNCED) {
-                            bodyOfWaterDao.insertBody(local.copy(syncStatus = SyncStatus.SYNCED))
+                        val pushed = runSyncItem("bodies_of_water (push-back)", local.id, OperationType.WRITE) {
+                            val tenant = resolveWriteTenantId(local.tenantId)
+                            setOperationalDocWithOptionalMirror(uid, "bodies_of_water", safeId, bodyOfWaterToMap(local.copy(tenantId = tenant), uid), tenant, rawId = local.id)
+                            if (local.syncStatus != SyncStatus.SYNCED) {
+                                bodyOfWaterDao.insertBody(local.copy(syncStatus = SyncStatus.SYNCED))
+                            }
                         }
-                        remoteIds.add(local.id)
-                        remoteIds.add(safeId)
-                    } else if (!forcePushMissing && !fromCache && !remoteWasEmpty &&
+                        if (pushed) {
+                            remoteIds.add(local.id)
+                            remoteIds.add(safeId)
+                        } else {
+                            anyPushFailure = true
+                        }
+                    } else if (!forcePushMissing && !fromCache && wasConfirmed && !remoteWasEmpty &&
                         local.syncStatus == SyncStatus.SYNCED && local.id !in remoteIds && safeId !in remoteIds
                     ) {
                         BackupManager.recordDeletion(context, "bodies_of_water", local.id, queueForCloud = false)
                         bodyOfWaterDao.deleteBody(local)
+                    }
+                }
+                if (!fromCache) {
+                    if (!anyPushFailure) {
+                        BackupManager.replaceCloudConfirmedIds(context, uid, "bodies_of_water", remoteIds)
+                    } else if (remoteIds.isNotEmpty()) {
+                        BackupManager.addCloudConfirmedIds(context, uid, "bodies_of_water", remoteIds)
                     }
                 }
             }
@@ -6148,8 +6348,10 @@ class PoolRepository(
             runSyncStep("pool_equipment (pull)", OperationType.LIST) {
                 val remoteEqSnap = operationalCollectionRef(uid, "pool_equipment").get().awaitResult()
                 val fromCache = remoteEqSnap.metadata.isFromCache
+                val prevConfirmed = BackupManager.getConfirmedCloudIds(context, uid, "pool_equipment")
                 val remoteIds = mutableSetOf<String>()
                 val remoteTsById = mutableMapOf<String, Long>()
+                var anyPushFailure = false
                 for (doc in remoteEqSnap.documents) {
                     val parsed = parsePoolEquipmentDoc(doc) ?: continue
                     remoteIds.add(parsed.id)
@@ -6180,26 +6382,41 @@ class PoolRepository(
                     val delTs = BackupManager.getDeletedTimestamp(context, "pool_equipment", local.id)
                     if (SyncTimestampPolicy.isDeletedByTombstone(delTs, local.lastModified)) continue
                     val remoteTs = remoteTsById[local.id] ?: remoteTsById[safeId]
+                    val wasConfirmed = local.id in prevConfirmed || safeId in prevConfirmed
                     val shouldPushBack = if (remoteTs != null) {
                         SyncTimestampPolicy.shouldPushLocalToRemote(local.lastModified, remoteTs, local.syncStatus != SyncStatus.SYNCED)
                     } else {
                         forcePushMissing ||
+                            !wasConfirmed ||
                             (remoteWasEmpty && !SyncTimestampPolicy.isSeededOrDefault(local.lastModified)) ||
                             local.syncStatus != SyncStatus.SYNCED
                     }
                     if (shouldPushBack) {
-                        val tenant = resolveWriteTenantId(local.tenantId)
-                        setOperationalDocWithOptionalMirror(uid, "pool_equipment", safeId, poolEquipmentToMap(local.copy(tenantId = tenant), uid), tenant)
-                        if (local.syncStatus != SyncStatus.SYNCED) {
-                            poolEquipmentDao.insertEquipment(local.copy(syncStatus = SyncStatus.SYNCED))
+                        val pushed = runSyncItem("pool_equipment (push-back)", local.id, OperationType.WRITE) {
+                            val tenant = resolveWriteTenantId(local.tenantId)
+                            setOperationalDocWithOptionalMirror(uid, "pool_equipment", safeId, poolEquipmentToMap(local.copy(tenantId = tenant), uid), tenant, rawId = local.id)
+                            if (local.syncStatus != SyncStatus.SYNCED) {
+                                poolEquipmentDao.insertEquipment(local.copy(syncStatus = SyncStatus.SYNCED))
+                            }
                         }
-                        remoteIds.add(local.id)
-                        remoteIds.add(safeId)
-                    } else if (!forcePushMissing && !fromCache && !remoteWasEmpty &&
+                        if (pushed) {
+                            remoteIds.add(local.id)
+                            remoteIds.add(safeId)
+                        } else {
+                            anyPushFailure = true
+                        }
+                    } else if (!forcePushMissing && !fromCache && wasConfirmed && !remoteWasEmpty &&
                         local.syncStatus == SyncStatus.SYNCED && local.id !in remoteIds && safeId !in remoteIds
                     ) {
                         BackupManager.recordDeletion(context, "pool_equipment", local.id, queueForCloud = false)
                         poolEquipmentDao.deleteEquipment(local)
+                    }
+                }
+                if (!fromCache) {
+                    if (!anyPushFailure) {
+                        BackupManager.replaceCloudConfirmedIds(context, uid, "pool_equipment", remoteIds)
+                    } else if (remoteIds.isNotEmpty()) {
+                        BackupManager.addCloudConfirmedIds(context, uid, "pool_equipment", remoteIds)
                     }
                 }
             }
@@ -6222,8 +6439,10 @@ class PoolRepository(
             runSyncStep("service_reports (pull)", OperationType.LIST) {
                 val remoteRepSnap = operationalCollectionRef(uid, "service_reports").get().awaitResult()
                 val fromCache = remoteRepSnap.metadata.isFromCache
+                val prevConfirmed = BackupManager.getConfirmedCloudIds(context, uid, "service_reports")
                 val remoteIds = mutableSetOf<String>()
                 val remoteTsById = mutableMapOf<String, Long>()
+                var anyPushFailure = false
                 for (doc in remoteRepSnap.documents) {
                     val id = doc.getString("id") ?: doc.id
                     remoteIds.add(id)
@@ -6297,27 +6516,42 @@ class PoolRepository(
                     val delTs = BackupManager.getDeletedTimestamp(context, "service_reports", local.id)
                     if (SyncTimestampPolicy.isDeletedByTombstone(delTs, local.lastModified)) continue
                     val remoteTs = remoteTsById[local.id] ?: remoteTsById[safeId]
+                    val wasConfirmed = local.id in prevConfirmed || safeId in prevConfirmed
                     val shouldPushBack = if (remoteTs != null) {
                         SyncTimestampPolicy.shouldPushLocalToRemote(local.lastModified, remoteTs, local.syncStatus != SyncStatus.SYNCED)
                     } else {
                         forcePushMissing ||
+                            !wasConfirmed ||
                             (remoteWasEmpty && !SyncTimestampPolicy.isSeededOrDefault(local.lastModified)) ||
                             local.syncStatus != SyncStatus.SYNCED
                     }
                     if (shouldPushBack) {
-                        val tenant = resolveWriteTenantId(local.tenantId)
-                        setOperationalDocWithOptionalMirror(uid, "service_reports", safeId, reportToMap(local.copy(tenantId = tenant), uid), tenant)
-                        if (local.syncStatus != SyncStatus.SYNCED) {
-                            serviceReportDao.insertReport(local.copy(syncStatus = SyncStatus.SYNCED))
+                        val pushed = runSyncItem("service_reports (push-back)", local.id, OperationType.WRITE) {
+                            val tenant = resolveWriteTenantId(local.tenantId)
+                            setOperationalDocWithOptionalMirror(uid, "service_reports", safeId, reportToMap(local.copy(tenantId = tenant), uid), tenant, rawId = local.id)
+                            if (local.syncStatus != SyncStatus.SYNCED) {
+                                serviceReportDao.insertReport(local.copy(syncStatus = SyncStatus.SYNCED))
+                            }
+                            com.example.util.DailyDispatchCacheManager.markPhotoSynced(context, local.id)
                         }
-                        com.example.util.DailyDispatchCacheManager.markPhotoSynced(context, local.id)
-                        remoteIds.add(local.id)
-                        remoteIds.add(safeId)
-                    } else if (!forcePushMissing && !fromCache && !(remoteWasEmpty && localReps.size > 1) &&
+                        if (pushed) {
+                            remoteIds.add(local.id)
+                            remoteIds.add(safeId)
+                        } else {
+                            anyPushFailure = true
+                        }
+                    } else if (!forcePushMissing && !fromCache && wasConfirmed && !(remoteWasEmpty && localReps.size > 1) &&
                         local.syncStatus == SyncStatus.SYNCED && local.id !in remoteIds && safeId !in remoteIds
                     ) {
                         BackupManager.recordDeletion(context, "service_reports", local.id, queueForCloud = false)
                         serviceReportDao.deleteReport(local)
+                    }
+                }
+                if (!fromCache) {
+                    if (!anyPushFailure) {
+                        BackupManager.replaceCloudConfirmedIds(context, uid, "service_reports", remoteIds)
+                    } else if (remoteIds.isNotEmpty()) {
+                        BackupManager.addCloudConfirmedIds(context, uid, "service_reports", remoteIds)
                     }
                 }
                 deduplicateServiceReports(awaitCloud = true)
@@ -6326,8 +6560,10 @@ class PoolRepository(
             runSyncStep("invoices (pull)", OperationType.LIST) {
                 val remoteInvSnap = operationalCollectionRef(uid, "invoices").get().awaitResult()
                 val fromCache = remoteInvSnap.metadata.isFromCache
+                val prevConfirmed = BackupManager.getConfirmedCloudIds(context, uid, "invoices")
                 val remoteById = mutableMapOf<String, Invoice>()
                 val remoteIds = mutableSetOf<String>()
+                var anyPushFailure = false
                 for (doc in remoteInvSnap.documents) {
                     val inv = parseInvoiceDoc(doc)
                     remoteIds.add(inv.id)
@@ -6354,6 +6590,7 @@ class PoolRepository(
                     val delTs = BackupManager.getDeletedTimestamp(context, "invoices", local.id)
                     if (SyncTimestampPolicy.isDeletedByTombstone(delTs, local.lastModified)) continue
                     val remoteInv = remoteById[local.id] ?: remoteById[safeId]
+                    val wasConfirmed = local.id in prevConfirmed || safeId in prevConfirmed
                     val shouldPushLocal = if (remoteInv != null) {
                         SyncTimestampPolicy.shouldPushLocalToRemote(
                             localTs = local.lastModified,
@@ -6367,23 +6604,36 @@ class PoolRepository(
                             )
                     } else {
                         forcePushMissing ||
-                            isPostUpdateBillingSync ||
+                            !wasConfirmed ||
                             (remoteWasEmpty && !SyncTimestampPolicy.isSeededOrDefault(local.lastModified)) ||
                             local.syncStatus != SyncStatus.SYNCED
                     }
                     if (shouldPushLocal) {
-                        val tenant = resolveWriteTenantId(local.tenantId)
-                        setOperationalDocWithOptionalMirror(uid, "invoices", safeId, invoiceToMap(local.copy(tenantId = tenant), uid), tenant)
-                        if (local.syncStatus != SyncStatus.SYNCED) {
-                            invoiceDao.insertInvoice(local.copy(syncStatus = SyncStatus.SYNCED))
+                        val pushed = runSyncItem("invoices (push-back)", local.id, OperationType.WRITE) {
+                            val tenant = resolveWriteTenantId(local.tenantId)
+                            setOperationalDocWithOptionalMirror(uid, "invoices", safeId, invoiceToMap(local.copy(tenantId = tenant), uid), tenant, rawId = local.id)
+                            if (local.syncStatus != SyncStatus.SYNCED) {
+                                invoiceDao.insertInvoice(local.copy(syncStatus = SyncStatus.SYNCED))
+                            }
                         }
-                        remoteIds.add(local.id)
-                        remoteIds.add(safeId)
-                    } else if (!forcePushMissing && !isPostUpdateBillingSync && !fromCache && !(remoteWasEmpty && localInvs.size > 1) &&
+                        if (pushed) {
+                            remoteIds.add(local.id)
+                            remoteIds.add(safeId)
+                        } else {
+                            anyPushFailure = true
+                        }
+                    } else if (!forcePushMissing && !fromCache && wasConfirmed && !(remoteWasEmpty && localInvs.size > 1) &&
                         local.syncStatus == SyncStatus.SYNCED && local.id !in remoteIds && safeId !in remoteIds
                     ) {
                         BackupManager.recordDeletion(context, "invoices", local.id, queueForCloud = false)
                         invoiceDao.deleteInvoice(local)
+                    }
+                }
+                if (!fromCache) {
+                    if (!anyPushFailure) {
+                        BackupManager.replaceCloudConfirmedIds(context, uid, "invoices", remoteIds)
+                    } else if (remoteIds.isNotEmpty()) {
+                        BackupManager.addCloudConfirmedIds(context, uid, "invoices", remoteIds)
                     }
                 }
                 deduplicateDuplicateInvoices(awaitCloud = true)
@@ -6392,9 +6642,14 @@ class PoolRepository(
             runSyncStep("chemicals", OperationType.WRITE) {
                 val remoteChemSnap = operationalCollectionRef(uid, "chemicals").get().awaitResult()
                 val fromCache = remoteChemSnap.metadata.isFromCache
+                val prevConfirmed = BackupManager.getConfirmedCloudIds(context, uid, "chemicals")
                 val remoteChemMap = remoteChemSnap.documents.associateBy { it.getString("id") ?: it.id }
+                val remoteIds = mutableSetOf<String>()
+                var anyPushFailure = false
                 for (doc in remoteChemSnap.documents) {
                     val id = doc.getString("id") ?: doc.id
+                    remoteIds.add(id)
+                    remoteIds.add(doc.id)
                     val remoteModified = maxOf(doc.getLong("lastRestocked") ?: 0L, doc.getLong("lastModified") ?: 0L)
                     if (SyncTimestampPolicy.isDeletedByTombstone(BackupManager.getDeletedTimestamp(context, "chemicals", id), remoteModified)) continue
                     val existing = chemicalDao.getChemicalById(id)
@@ -6423,6 +6678,7 @@ class PoolRepository(
                     )
                     chemicalDao.insertChemical(chem)
                 }
+                val remoteWasEmpty = remoteIds.isEmpty()
                 for (localChem in chemicalDao.getAllChemicalsList()) {
                     val safeId = safeFirestoreId(localChem.id, "chem")
                     val delTs = BackupManager.getDeletedTimestamp(context, "chemicals", localChem.id)
@@ -6432,8 +6688,9 @@ class PoolRepository(
                     val remoteRestocked = remoteDoc?.let {
                         maxOf(it.getLong("lastRestocked") ?: 0L, it.getLong("lastModified") ?: 0L)
                     }
+                    val wasConfirmed = localChem.id in prevConfirmed || safeId in prevConfirmed
                     val shouldPush = if (remoteDoc == null) {
-                        forcePushMissing || isDirty || remoteChemSnap.documents.isEmpty() || !SyncTimestampPolicy.isSeededOrDefault(localChem.lastRestocked)
+                        forcePushMissing || !wasConfirmed || isDirty || remoteWasEmpty || !SyncTimestampPolicy.isSeededOrDefault(localChem.lastRestocked)
                     } else {
                         SyncTimestampPolicy.shouldPushLocalToRemote(
                             localTs = localChem.lastRestocked,
@@ -6442,9 +6699,29 @@ class PoolRepository(
                         )
                     }
                     if (shouldPush) {
-                        val tenant = resolveWriteTenantId(localChem.tenantId)
-                        setOperationalDocWithOptionalMirror(uid, "chemicals", safeId, chemicalToMap(localChem.copy(tenantId = tenant), uid), tenant)
-                        BackupManager.clearEntityCloudDirty(context, "chemicals", localChem.id)
+                        val pushed = runSyncItem("chemicals (push-back)", localChem.id, OperationType.WRITE) {
+                            val tenant = resolveWriteTenantId(localChem.tenantId)
+                            setOperationalDocWithOptionalMirror(uid, "chemicals", safeId, chemicalToMap(localChem.copy(tenantId = tenant), uid), tenant, rawId = localChem.id)
+                            BackupManager.clearEntityCloudDirty(context, "chemicals", localChem.id)
+                        }
+                        if (pushed) {
+                            remoteIds.add(localChem.id)
+                            remoteIds.add(safeId)
+                        } else {
+                            anyPushFailure = true
+                        }
+                    } else if (!forcePushMissing && !fromCache && wasConfirmed && !remoteWasEmpty &&
+                        !isDirty && localChem.id !in remoteIds && safeId !in remoteIds
+                    ) {
+                        BackupManager.recordDeletion(context, "chemicals", localChem.id, queueForCloud = false)
+                        chemicalDao.deleteChemical(localChem)
+                    }
+                }
+                if (!fromCache) {
+                    if (!anyPushFailure) {
+                        BackupManager.replaceCloudConfirmedIds(context, uid, "chemicals", remoteIds)
+                    } else if (remoteIds.isNotEmpty()) {
+                        BackupManager.addCloudConfirmedIds(context, uid, "chemicals", remoteIds)
                     }
                 }
             }
@@ -6452,9 +6729,14 @@ class PoolRepository(
             runSyncStep("technicians", OperationType.WRITE) {
                 val remoteTechSnap = operationalCollectionRef(uid, "technicians").get().awaitResult()
                 val fromCache = remoteTechSnap.metadata.isFromCache
+                val prevConfirmed = BackupManager.getConfirmedCloudIds(context, uid, "technicians")
                 val remoteTechMap = mutableMapOf<String, Technician>()
+                val remoteIds = mutableSetOf<String>()
+                var anyPushFailure = false
                 for (doc in remoteTechSnap.documents) {
                     val tech = parseTechnicianDoc(doc)
+                    remoteIds.add(tech.id)
+                    remoteIds.add(doc.id)
                     val delTs = BackupManager.getDeletedTimestamp(context, "technicians", tech.id)
                     if (SyncTimestampPolicy.isDeletedByTombstone(delTs, tech.lastModified)) continue
                     remoteTechMap[tech.id] = tech
@@ -6484,14 +6766,16 @@ class PoolRepository(
                     }
                     technicianDao.insertTechnician(mergedTech)
                 }
+                val remoteWasEmpty = remoteIds.isEmpty()
                 for (t in technicianDao.getAllTechniciansDirect()) {
                     val safeId = safeFirestoreId(t.id, "tech")
                     val remoteTech = remoteTechMap[t.id] ?: remoteTechMap[safeId]
                     val delTs = BackupManager.getDeletedTimestamp(context, "technicians", t.id)
                     if (SyncTimestampPolicy.isDeletedByTombstone(delTs, t.lastModified)) continue
                     val isDirty = BackupManager.isEntityCloudDirty(context, "technicians", t.id)
+                    val wasConfirmed = t.id in prevConfirmed || safeId in prevConfirmed
                     val shouldPushLocal = if (remoteTech == null) {
-                        forcePushMissing || isDirty || remoteTechSnap.documents.isEmpty() || !SyncTimestampPolicy.isSeededOrDefault(t.lastModified)
+                        forcePushMissing || !wasConfirmed || isDirty || remoteWasEmpty || !SyncTimestampPolicy.isSeededOrDefault(t.lastModified)
                     } else {
                         SyncTimestampPolicy.shouldPushLocalToRemote(
                             localTs = t.lastModified,
@@ -6500,9 +6784,29 @@ class PoolRepository(
                         )
                     }
                     if (shouldPushLocal) {
-                        val tenant = resolveWriteTenantId(t.tenantId)
-                        setOperationalDocWithOptionalMirror(uid, "technicians", safeId, technicianToMap(t.copy(tenantId = tenant), uid), tenant)
-                        BackupManager.clearEntityCloudDirty(context, "technicians", t.id)
+                        val pushed = runSyncItem("technicians (push-back)", t.id, OperationType.WRITE) {
+                            val tenant = resolveWriteTenantId(t.tenantId)
+                            setOperationalDocWithOptionalMirror(uid, "technicians", safeId, technicianToMap(t.copy(tenantId = tenant), uid), tenant, rawId = t.id)
+                            BackupManager.clearEntityCloudDirty(context, "technicians", t.id)
+                        }
+                        if (pushed) {
+                            remoteIds.add(t.id)
+                            remoteIds.add(safeId)
+                        } else {
+                            anyPushFailure = true
+                        }
+                    } else if (!forcePushMissing && !fromCache && wasConfirmed && !remoteWasEmpty &&
+                        !isDirty && t.id !in remoteIds && safeId !in remoteIds
+                    ) {
+                        BackupManager.recordDeletion(context, "technicians", t.id, queueForCloud = false)
+                        technicianDao.deleteTechnician(t)
+                    }
+                }
+                if (!fromCache) {
+                    if (!anyPushFailure) {
+                        BackupManager.replaceCloudConfirmedIds(context, uid, "technicians", remoteIds)
+                    } else if (remoteIds.isNotEmpty()) {
+                        BackupManager.addCloudConfirmedIds(context, uid, "technicians", remoteIds)
                     }
                 }
             }
@@ -6671,9 +6975,11 @@ class PoolRepository(
                 val waterColRef = operationalCollectionRef(uid, "water_chemistry_readings")
                 val remoteWaterSnap = waterColRef.get().awaitResult()
                 val fromCache = remoteWaterSnap.metadata.isFromCache
+                val prevConfirmed = BackupManager.getConfirmedCloudIds(context, uid, "water_chemistry_readings")
                 val remoteTsById = mutableMapOf<String, Long>()
                 val remoteDocById = mutableMapOf<String, DocumentSnapshot>()
                 val remoteIds = mutableSetOf<String>()
+                var anyPushFailure = false
                 for (doc in remoteWaterSnap.documents) {
                     val reading = doc.toObject(
                         com.example.data.model.WaterChemistryReading::class.java,
@@ -6735,20 +7041,38 @@ class PoolRepository(
                         }
                         continue
                     }
+                    val wasConfirmed = local.id in prevConfirmed || safeId in prevConfirmed
                     val shouldPushBack = if (remoteTs != null) {
                         local.syncStatus != SyncStatus.SYNCED ||
                             (local.lastModified > remoteTs + 15_000L &&
                                 SyncTimestampPolicy.shouldPushLocalToRemote(local.lastModified, remoteTs, false))
                     } else {
                         forcePushMissing ||
+                            !wasConfirmed ||
                             (remoteWasEmpty && !SyncTimestampPolicy.isSeededOrDefault(local.lastModified)) ||
                             local.syncStatus != SyncStatus.SYNCED
                     }
                     if (shouldPushBack) {
-                        pushWaterReadingDoc(waterColRef, uid, local, existsRemotely = remoteTs != null)
-                        if (local.syncStatus != SyncStatus.SYNCED) {
-                            waterChemistryDao.markSyncStatus(local.id, SyncStatus.SYNCED, local.lastModified)
+                        val pushed = runSyncItem("water_chemistry_readings (push-back)", local.id, OperationType.WRITE) {
+                            pushWaterReadingDoc(waterColRef, uid, local, existsRemotely = remoteTs != null)
+                            if (local.syncStatus != SyncStatus.SYNCED) {
+                                waterChemistryDao.markSyncStatus(local.id, SyncStatus.SYNCED, local.lastModified)
+                            }
+                            BackupManager.addCloudConfirmedIds(context, uid, "water_chemistry_readings", listOf(local.id, safeId))
                         }
+                        if (pushed) {
+                            remoteIds.add(local.id)
+                            remoteIds.add(safeId)
+                        } else {
+                            anyPushFailure = true
+                        }
+                    }
+                }
+                if (!fromCache) {
+                    if (!anyPushFailure) {
+                        BackupManager.replaceCloudConfirmedIds(context, uid, "water_chemistry_readings", remoteIds)
+                    } else if (remoteIds.isNotEmpty()) {
+                        BackupManager.addCloudConfirmedIds(context, uid, "water_chemistry_readings", remoteIds)
                     }
                 }
             }
@@ -6757,11 +7081,12 @@ class PoolRepository(
                 "pending_deletes",
                 "invoices",
                 "invoices (pull)",
+                "invoices (push-back)",
                 "stripe_config",
                 "stripe_config (pull)",
                 "work_orders"
             )
-            val billingSyncSucceeded = stepWarnings.none { w -> billingSections.any { w.startsWith("$it ") } }
+            val billingSyncSucceeded = stepWarnings.none { w -> billingSections.any { w.startsWith("$it ") || w.startsWith("$it/") } }
             if (billingSyncSucceeded) {
                 prefs.edit().putInt(KEY_LAST_BILLING_CLOUD_SYNC_VERSION, currentAppVersionCode).apply()
             }
@@ -6791,6 +7116,9 @@ class PoolRepository(
                 true
             } else {
                 val quotaHit = stepWarnings.any { it == "QUOTA_EXHAUSTED" }
+                if (!quotaHit) {
+                    scheduleBackgroundReconnectSync()
+                }
                 _syncInfo.value = _syncInfo.value.copy(
                     isSyncing = false,
                     pendingCount = maxOf(_syncInfo.value.pendingCount, if (quotaHit) 0 else 1),
@@ -6941,7 +7269,7 @@ class PoolRepository(
             if (autoCloudSync && isGoogleSignedIn() && checkNetworkConnection()) {
                 scope.launch {
                     runCatching { syncWorkOrdersWithCloudAndLocal() }
-                    runCatching { syncPendingDataNow(forcePushMissing = true) }
+                    runCatching { syncPendingDataNow(forcePushMissing = false) }
                 }
             } else if (hasQueuedOfflineItems()) {
                 scheduleBackgroundReconnectSync()
@@ -6954,7 +7282,7 @@ class PoolRepository(
             if (autoCloudSync && isGoogleSignedIn() && checkNetworkConnection()) {
                 scope.launch {
                     runCatching { syncWorkOrdersWithCloudAndLocal() }
-                    runCatching { syncPendingDataNow(forcePushMissing = true) }
+                    runCatching { syncPendingDataNow(forcePushMissing = false) }
                 }
             }
         }
@@ -7179,6 +7507,7 @@ class PoolRepository(
                     val fromCache = snap.metadata.isFromCache
                     val isAuthoritativeSnapshot = !fromCache && !snap.metadata.hasPendingWrites()
                     scope.launch {
+                        val prevConfirmed = BackupManager.getConfirmedCloudIds(context, uid, "customers")
                         val remoteIds = mutableSetOf<String>()
                         val remoteTsById = mutableMapOf<String, Long>()
                         val existingById = customerDao.getAllCustomersDirect().associateBy { it.id }
@@ -7249,12 +7578,15 @@ class PoolRepository(
                         }
                         if (isAuthoritativeSnapshot) {
                             val pushOps = mutableListOf<com.example.util.DatabaseScalingHelper.FirestoreBatchOp>()
+                            val pushTargets = mutableListOf<Customer>()
                             val markSynced = mutableListOf<Customer>()
+                            var anyPushFailure = false
                             for (local in customerDao.getAllCustomersDirect()) {
                                 val safeId = safeFirestoreId(local.id, "cust")
                                 val delTs = BackupManager.getDeletedTimestamp(context, "customers", local.id)
                                 if (SyncTimestampPolicy.isDeletedByTombstone(delTs, local.lastModified)) continue
                                 val remoteTs = remoteTsById[local.id] ?: remoteTsById[safeId]
+                                val wasConfirmed = local.id in prevConfirmed || safeId in prevConfirmed
                                 val shouldPush = if (remoteTs != null) {
                                     SyncTimestampPolicy.shouldPushLocalToRemote(
                                         local.lastModified,
@@ -7262,23 +7594,34 @@ class PoolRepository(
                                         local.syncStatus != SyncStatus.SYNCED
                                     )
                                 } else {
-                                    local.syncStatus != SyncStatus.SYNCED
+                                    !wasConfirmed || local.syncStatus != SyncStatus.SYNCED
                                 }
-                                if (shouldPush && !isQuotaCooldownActive() && shouldAllowListenerReconcilePush(
+                                if (shouldPush && !isQuotaCooldownActive() && (!wasConfirmed || shouldAllowListenerReconcilePush(
                                         key = "listener:customers:$safeId",
                                         fingerprint = "${local.lastModified}:${remoteTs ?: 0L}",
                                         cooldownMs = 60_000L
-                                    )
+                                    ))
                                 ) {
+                                    val tenant = resolveWriteTenantId(local.tenantId)
+                                    val stamped = local.copy(tenantId = tenant)
+                                    val payload = customerToMap(stamped, uid)
+                                    pushTargets += stamped
                                     pushOps += com.example.util.DatabaseScalingHelper.FirestoreBatchOp.Set(
-                                        ref = userRef.collection("customers").document(safeId),
-                                        data = customerToMap(local, uid),
+                                        ref = operationalCollectionRef(uid, "customers", tenant).document(safeId),
+                                        data = payload,
                                         merge = true
                                     )
+                                    mirrorCollectionRefIfDualWrite(uid, "customers", tenant)?.let { mirror ->
+                                        pushOps += com.example.util.DatabaseScalingHelper.FirestoreBatchOp.Set(
+                                            ref = mirror.document(safeId),
+                                            data = payload,
+                                            merge = true
+                                        )
+                                    }
                                     if (local.syncStatus != SyncStatus.SYNCED) {
                                         markSynced += local.copy(syncStatus = SyncStatus.SYNCED)
                                     }
-                                } else if ((remoteIds.isNotEmpty() || hasExplicitRemoved) &&
+                                } else if (wasConfirmed && (remoteIds.isNotEmpty() || hasExplicitRemoved) &&
                                     local.syncStatus == SyncStatus.SYNCED && local.id !in remoteIds && safeId !in remoteIds
                                 ) {
                                     BackupManager.recordDeletion(context, "customers", local.id, queueForCloud = false)
@@ -7286,10 +7629,53 @@ class PoolRepository(
                                 }
                             }
                             if (pushOps.isNotEmpty() && !isQuotaCooldownActive()) {
-                                runCatching {
+                                val batchResult = runCatching {
                                     com.example.util.DatabaseScalingHelper.commitFirestoreBatches(getFirestore(), pushOps)
+                                }
+                                if (batchResult.isSuccess) {
                                     if (markSynced.isNotEmpty()) customerDao.insertCustomers(markSynced)
-                                }.onFailure { recordQuotaExhausted(it) }
+                                    pushTargets.forEach { pushed ->
+                                        remoteIds.add(pushed.id)
+                                        remoteIds.add(safeFirestoreId(pushed.id, "cust"))
+                                    }
+                                } else {
+                                    val batchErr = batchResult.exceptionOrNull()
+                                    if (batchErr is kotlin.coroutines.cancellation.CancellationException) throw batchErr
+                                    recordQuotaExhausted(batchErr)
+                                    val succeededMarkSynced = mutableListOf<Customer>()
+                                    for (cust in pushTargets) {
+                                        if (isQuotaCooldownActive()) {
+                                            anyPushFailure = true
+                                            break
+                                        }
+                                        val safeId = safeFirestoreId(cust.id, "cust")
+                                        val tenant = resolveWriteTenantId(cust.tenantId)
+                                        val singleRes = runCatching {
+                                            setCustomerDocWithLegacySelfHeal(uid, safeId, customerToMap(cust, uid), tenant, rawId = cust.id)
+                                        }
+                                        if (singleRes.isSuccess) {
+                                            remoteIds.add(cust.id)
+                                            remoteIds.add(safeId)
+                                            if (cust.syncStatus != SyncStatus.SYNCED) {
+                                                succeededMarkSynced += cust.copy(syncStatus = SyncStatus.SYNCED)
+                                            }
+                                        } else {
+                                            anyPushFailure = true
+                                            singleRes.exceptionOrNull()?.let { ex ->
+                                                if (ex is kotlin.coroutines.cancellation.CancellationException) throw ex
+                                                recordQuotaExhausted(ex)
+                                            }
+                                        }
+                                    }
+                                    if (succeededMarkSynced.isNotEmpty()) {
+                                        customerDao.insertCustomers(succeededMarkSynced)
+                                    }
+                                }
+                            }
+                            if (!anyPushFailure) {
+                                BackupManager.replaceCloudConfirmedIds(context, uid, "customers", remoteIds)
+                            } else if (remoteIds.isNotEmpty()) {
+                                BackupManager.addCloudConfirmedIds(context, uid, "customers", remoteIds)
                             }
                         }
                         updatePendingSyncCount()
@@ -7306,8 +7692,10 @@ class PoolRepository(
                     val fromCache = snap.metadata.isFromCache
                     val isAuthoritativeSnapshot = !fromCache && !snap.metadata.hasPendingWrites()
                     scope.launch {
+                        val prevConfirmed = BackupManager.getConfirmedCloudIds(context, uid, "pool_equipment")
                         val remoteIds = mutableSetOf<String>()
                         val remoteTsById = mutableMapOf<String, Long>()
+                        var anyPushFailure = false
                         for (doc in snap.documents) {
                             val parsed = parsePoolEquipmentDoc(doc) ?: continue
                             remoteIds.add(parsed.id)
@@ -7340,6 +7728,7 @@ class PoolRepository(
                                 val delTs = BackupManager.getDeletedTimestamp(context, "pool_equipment", local.id)
                                 if (SyncTimestampPolicy.isDeletedByTombstone(delTs, local.lastModified)) continue
                                 val remoteTs = remoteTsById[local.id] ?: remoteTsById[safeId]
+                                val wasConfirmed = local.id in prevConfirmed || safeId in prevConfirmed
                                 val shouldPush = if (remoteTs != null) {
                                     SyncTimestampPolicy.shouldPushLocalToRemote(
                                         local.lastModified,
@@ -7347,27 +7736,42 @@ class PoolRepository(
                                         local.syncStatus != SyncStatus.SYNCED
                                     )
                                 } else {
-                                    local.syncStatus != SyncStatus.SYNCED
+                                    !wasConfirmed || local.syncStatus != SyncStatus.SYNCED
                                 }
-                                if (shouldPush && !isQuotaCooldownActive() && shouldAllowListenerReconcilePush(
+                                if (shouldPush && !isQuotaCooldownActive() && (!wasConfirmed || shouldAllowListenerReconcilePush(
                                         key = "listener:pool_equipment:$safeId",
                                         fingerprint = "${local.lastModified}:${remoteTs ?: 0L}",
                                         cooldownMs = 60_000L
-                                    )
+                                    ))
                                 ) {
-                                    runCatching {
-                                        userRef.collection("pool_equipment").document(safeId)
-                                            .set(poolEquipmentToMap(local, uid), SetOptions.merge()).awaitResult()
+                                    val pushRes = runCatching {
+                                        val tenant = resolveWriteTenantId(local.tenantId)
+                                        setOperationalDocWithOptionalMirror(uid, "pool_equipment", safeId, poolEquipmentToMap(local.copy(tenantId = tenant), uid), tenant, rawId = local.id)
                                         if (local.syncStatus != SyncStatus.SYNCED) {
                                             poolEquipmentDao.insertEquipment(local.copy(syncStatus = SyncStatus.SYNCED))
                                         }
-                                    }.onFailure { recordQuotaExhausted(it) }
-                                } else if ((remoteIds.isNotEmpty() || hasExplicitRemoved) &&
+                                    }
+                                    if (pushRes.isSuccess) {
+                                        remoteIds.add(local.id)
+                                        remoteIds.add(safeId)
+                                    } else {
+                                        anyPushFailure = true
+                                        pushRes.exceptionOrNull()?.let { ex ->
+                                            if (ex is kotlin.coroutines.cancellation.CancellationException) throw ex
+                                            recordQuotaExhausted(ex)
+                                        }
+                                    }
+                                } else if (wasConfirmed && (remoteIds.isNotEmpty() || hasExplicitRemoved) &&
                                     local.syncStatus == SyncStatus.SYNCED && local.id !in remoteIds && safeId !in remoteIds
                                 ) {
                                     BackupManager.recordDeletion(context, "pool_equipment", local.id, queueForCloud = false)
                                     poolEquipmentDao.deleteEquipment(local)
                                 }
+                            }
+                            if (!anyPushFailure) {
+                                BackupManager.replaceCloudConfirmedIds(context, uid, "pool_equipment", remoteIds)
+                            } else if (remoteIds.isNotEmpty()) {
+                                BackupManager.addCloudConfirmedIds(context, uid, "pool_equipment", remoteIds)
                             }
                         }
                         updatePendingSyncCount()
@@ -7384,8 +7788,10 @@ class PoolRepository(
                     val fromCache = snap.metadata.isFromCache
                     val isAuthoritativeSnapshot = !fromCache && !snap.metadata.hasPendingWrites()
                     scope.launch {
+                        val prevConfirmed = BackupManager.getConfirmedCloudIds(context, uid, "bodies_of_water")
                         val remoteIds = mutableSetOf<String>()
                         val remoteTsById = mutableMapOf<String, Long>()
+                        var anyPushFailure = false
                         for (doc in snap.documents) {
                             val parsed = parseBodyOfWaterDoc(doc) ?: continue
                             remoteIds.add(parsed.id)
@@ -7418,6 +7824,7 @@ class PoolRepository(
                                 val delTs = BackupManager.getDeletedTimestamp(context, "bodies_of_water", local.id)
                                 if (SyncTimestampPolicy.isDeletedByTombstone(delTs, local.lastModified)) continue
                                 val remoteTs = remoteTsById[local.id] ?: remoteTsById[safeId]
+                                val wasConfirmed = local.id in prevConfirmed || safeId in prevConfirmed
                                 val shouldPush = if (remoteTs != null) {
                                     SyncTimestampPolicy.shouldPushLocalToRemote(
                                         local.lastModified,
@@ -7425,27 +7832,42 @@ class PoolRepository(
                                         local.syncStatus != SyncStatus.SYNCED
                                     )
                                 } else {
-                                    local.syncStatus != SyncStatus.SYNCED
+                                    !wasConfirmed || local.syncStatus != SyncStatus.SYNCED
                                 }
-                                if (shouldPush && !isQuotaCooldownActive() && shouldAllowListenerReconcilePush(
+                                if (shouldPush && !isQuotaCooldownActive() && (!wasConfirmed || shouldAllowListenerReconcilePush(
                                         key = "listener:bodies_of_water:$safeId",
                                         fingerprint = "${local.lastModified}:${remoteTs ?: 0L}",
                                         cooldownMs = 60_000L
-                                    )
+                                    ))
                                 ) {
-                                    runCatching {
-                                        userRef.collection("bodies_of_water").document(safeId)
-                                            .set(bodyOfWaterToMap(local, uid), SetOptions.merge()).awaitResult()
+                                    val pushRes = runCatching {
+                                        val tenant = resolveWriteTenantId(local.tenantId)
+                                        setOperationalDocWithOptionalMirror(uid, "bodies_of_water", safeId, bodyOfWaterToMap(local.copy(tenantId = tenant), uid), tenant, rawId = local.id)
                                         if (local.syncStatus != SyncStatus.SYNCED) {
                                             bodyOfWaterDao.insertBody(local.copy(syncStatus = SyncStatus.SYNCED))
                                         }
-                                    }.onFailure { recordQuotaExhausted(it) }
-                                } else if ((remoteIds.isNotEmpty() || hasExplicitRemoved) &&
+                                    }
+                                    if (pushRes.isSuccess) {
+                                        remoteIds.add(local.id)
+                                        remoteIds.add(safeId)
+                                    } else {
+                                        anyPushFailure = true
+                                        pushRes.exceptionOrNull()?.let { ex ->
+                                            if (ex is kotlin.coroutines.cancellation.CancellationException) throw ex
+                                            recordQuotaExhausted(ex)
+                                        }
+                                    }
+                                } else if (wasConfirmed && (remoteIds.isNotEmpty() || hasExplicitRemoved) &&
                                     local.syncStatus == SyncStatus.SYNCED && local.id !in remoteIds && safeId !in remoteIds
                                 ) {
                                     BackupManager.recordDeletion(context, "bodies_of_water", local.id, queueForCloud = false)
                                     bodyOfWaterDao.deleteBody(local)
                                 }
+                            }
+                            if (!anyPushFailure) {
+                                BackupManager.replaceCloudConfirmedIds(context, uid, "bodies_of_water", remoteIds)
+                            } else if (remoteIds.isNotEmpty()) {
+                                BackupManager.addCloudConfirmedIds(context, uid, "bodies_of_water", remoteIds)
                             }
                         }
                         updatePendingSyncCount()
@@ -7462,6 +7884,7 @@ class PoolRepository(
                     val fromCache = snap.metadata.isFromCache
                     val isAuthoritativeSnapshot = !fromCache && !snap.metadata.hasPendingWrites()
                     scope.launch {
+                        val prevConfirmed = BackupManager.getConfirmedCloudIds(context, uid, "invoices")
                         val remoteIds = mutableSetOf<String>()
                         val remoteById = mutableMapOf<String, Invoice>()
                         val existingById = invoiceDao.getAllInvoicesDirect().associateBy { it.id }
@@ -7488,12 +7911,15 @@ class PoolRepository(
                         }
                         if (isAuthoritativeSnapshot) {
                             val pushOps = mutableListOf<com.example.util.DatabaseScalingHelper.FirestoreBatchOp>()
+                            val pushTargets = mutableListOf<Invoice>()
                             val markSynced = mutableListOf<Invoice>()
+                            var anyPushFailure = false
                             for (local in invoiceDao.getAllInvoicesDirect()) {
                                 val safeId = safeFirestoreId(local.id, "inv")
                                 val delTs = BackupManager.getDeletedTimestamp(context, "invoices", local.id)
                                 if (SyncTimestampPolicy.isDeletedByTombstone(delTs, local.lastModified)) continue
                                 val remoteInv = remoteById[local.id] ?: remoteById[safeId]
+                                val wasConfirmed = local.id in prevConfirmed || safeId in prevConfirmed
                                 val shouldPush = if (remoteInv != null) {
                                     SyncTimestampPolicy.shouldPushLocalToRemote(
                                         local.lastModified,
@@ -7506,23 +7932,34 @@ class PoolRepository(
                                             local.lastModified >= remoteInv.lastModified
                                         )
                                 } else {
-                                    local.syncStatus != SyncStatus.SYNCED
+                                    !wasConfirmed || local.syncStatus != SyncStatus.SYNCED
                                 }
-                                if (shouldPush && !isQuotaCooldownActive() && shouldAllowListenerReconcilePush(
+                                if (shouldPush && !isQuotaCooldownActive() && (!wasConfirmed || shouldAllowListenerReconcilePush(
                                         key = "listener:invoices:$safeId",
                                         fingerprint = "${local.lastModified}:${remoteInv?.lastModified ?: 0L}:${local.status}",
                                         cooldownMs = 60_000L
-                                    )
+                                    ))
                                 ) {
+                                    val tenant = resolveWriteTenantId(local.tenantId)
+                                    val stamped = local.copy(tenantId = tenant)
+                                    val payload = invoiceToMap(stamped, uid)
+                                    pushTargets += stamped
                                     pushOps += com.example.util.DatabaseScalingHelper.FirestoreBatchOp.Set(
-                                        ref = userRef.collection("invoices").document(safeId),
-                                        data = invoiceToMap(local, uid),
+                                        ref = operationalCollectionRef(uid, "invoices", tenant).document(safeId),
+                                        data = payload,
                                         merge = true
                                     )
+                                    mirrorCollectionRefIfDualWrite(uid, "invoices", tenant)?.let { mirror ->
+                                        pushOps += com.example.util.DatabaseScalingHelper.FirestoreBatchOp.Set(
+                                            ref = mirror.document(safeId),
+                                            data = payload,
+                                            merge = true
+                                        )
+                                    }
                                     if (local.syncStatus != SyncStatus.SYNCED) {
                                         markSynced += local.copy(syncStatus = SyncStatus.SYNCED)
                                     }
-                                } else if ((remoteIds.isNotEmpty() || hasExplicitRemoved) &&
+                                } else if (wasConfirmed && (remoteIds.isNotEmpty() || hasExplicitRemoved) &&
                                     local.syncStatus == SyncStatus.SYNCED && local.id !in remoteIds && safeId !in remoteIds
                                 ) {
                                     BackupManager.recordDeletion(context, "invoices", local.id, queueForCloud = false)
@@ -7530,10 +7967,53 @@ class PoolRepository(
                                 }
                             }
                             if (pushOps.isNotEmpty() && !isQuotaCooldownActive()) {
-                                runCatching {
+                                val batchResult = runCatching {
                                     com.example.util.DatabaseScalingHelper.commitFirestoreBatches(getFirestore(), pushOps)
+                                }
+                                if (batchResult.isSuccess) {
                                     if (markSynced.isNotEmpty()) invoiceDao.insertInvoices(markSynced)
-                                }.onFailure { recordQuotaExhausted(it) }
+                                    pushTargets.forEach { pushed ->
+                                        remoteIds.add(pushed.id)
+                                        remoteIds.add(safeFirestoreId(pushed.id, "inv"))
+                                    }
+                                } else {
+                                    val batchErr = batchResult.exceptionOrNull()
+                                    if (batchErr is kotlin.coroutines.cancellation.CancellationException) throw batchErr
+                                    recordQuotaExhausted(batchErr)
+                                    val succeededMarkSynced = mutableListOf<Invoice>()
+                                    for (inv in pushTargets) {
+                                        if (isQuotaCooldownActive()) {
+                                            anyPushFailure = true
+                                            break
+                                        }
+                                        val safeId = safeFirestoreId(inv.id, "inv")
+                                        val tenant = resolveWriteTenantId(inv.tenantId)
+                                        val singleRes = runCatching {
+                                            setOperationalDocWithOptionalMirror(uid, "invoices", safeId, invoiceToMap(inv, uid), tenant, rawId = inv.id)
+                                        }
+                                        if (singleRes.isSuccess) {
+                                            remoteIds.add(inv.id)
+                                            remoteIds.add(safeId)
+                                            if (inv.syncStatus != SyncStatus.SYNCED) {
+                                                succeededMarkSynced += inv.copy(syncStatus = SyncStatus.SYNCED)
+                                            }
+                                        } else {
+                                            anyPushFailure = true
+                                            singleRes.exceptionOrNull()?.let { ex ->
+                                                if (ex is kotlin.coroutines.cancellation.CancellationException) throw ex
+                                                recordQuotaExhausted(ex)
+                                            }
+                                        }
+                                    }
+                                    if (succeededMarkSynced.isNotEmpty()) {
+                                        invoiceDao.insertInvoices(succeededMarkSynced)
+                                    }
+                                }
+                            }
+                            if (!anyPushFailure) {
+                                BackupManager.replaceCloudConfirmedIds(context, uid, "invoices", remoteIds)
+                            } else if (remoteIds.isNotEmpty()) {
+                                BackupManager.addCloudConfirmedIds(context, uid, "invoices", remoteIds)
                             }
                         }
                         deduplicateDuplicateInvoices(awaitCloud = false)
@@ -7582,8 +8062,8 @@ class PoolRepository(
                                     )
                                 ) {
                                     runCatching {
-                                        userRef.collection("stripe_config").document("1")
-                                            .set(stripeConfigToMap(curStripe, uid), SetOptions.merge()).awaitResult()
+                                        val tenant = resolveWriteTenantId(curStripe.tenantId)
+                                        setOperationalDocWithOptionalMirror(uid, "stripe_config", "1", stripeConfigToMap(curStripe.copy(tenantId = tenant), uid), tenant)
                                         if (curStripe.syncStatus != SyncStatus.SYNCED) {
                                             stripeConfigDao.insertConfig(curStripe.copy(syncStatus = SyncStatus.SYNCED))
                                         }
@@ -7598,8 +8078,8 @@ class PoolRepository(
                                 )
                             ) {
                                 runCatching {
-                                    userRef.collection("stripe_config").document("1")
-                                        .set(stripeConfigToMap(curStripe, uid), SetOptions.merge()).awaitResult()
+                                    val tenant = resolveWriteTenantId(curStripe.tenantId)
+                                    setOperationalDocWithOptionalMirror(uid, "stripe_config", "1", stripeConfigToMap(curStripe.copy(tenantId = tenant), uid), tenant)
                                     if (curStripe.syncStatus != SyncStatus.SYNCED) {
                                         stripeConfigDao.insertConfig(curStripe.copy(syncStatus = SyncStatus.SYNCED))
                                     }
@@ -7617,6 +8097,7 @@ class PoolRepository(
                     val fromCache = snap.metadata.isFromCache
                     val isAuthoritativeSnapshot = !fromCache && !snap.metadata.hasPendingWrites()
                     scope.launch {
+                        val prevConfirmed = BackupManager.getConfirmedCloudIds(context, uid, "service_reports")
                         val remoteIds = mutableSetOf<String>()
                         val remoteTsById = mutableMapOf<String, Long>()
                         val existingById = serviceReportDao.getAllReportsDirect().associateBy { it.id }
@@ -7695,12 +8176,15 @@ class PoolRepository(
                         }
                         if (isAuthoritativeSnapshot) {
                             val pushOps = mutableListOf<com.example.util.DatabaseScalingHelper.FirestoreBatchOp>()
+                            val pushTargets = mutableListOf<ServiceReport>()
                             val markSynced = mutableListOf<ServiceReport>()
+                            var anyPushFailure = false
                             for (local in serviceReportDao.getAllReportsDirect()) {
                                 val safeId = safeFirestoreId(local.id, "rep")
                                 val delTs = BackupManager.getDeletedTimestamp(context, "service_reports", local.id)
                                 if (SyncTimestampPolicy.isDeletedByTombstone(delTs, local.lastModified)) continue
                                 val remoteTs = remoteTsById[local.id] ?: remoteTsById[safeId]
+                                val wasConfirmed = local.id in prevConfirmed || safeId in prevConfirmed
                                 val shouldPush = if (remoteTs != null) {
                                     SyncTimestampPolicy.shouldPushLocalToRemote(
                                         local.lastModified,
@@ -7708,23 +8192,34 @@ class PoolRepository(
                                         local.syncStatus != SyncStatus.SYNCED
                                     )
                                 } else {
-                                    local.syncStatus != SyncStatus.SYNCED
+                                    !wasConfirmed || local.syncStatus != SyncStatus.SYNCED
                                 }
-                                if (shouldPush && !isQuotaCooldownActive() && shouldAllowListenerReconcilePush(
+                                if (shouldPush && !isQuotaCooldownActive() && (!wasConfirmed || shouldAllowListenerReconcilePush(
                                         key = "listener:service_reports:$safeId",
                                         fingerprint = "${local.lastModified}:${remoteTs ?: 0L}",
                                         cooldownMs = 60_000L
-                                    )
+                                    ))
                                 ) {
+                                    val tenant = resolveWriteTenantId(local.tenantId)
+                                    val stamped = local.copy(tenantId = tenant)
+                                    val payload = reportToMap(stamped, uid)
+                                    pushTargets += stamped
                                     pushOps += com.example.util.DatabaseScalingHelper.FirestoreBatchOp.Set(
-                                        ref = userRef.collection("service_reports").document(safeId),
-                                        data = reportToMap(local, uid),
+                                        ref = operationalCollectionRef(uid, "service_reports", tenant).document(safeId),
+                                        data = payload,
                                         merge = true
                                     )
+                                    mirrorCollectionRefIfDualWrite(uid, "service_reports", tenant)?.let { mirror ->
+                                        pushOps += com.example.util.DatabaseScalingHelper.FirestoreBatchOp.Set(
+                                            ref = mirror.document(safeId),
+                                            data = payload,
+                                            merge = true
+                                        )
+                                    }
                                     if (local.syncStatus != SyncStatus.SYNCED) {
                                         markSynced += local.copy(syncStatus = SyncStatus.SYNCED)
                                     }
-                                } else if ((remoteIds.isNotEmpty() || hasExplicitRemoved) &&
+                                } else if (wasConfirmed && (remoteIds.isNotEmpty() || hasExplicitRemoved) &&
                                     local.syncStatus == SyncStatus.SYNCED && local.id !in remoteIds && safeId !in remoteIds
                                 ) {
                                     BackupManager.recordDeletion(context, "service_reports", local.id, queueForCloud = false)
@@ -7732,15 +8227,59 @@ class PoolRepository(
                                 }
                             }
                             if (pushOps.isNotEmpty() && !isQuotaCooldownActive()) {
-                                runCatching {
+                                val batchResult = runCatching {
                                     com.example.util.DatabaseScalingHelper.commitFirestoreBatches(getFirestore(), pushOps)
+                                }
+                                if (batchResult.isSuccess) {
                                     if (markSynced.isNotEmpty()) {
                                         serviceReportDao.insertReports(markSynced)
                                         markSynced.forEach { rep ->
                                             com.example.util.DailyDispatchCacheManager.markPhotoSynced(context, rep.id)
                                         }
                                     }
-                                }.onFailure { recordQuotaExhausted(it) }
+                                    pushTargets.forEach { pushed ->
+                                        remoteIds.add(pushed.id)
+                                        remoteIds.add(safeFirestoreId(pushed.id, "rep"))
+                                    }
+                                } else {
+                                    val batchErr = batchResult.exceptionOrNull()
+                                    if (batchErr is kotlin.coroutines.cancellation.CancellationException) throw batchErr
+                                    recordQuotaExhausted(batchErr)
+                                    val succeededMarkSynced = mutableListOf<ServiceReport>()
+                                    for (rep in pushTargets) {
+                                        if (isQuotaCooldownActive()) {
+                                            anyPushFailure = true
+                                            break
+                                        }
+                                        val safeId = safeFirestoreId(rep.id, "rep")
+                                        val tenant = resolveWriteTenantId(rep.tenantId)
+                                        val singleRes = runCatching {
+                                            setOperationalDocWithOptionalMirror(uid, "service_reports", safeId, reportToMap(rep, uid), tenant, rawId = rep.id)
+                                        }
+                                        if (singleRes.isSuccess) {
+                                            remoteIds.add(rep.id)
+                                            remoteIds.add(safeId)
+                                            com.example.util.DailyDispatchCacheManager.markPhotoSynced(context, rep.id)
+                                            if (rep.syncStatus != SyncStatus.SYNCED) {
+                                                succeededMarkSynced += rep.copy(syncStatus = SyncStatus.SYNCED)
+                                            }
+                                        } else {
+                                            anyPushFailure = true
+                                            singleRes.exceptionOrNull()?.let { ex ->
+                                                if (ex is kotlin.coroutines.cancellation.CancellationException) throw ex
+                                                recordQuotaExhausted(ex)
+                                            }
+                                        }
+                                    }
+                                    if (succeededMarkSynced.isNotEmpty()) {
+                                        serviceReportDao.insertReports(succeededMarkSynced)
+                                    }
+                                }
+                            }
+                            if (!anyPushFailure) {
+                                BackupManager.replaceCloudConfirmedIds(context, uid, "service_reports", remoteIds)
+                            } else if (remoteIds.isNotEmpty()) {
+                                BackupManager.addCloudConfirmedIds(context, uid, "service_reports", remoteIds)
                             }
                             deduplicateServiceReports(awaitCloud = false)
                         }
@@ -7786,9 +8325,14 @@ class PoolRepository(
                     val fromCache = snap.metadata.isFromCache
                     val isAuthoritativeSnapshot = !fromCache && !snap.metadata.hasPendingWrites()
                     scope.launch {
+                        val prevConfirmed = BackupManager.getConfirmedCloudIds(context, uid, "chemicals")
+                        val remoteIds = mutableSetOf<String>()
                         val remoteTsById = mutableMapOf<String, Long>()
+                        var anyPushFailure = false
                         for (doc in snap.documents) {
                             val id = doc.getString("id") ?: doc.id
+                            remoteIds.add(id)
+                            remoteIds.add(doc.id)
                             val remoteMod = maxOf(doc.getLong("lastRestocked") ?: 0L, doc.getLong("lastModified") ?: 0L)
                             remoteTsById[id] = remoteMod
                             remoteTsById[doc.id] = remoteMod
@@ -7797,7 +8341,8 @@ class PoolRepository(
                             val doc = change.document
                             val id = doc.getString("id") ?: doc.id
                             if (change.type == com.google.firebase.firestore.DocumentChange.Type.REMOVED) {
-                                if (isAuthoritativeSnapshot && !BackupManager.isEntityCloudDirty(context, "chemicals", id)) {
+                                val wasConfirmed = id in prevConfirmed || safeFirestoreId(id, "chem") in prevConfirmed
+                                if (isAuthoritativeSnapshot && wasConfirmed && !BackupManager.isEntityCloudDirty(context, "chemicals", id)) {
                                     BackupManager.recordDeletion(context, "chemicals", id, queueForCloud = false)
                                     chemicalDao.getChemicalById(id)?.let { chemicalDao.deleteChemical(it) }
                                 }
@@ -7838,6 +8383,7 @@ class PoolRepository(
                                 if (SyncTimestampPolicy.isDeletedByTombstone(delTs, local.lastRestocked)) continue
                                 val isDirty = BackupManager.isEntityCloudDirty(context, "chemicals", local.id)
                                 val remoteTs = remoteTsById[local.id] ?: remoteTsById[safeId]
+                                val wasConfirmed = local.id in prevConfirmed || safeId in prevConfirmed
                                 val shouldPush = if (remoteTs != null) {
                                     SyncTimestampPolicy.shouldPushLocalToRemote(
                                         localTs = local.lastRestocked,
@@ -7845,20 +8391,35 @@ class PoolRepository(
                                         localUnsynced = isDirty
                                     )
                                 } else {
-                                    isDirty || !SyncTimestampPolicy.isSeededOrDefault(local.lastRestocked)
+                                    !wasConfirmed || isDirty || !SyncTimestampPolicy.isSeededOrDefault(local.lastRestocked)
                                 }
-                                if (shouldPush && !isQuotaCooldownActive() && shouldAllowListenerReconcilePush(
+                                if (shouldPush && !isQuotaCooldownActive() && (!wasConfirmed || shouldAllowListenerReconcilePush(
                                         key = "listener:chemicals:$safeId",
                                         fingerprint = "${local.lastRestocked}:${remoteTs ?: 0L}",
                                         cooldownMs = 60_000L
-                                    )
+                                    ))
                                 ) {
-                                    runCatching {
-                                        userRef.collection("chemicals").document(safeId)
-                                            .set(chemicalToMap(local, uid), SetOptions.merge()).awaitResult()
+                                    val pushRes = runCatching {
+                                        val tenant = resolveWriteTenantId(local.tenantId)
+                                        setOperationalDocWithOptionalMirror(uid, "chemicals", safeId, chemicalToMap(local.copy(tenantId = tenant), uid), tenant, rawId = local.id)
                                         BackupManager.clearEntityCloudDirty(context, "chemicals", local.id)
-                                    }.onFailure { recordQuotaExhausted(it) }
+                                    }
+                                    if (pushRes.isSuccess) {
+                                        remoteIds.add(local.id)
+                                        remoteIds.add(safeId)
+                                    } else {
+                                        anyPushFailure = true
+                                        pushRes.exceptionOrNull()?.let { ex ->
+                                            if (ex is kotlin.coroutines.cancellation.CancellationException) throw ex
+                                            recordQuotaExhausted(ex)
+                                        }
+                                    }
                                 }
+                            }
+                            if (!anyPushFailure) {
+                                BackupManager.replaceCloudConfirmedIds(context, uid, "chemicals", remoteIds)
+                            } else if (remoteIds.isNotEmpty()) {
+                                BackupManager.addCloudConfirmedIds(context, uid, "chemicals", remoteIds)
                             }
                         }
                         updatePendingSyncCount()
@@ -7875,9 +8436,14 @@ class PoolRepository(
                     val fromCache = snap.metadata.isFromCache
                     val isAuthoritativeSnapshot = !fromCache && !snap.metadata.hasPendingWrites()
                     scope.launch {
+                        val prevConfirmed = BackupManager.getConfirmedCloudIds(context, uid, "technicians")
+                        val remoteIds = mutableSetOf<String>()
                         val remoteTsById = mutableMapOf<String, Long>()
+                        var anyPushFailure = false
                         for (doc in snap.documents) {
                             val parsed = parseTechnicianDoc(doc)
+                            remoteIds.add(parsed.id)
+                            remoteIds.add(doc.id)
                             remoteTsById[parsed.id] = parsed.lastModified
                             remoteTsById[doc.id] = parsed.lastModified
                         }
@@ -7885,7 +8451,8 @@ class PoolRepository(
                             val doc = change.document
                             val tech = parseTechnicianDoc(doc)
                             if (change.type == com.google.firebase.firestore.DocumentChange.Type.REMOVED) {
-                                if (isAuthoritativeSnapshot && !BackupManager.isEntityCloudDirty(context, "technicians", tech.id)) {
+                                val wasConfirmed = tech.id in prevConfirmed || safeFirestoreId(tech.id, "tech") in prevConfirmed
+                                if (isAuthoritativeSnapshot && wasConfirmed && !BackupManager.isEntityCloudDirty(context, "technicians", tech.id)) {
                                     BackupManager.recordDeletion(context, "technicians", tech.id, queueForCloud = false)
                                     technicianDao.getTechnicianById(tech.id)?.let { technicianDao.deleteTechnician(it) }
                                 }
@@ -7923,6 +8490,7 @@ class PoolRepository(
                                 if (SyncTimestampPolicy.isDeletedByTombstone(delTs, local.lastModified)) continue
                                 val isDirty = BackupManager.isEntityCloudDirty(context, "technicians", local.id)
                                 val remoteTs = remoteTsById[local.id] ?: remoteTsById[safeId]
+                                val wasConfirmed = local.id in prevConfirmed || safeId in prevConfirmed
                                 val shouldPush = if (remoteTs != null) {
                                     SyncTimestampPolicy.shouldPushLocalToRemote(
                                         localTs = local.lastModified,
@@ -7930,20 +8498,35 @@ class PoolRepository(
                                         localUnsynced = isDirty
                                     )
                                 } else {
-                                    isDirty || !SyncTimestampPolicy.isSeededOrDefault(local.lastModified)
+                                    !wasConfirmed || isDirty || !SyncTimestampPolicy.isSeededOrDefault(local.lastModified)
                                 }
-                                if (shouldPush && !isQuotaCooldownActive() && shouldAllowListenerReconcilePush(
+                                if (shouldPush && !isQuotaCooldownActive() && (!wasConfirmed || shouldAllowListenerReconcilePush(
                                         key = "listener:technicians:$safeId",
                                         fingerprint = "${local.lastModified}:${remoteTs ?: 0L}",
                                         cooldownMs = 60_000L
-                                    )
+                                    ))
                                 ) {
-                                    runCatching {
-                                        userRef.collection("technicians").document(safeId)
-                                            .set(technicianToMap(local, uid), SetOptions.merge()).awaitResult()
+                                    val pushRes = runCatching {
+                                        val tenant = resolveWriteTenantId(local.tenantId)
+                                        setOperationalDocWithOptionalMirror(uid, "technicians", safeId, technicianToMap(local.copy(tenantId = tenant), uid), tenant, rawId = local.id)
                                         BackupManager.clearEntityCloudDirty(context, "technicians", local.id)
-                                    }.onFailure { recordQuotaExhausted(it) }
+                                    }
+                                    if (pushRes.isSuccess) {
+                                        remoteIds.add(local.id)
+                                        remoteIds.add(safeId)
+                                    } else {
+                                        anyPushFailure = true
+                                        pushRes.exceptionOrNull()?.let { ex ->
+                                            if (ex is kotlin.coroutines.cancellation.CancellationException) throw ex
+                                            recordQuotaExhausted(ex)
+                                        }
+                                    }
                                 }
+                            }
+                            if (!anyPushFailure) {
+                                BackupManager.replaceCloudConfirmedIds(context, uid, "technicians", remoteIds)
+                            } else if (remoteIds.isNotEmpty()) {
+                                BackupManager.addCloudConfirmedIds(context, uid, "technicians", remoteIds)
                             }
                         }
                         updatePendingSyncCount()
@@ -7960,9 +8543,11 @@ class PoolRepository(
                     val fromCache = snap.metadata.isFromCache
                     val isAuthoritativeSnapshot = !fromCache && !snap.metadata.hasPendingWrites()
                     scope.launch {
+                        val prevConfirmed = BackupManager.getConfirmedCloudIds(context, uid, "water_chemistry_readings")
                         val remoteIds = mutableSetOf<String>()
                         val remoteTsById = mutableMapOf<String, Long>()
                         val remoteDocById = mutableMapOf<String, DocumentSnapshot>()
+                        var anyPushFailure = false
                         for (doc in snap.documents) {
                             val reading = doc.toObject(
                                 com.example.data.model.WaterChemistryReading::class.java,
@@ -8018,26 +8603,46 @@ class PoolRepository(
                                     }
                                     continue
                                 }
-                                if (remoteTs != null &&
+                                val wasConfirmed = local.id in prevConfirmed || safeId in prevConfirmed
+                                val shouldPush = if (remoteTs != null) {
                                     (local.syncStatus != SyncStatus.SYNCED || local.lastModified > remoteTs + 15_000L) &&
-                                    SyncTimestampPolicy.shouldPushLocalToRemote(
-                                        local.lastModified,
-                                        remoteTs,
-                                        local.syncStatus != SyncStatus.SYNCED
-                                    ) &&
-                                    shouldAllowListenerReconcilePush(
+                                        SyncTimestampPolicy.shouldPushLocalToRemote(
+                                            local.lastModified,
+                                            remoteTs,
+                                            local.syncStatus != SyncStatus.SYNCED
+                                        )
+                                } else {
+                                    !wasConfirmed || local.syncStatus != SyncStatus.SYNCED
+                                }
+                                if (shouldPush && (!wasConfirmed || shouldAllowListenerReconcilePush(
                                         key = "listener:water_chemistry_readings:$safeId",
                                         fingerprint = "${local.ph}:${local.freeChlorine}:${local.totalAlkalinity}:${local.notes.hashCode()}",
                                         cooldownMs = 120_000L
-                                    )
+                                    ))
                                 ) {
-                                    runCatching {
-                                        pushWaterReadingDoc(userRef.collection("water_chemistry_readings"), uid, local, existsRemotely = true)
+                                    val pushRes = runCatching {
+                                        pushWaterReadingDoc(operationalCollectionRef(uid, "water_chemistry_readings"), uid, local, existsRemotely = remoteTs != null)
                                         if (local.syncStatus != SyncStatus.SYNCED) {
                                             waterChemistryDao.markSyncStatus(local.id, SyncStatus.SYNCED, local.lastModified)
                                         }
-                                    }.onFailure { recordQuotaExhausted(it) }
+                                        BackupManager.addCloudConfirmedIds(context, uid, "water_chemistry_readings", listOf(local.id, safeId))
+                                    }
+                                    if (pushRes.isSuccess) {
+                                        remoteIds.add(local.id)
+                                        remoteIds.add(safeId)
+                                    } else {
+                                        anyPushFailure = true
+                                        pushRes.exceptionOrNull()?.let { ex ->
+                                            if (ex is kotlin.coroutines.cancellation.CancellationException) throw ex
+                                            recordQuotaExhausted(ex)
+                                        }
+                                    }
                                 }
+                            }
+                            if (!anyPushFailure) {
+                                BackupManager.replaceCloudConfirmedIds(context, uid, "water_chemistry_readings", remoteIds)
+                            } else if (remoteIds.isNotEmpty()) {
+                                BackupManager.addCloudConfirmedIds(context, uid, "water_chemistry_readings", remoteIds)
                             }
                         }
                         scheduleAutoBackup()

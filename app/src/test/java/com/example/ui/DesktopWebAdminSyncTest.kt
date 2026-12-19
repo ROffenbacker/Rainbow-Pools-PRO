@@ -1979,7 +1979,15 @@ class DesktopWebAdminSyncTest {
         assertTrue(assetHtml.contains("window.__toggleStopDone('\${escJsAttr(c.id)}', '\${escJsAttr(c.serviceDayOfWeek || \"\")}')"))
 
         // 3. Service worker cache version bumped to force clean Netlify & local HTTPS client refresh
-        assertTrue(swJs.contains("rp-dashboard-v54"))
+        assertTrue(swJs.contains("rp-dashboard-v56"))
+        assertTrue(assetHtml.contains("function setDocWithLegacySelfHeal("))
+        assertTrue(assetHtml.contains("function clearStaleLocalDeleteFiltersAndResync("))
+        assertTrue(assetHtml.contains("sanitizeLocalDeleteQueuesOnStartup"))
+        assertTrue(assetHtml.contains("rp_delq_sanitized_v2"))
+        assertTrue(assetHtml.contains("Restore Cloud Invoices &amp; Sync"))
+        assertTrue(assetHtml.contains("cloudConfirmedInvoicesCount"))
+        assertTrue(assetHtml.contains("const st = String(d.status || \"PENDING\").trim().toUpperCase()"))
+        assertTrue(assetHtml.contains("hiddenByDeleteCount"))
         assertTrue(assetHtml.contains("function scheduleCloudCooldownAutoResume("))
         assertTrue(assetHtml.contains("function scheduleCloudAutoHealRetry("))
         assertTrue(assetHtml.contains("function runCloudAutoHealPass("))
@@ -2027,5 +2035,24 @@ class DesktopWebAdminSyncTest {
             .methods
             .firstOrNull { it.name == "onAppForeground" }
         assertTrue(onAppForegroundMethod != null)
+    }
+
+    @Test
+    fun `localWebAdminServer exposes cloudConfirmedInvoicesCount in api status without forcing stale deletes back`() = runBlocking {
+        val repo = com.example.data.repository.PoolRepository(app, db)
+        val server = com.example.util.LocalWebAdminServer(app, db, repo)
+        val state = server.start(preferredPort = 18845)
+        try {
+            assertTrue(state.isRunning)
+            val baseUrl = "http://127.0.0.1:${state.port}"
+            val statusText = java.net.URL("$baseUrl/api/status").openConnection().let { conn ->
+                conn.getInputStream().bufferedReader().readText()
+            }
+            val statusJson = JSONObject(statusText)
+            assertTrue(statusJson.getBoolean("ok"))
+            assertTrue(statusJson.has("cloudConfirmedInvoicesCount"))
+        } finally {
+            server.stop()
+        }
     }
 }

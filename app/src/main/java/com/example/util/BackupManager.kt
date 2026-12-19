@@ -84,6 +84,7 @@ object BackupManager {
             editor.putStringSet(KEY_PENDING_CLOUD_DELETES, pending)
         }
         editor.apply()
+        removeCloudConfirmedId(context, canonicalCol, cleanId)
     }
 
     fun clearDeletion(context: Context, collection: String, id: String) {
@@ -189,6 +190,89 @@ object BackupManager {
             }
         }
         return total
+    }
+
+    private fun confirmedCloudKey(uid: String, collection: String): String {
+        val canonicalCol = if (collection == "reports") "service_reports" else collection.trim()
+        return "confirmed_cloud_${uid.trim()}_$canonicalCol"
+    }
+
+    fun getConfirmedCloudIds(context: Context, uid: String, collection: String): Set<String> {
+        val cleanUid = uid.trim()
+        if (cleanUid.isEmpty()) return emptySet()
+        val prefs = context.getSharedPreferences(TOMBSTONE_PREFS, Context.MODE_PRIVATE)
+        return (prefs.getStringSet(confirmedCloudKey(cleanUid, collection), emptySet()) ?: emptySet()).toSet()
+    }
+
+    fun isCloudConfirmedId(context: Context, uid: String, collection: String, vararg ids: String): Boolean {
+        val confirmed = getConfirmedCloudIds(context, uid, collection)
+        if (confirmed.isEmpty()) return false
+        return ids.any { raw ->
+            val clean = raw.trim()
+            clean.isNotEmpty() && clean in confirmed
+        }
+    }
+
+    fun addCloudConfirmedIds(context: Context, uid: String, collection: String, ids: Collection<String>) {
+        val cleanUid = uid.trim()
+        if (cleanUid.isEmpty() || ids.isEmpty()) return
+        val prefs = context.getSharedPreferences(TOMBSTONE_PREFS, Context.MODE_PRIVATE)
+        val key = confirmedCloudKey(cleanUid, collection)
+        synchronized(this) {
+            val existing = (prefs.getStringSet(key, emptySet()) ?: emptySet()).toMutableSet()
+            var changed = false
+            for (raw in ids) {
+                val clean = raw.trim()
+                if (clean.isNotEmpty() && existing.add(clean)) {
+                    changed = true
+                }
+            }
+            if (changed) {
+                prefs.edit().putStringSet(key, existing).commit()
+            }
+        }
+    }
+
+    fun replaceCloudConfirmedIds(context: Context, uid: String, collection: String, ids: Collection<String>) {
+        val cleanUid = uid.trim()
+        if (cleanUid.isEmpty()) return
+        val prefs = context.getSharedPreferences(TOMBSTONE_PREFS, Context.MODE_PRIVATE)
+        val key = confirmedCloudKey(cleanUid, collection)
+        synchronized(this) {
+            val cleaned = ids.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            prefs.edit().putStringSet(key, cleaned).commit()
+        }
+    }
+
+    fun removeCloudConfirmedId(context: Context, collection: String, id: String, uid: String? = null) {
+        val cleanId = id.trim()
+        if (cleanId.isEmpty()) return
+        val canonicalCol = if (collection == "reports") "service_reports" else collection.trim()
+        val prefs = context.getSharedPreferences(TOMBSTONE_PREFS, Context.MODE_PRIVATE)
+        synchronized(this) {
+            val editor = prefs.edit()
+            var changed = false
+            if (!uid.isNullOrBlank()) {
+                val key = confirmedCloudKey(uid, canonicalCol)
+                val existing = (prefs.getStringSet(key, emptySet()) ?: emptySet()).toMutableSet()
+                if (existing.remove(cleanId)) {
+                    editor.putStringSet(key, existing)
+                    changed = true
+                }
+            } else {
+                val suffix = "_$canonicalCol"
+                for ((k, v) in prefs.all) {
+                    if (k.startsWith("confirmed_cloud_") && k.endsWith(suffix) && v is Set<*>) {
+                        val updated = v.mapNotNull { it?.toString() }.toMutableSet()
+                        if (updated.remove(cleanId)) {
+                            editor.putStringSet(k, updated)
+                            changed = true
+                        }
+                    }
+                }
+            }
+            if (changed) editor.commit()
+        }
     }
 
     /**
@@ -758,6 +842,8 @@ object BackupManager {
                         toInsert.add(
                             Invoice(
                                 id = id,
+                                tenantId = obj.optString("tenantId", TenantConstants.FOUNDING_TENANT_ID)
+                                    .ifBlank { TenantConstants.FOUNDING_TENANT_ID },
                                 invoiceNumber = obj.optString("invoiceNumber", "INV-${1000 + idx}"),
                                 customerId = custId,
                                 customerName = obj.optString("customerName", ""),

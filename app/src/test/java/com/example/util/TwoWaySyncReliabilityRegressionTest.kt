@@ -369,4 +369,149 @@ class TwoWaySyncReliabilityRegressionTest {
         assertEquals(SyncStatus.PENDING_SYNC, savedCust!!.syncStatus)
         assertTrue(BackupManager.isEntityCloudDirty(context, "chemicals", "chem_wifi_1"))
     }
+
+    @Test
+    fun confirmedCloudIds_trackPerAccountBaselineAndClearOnDeletion() {
+        val uidA = "uid_alpha"
+        val uidB = "uid_beta"
+
+        BackupManager.replaceCloudConfirmedIds(context, uidA, "customers", listOf("cust_1", "cust_2"))
+        BackupManager.addCloudConfirmedIds(context, uidA, "invoices", listOf("inv_1"))
+        BackupManager.replaceCloudConfirmedIds(context, uidB, "customers", listOf("cust_other"))
+
+        assertTrue(BackupManager.isCloudConfirmedId(context, uidA, "customers", "cust_1"))
+        assertTrue(BackupManager.isCloudConfirmedId(context, uidA, "customers", "cust_2"))
+        assertFalse(BackupManager.isCloudConfirmedId(context, uidA, "customers", "cust_unconfirmed_13"))
+        assertFalse(BackupManager.isCloudConfirmedId(context, uidB, "customers", "cust_1"))
+        assertTrue(BackupManager.isCloudConfirmedId(context, uidA, "invoices", "inv_1"))
+
+        BackupManager.recordDeletion(context, "customers", "cust_2", deletedAtMillis = 1_766_500_000_000L, queueForCloud = true)
+        assertFalse(
+            "Recording a deletion must clear confirmed cloud baseline for that record",
+            BackupManager.isCloudConfirmedId(context, uidA, "customers", "cust_2")
+        )
+        assertTrue(
+            "Unrelated confirmed records in the same collection remain confirmed",
+            BackupManager.isCloudConfirmedId(context, uidA, "customers", "cust_1")
+        )
+    }
+
+    @Test
+    fun monthlyBillingPlanner_preservesDistinctCustomAndRepairInvoicesMentioningMonthlyOrMonthYear() {
+        val decFirst = MonthlyBillingPlanner.firstOfMonthMillis(2026, 11) // December 2026
+        val customer = Customer(
+            id = "cust_custom_inv_1",
+            tenantId = TenantConstants.FOUNDING_TENANT_ID,
+            name = "Harbor View Pool",
+            phone = "813-555-0190",
+            email = "harbor@example.com",
+            address = "12 Harbor Rd",
+            latitude = 27.95,
+            longitude = -82.45,
+            monthlyRate = 195.0,
+            lastModified = decFirst
+        )
+
+        val canonicalMonthly = Invoice(
+            id = "inv_monthly_cust_custom_inv_1_2026_12",
+            tenantId = TenantConstants.FOUNDING_TENANT_ID,
+            invoiceNumber = "INV-202612-1001",
+            customerId = customer.id,
+            customerName = customer.name,
+            customerEmail = customer.email,
+            amount = 195.0,
+            description = "Monthly Pool Service — December 2026 — ${customer.name}",
+            issueDate = decFirst,
+            dueDate = decFirst + 14L * 86_400_000L,
+            status = "PAID",
+            paidDate = decFirst + 86_400_000L,
+            lastModified = decFirst + 86_400_000L
+        )
+        val duplicateMonthly = canonicalMonthly.copy(
+            id = "inv_dup_monthly_legacy",
+            invoiceNumber = "INV-202612-9999",
+            status = "PENDING",
+            paidDate = null,
+            lastModified = decFirst
+        )
+        val customRepairWithMonthYear = Invoice(
+            id = "inv_repair_salt_cell",
+            tenantId = TenantConstants.FOUNDING_TENANT_ID,
+            invoiceNumber = "INV-2026-2001",
+            customerId = customer.id,
+            customerName = customer.name,
+            customerEmail = customer.email,
+            amount = 473.08,
+            description = "Salt Cell Replacement — December 2026",
+            issueDate = decFirst + 3L * 86_400_000L,
+            dueDate = decFirst + 17L * 86_400_000L,
+            status = "PENDING",
+            lastModified = decFirst + 3L * 86_400_000L
+        )
+        val customFilterWithMonthlyWord = Invoice(
+            id = "inv_repair_filter_cleaning",
+            tenantId = TenantConstants.FOUNDING_TENANT_ID,
+            invoiceNumber = "INV-2026-2002",
+            customerId = customer.id,
+            customerName = customer.name,
+            customerEmail = customer.email,
+            amount = 240.0,
+            description = "Cartridge Filter Acid Wash (separate from monthly bill)",
+            issueDate = decFirst + 5L * 86_400_000L,
+            dueDate = decFirst + 19L * 86_400_000L,
+            status = "PAID",
+            paidDate = decFirst + 6L * 86_400_000L,
+            lastModified = decFirst + 6L * 86_400_000L
+        )
+
+        assertTrue(MonthlyBillingPlanner.isMonthlyServiceInvoice(canonicalMonthly))
+        assertFalse(MonthlyBillingPlanner.isMonthlyServiceInvoice(customRepairWithMonthYear))
+        assertFalse(MonthlyBillingPlanner.isMonthlyServiceInvoice(customFilterWithMonthlyWord))
+
+        val duplicates = MonthlyBillingPlanner.findDuplicateInvoices(
+            invoices = listOf(
+                canonicalMonthly,
+                duplicateMonthly,
+                customRepairWithMonthYear,
+                customFilterWithMonthlyWord
+            ),
+            customers = listOf(customer)
+        )
+        assertEquals(listOf(duplicateMonthly.id), duplicates.map { it.id })
+    }
+
+    @Test
+    fun mergeAllFromAutoBackupAfterUpdate_preservesNonFoundingInvoiceTenantId() = runBlocking {
+        val now = 1_766_600_000_000L
+        val customTenant = "tenant_coastal_pools"
+        val inv = Invoice(
+            id = "inv_tenant_preserve_1",
+            tenantId = customTenant,
+            invoiceNumber = "INV-2026-8888",
+            customerId = "cust_tenant_1",
+            customerName = "Coastal Lagoon",
+            customerEmail = "coastal@example.com",
+            amount = 220.0,
+            issueDate = now,
+            dueDate = now + 14L * 86_400_000L,
+            status = "OVERDUE",
+            lastModified = now
+        )
+        db.invoiceDao().insertInvoice(inv)
+        BackupManager.createAutoBackup(context, db)
+
+        val freshDb = Room.inMemoryDatabaseBuilder(context, PoolDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            clearTestPrefs()
+            val merged = BackupManager.mergeAllFromAutoBackupAfterUpdate(context, freshDb)
+            assertTrue(merged > 0)
+            val restored = freshDb.invoiceDao().getInvoiceById(inv.id)
+            assertNotNull(restored)
+            assertEquals(customTenant, restored?.tenantId)
+        } finally {
+            freshDb.close()
+        }
+    }
 }

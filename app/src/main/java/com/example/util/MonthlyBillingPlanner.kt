@@ -97,14 +97,16 @@ object MonthlyBillingPlanner {
 
     fun isMonthlyServiceInvoice(invoice: Invoice): Boolean {
         if (invoice.id.startsWith("inv_monthly_")) return true
-        val desc = invoice.description.lowercase(Locale.US)
-        if (desc.contains("monthly") ||
+        val desc = invoice.description.lowercase(Locale.US).trim().replace(Regex("\\s+"), " ")
+        return desc.startsWith("monthly pool service") ||
+            desc.startsWith("monthly service") ||
+            desc.startsWith("monthly pool maintenance") ||
+            desc.startsWith("regular pool maintenance") ||
+            desc.startsWith("recurring pool service") ||
+            desc.contains("monthly pool service —") ||
+            desc.contains("monthly pool service -") ||
             desc.contains("regular pool maintenance") ||
-            desc.contains("recurring pool")
-        ) {
-            return true
-        }
-        return monthNamesLower.any { m -> desc.contains(m) && Regex("\\b20\\d{2}\\b").containsMatchIn(desc) }
+            desc.contains("recurring pool service")
     }
 
     private fun extractLabeledMonthYear(invoice: Invoice): Pair<Int, Int>? {
@@ -205,10 +207,11 @@ object MonthlyBillingPlanner {
 
         val duplicatesToRemove = LinkedHashMap<String, Invoice>()
 
-        // Pass 1: At most one monthly recurring invoice per customer per calendar month
+        // Pass 1: At most one monthly recurring invoice per identified customer per calendar month
         val monthlyGroups = invoices
+            .asSequence()
             .filter { isMonthlyServiceInvoice(it) }
-            .groupBy { inv ->
+            .mapNotNull { inv ->
                 val custKey = canonicalCustomerKey(
                     inv.customerId,
                     inv.customerName,
@@ -217,9 +220,13 @@ object MonthlyBillingPlanner {
                     customersByName,
                     customersByEmail
                 )
-                val (y, m) = invoiceBillingYearMonth(inv)
-                "monthly|$custKey|${formatMonthTag(y, m)}"
+                if (custKey == "unknown") null
+                else {
+                    val (y, m) = invoiceBillingYearMonth(inv)
+                    "monthly|$custKey|${formatMonthTag(y, m)}" to inv
+                }
             }
+            .groupBy({ it.first }, { it.second })
 
         monthlyGroups.values.forEach { group ->
             if (group.size > 1) {
@@ -234,23 +241,28 @@ object MonthlyBillingPlanner {
             }
         }
 
-        // Pass 2: Exact duplicate copies among remaining invoices (same customer, month, amount, description)
+        // Pass 2: Exact duplicate copies among remaining invoices (identified customer, same month, amount, description)
         val remaining = invoices.filter { it.id !in duplicatesToRemove }
-        val exactGroups = remaining.groupBy { inv ->
-            val custKey = canonicalCustomerKey(
-                inv.customerId,
-                inv.customerName,
-                inv.customerEmail,
-                customersById,
-                customersByName,
-                customersByEmail
-            )
-            val cal = Calendar.getInstance().apply { timeInMillis = inv.issueDate }
-            val ym = formatMonthTag(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH))
-            val cents = Math.round(inv.amount * 100.0)
-            val normDesc = inv.description.trim().lowercase(Locale.US).replace(Regex("\\s+"), " ")
-            "exact|$custKey|$ym|$cents|$normDesc"
-        }
+        val exactGroups = remaining
+            .mapNotNull { inv ->
+                val custKey = canonicalCustomerKey(
+                    inv.customerId,
+                    inv.customerName,
+                    inv.customerEmail,
+                    customersById,
+                    customersByName,
+                    customersByEmail
+                )
+                if (custKey == "unknown") null
+                else {
+                    val cal = Calendar.getInstance().apply { timeInMillis = inv.issueDate }
+                    val ym = formatMonthTag(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH))
+                    val cents = Math.round(inv.amount * 100.0)
+                    val normDesc = inv.description.trim().lowercase(Locale.US).replace(Regex("\\s+"), " ")
+                    "exact|$custKey|$ym|$cents|$normDesc" to inv
+                }
+            }
+            .groupBy({ it.first }, { it.second })
 
         exactGroups.values.forEach { group ->
             if (group.size > 1) {

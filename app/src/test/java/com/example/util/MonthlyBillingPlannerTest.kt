@@ -302,4 +302,40 @@ class MonthlyBillingPlannerTest {
         assertEquals(0, rerun.createdInvoices.size)
         assertTrue(db.invoiceDao().getAllInvoicesDirect().isEmpty())
     }
+
+    @Test
+    fun `unidentified unknown customer invoices are never falsely deduplicated together`() {
+        val nov1 = MonthlyBillingPlanner.firstOfMonthMillis(2026, Calendar.NOVEMBER)
+        val unlinkedOne = Invoice(
+            id = "inv_unlinked_1",
+            invoiceNumber = "INV-U1",
+            customerId = "",
+            customerName = "",
+            customerEmail = "",
+            amount = 185.0,
+            issueDate = nov1,
+            dueDate = nov1 + 14L * 86_400_000L,
+            status = "PAID",
+            description = "Monthly Pool Service",
+            lastModified = nov1
+        )
+        val unlinkedTwo = Invoice(
+            id = "inv_unlinked_2",
+            invoiceNumber = "INV-U2",
+            customerId = "",
+            customerName = "",
+            customerEmail = "",
+            amount = 185.0,
+            issueDate = nov1,
+            dueDate = nov1 + 14L * 86_400_000L,
+            status = "PENDING",
+            description = "Monthly Pool Service",
+            lastModified = nov1
+        )
+        val dups = MonthlyBillingPlanner.findDuplicateInvoices(
+            invoices = listOf(unlinkedOne, unlinkedTwo),
+            customers = emptyList()
+        )
+        assertTrue("Invoices without identifiable customer keys must not be merged/deleted", dups.isEmpty())
+    }
 }
