@@ -1,5 +1,5 @@
 /* Rainbow Pools Admin Dashboard — Offline & Performance Service Worker */
-const SW_VERSION = "rp-dashboard-v56";
+const SW_VERSION = "rp-dashboard-v57";
 const APP_SHELL_CACHE = `${SW_VERSION}-shell`;
 const STATIC_RUNTIME_CACHE = `${SW_VERSION}-static`;
 const MAP_TILE_CACHE = `${SW_VERSION}-tiles`;
@@ -106,7 +106,7 @@ async function trimCache(cacheName, maxEntries) {
 function fetchWithTimeout(request, timeoutMs) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("SW_NETWORK_TIMEOUT")), timeoutMs);
-    fetch(request, { cache: "no-cache" })
+    fetch(request, { cache: "no-store" })
       .then(response => {
         clearTimeout(timer);
         resolve(response);
@@ -144,22 +144,6 @@ self.addEventListener("activate", event => {
   event.waitUntil(
     (async () => {
       const names = await caches.keys();
-      const shellCache = await caches.open(APP_SHELL_CACHE);
-      const hasFreshShell = Boolean(await shellCache.match("./index.html"));
-      if (!hasFreshShell) {
-        const prevShellNames = names.filter(n => n.startsWith("rp-dashboard-") && n.endsWith("-shell") && n !== APP_SHELL_CACHE);
-        for (const oldName of prevShellNames) {
-          try {
-            const oldCache = await caches.open(oldName);
-            const oldIndex = (await oldCache.match("./index.html")) || (await oldCache.match("./"));
-            if (oldIndex) {
-              await shellCache.put("./index.html", oldIndex.clone());
-              await shellCache.put("./", oldIndex.clone());
-              break;
-            }
-          } catch {}
-        }
-      }
       await Promise.all(
         names
           .filter(name => name.startsWith("rp-dashboard-") && !ACTIVE_CACHES.has(name))

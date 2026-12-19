@@ -1048,16 +1048,25 @@ class LocalWebAdminServer(
                     }.getOrNull()
                     val syncSnapshot = repository.syncInfo.value
                     val autoCloudSyncEnabled = companyPrefs.getBoolean("auto_cloud_sync_on_change", true)
+                    val (cloudInvCount, cloudInvAt) = repository.getLastObservedCloudInvoicesTelemetry()
                     val entityCounts = if (callerIsAdmin) {
                         runCatching {
                             runBlocking {
-                                mapOf(
+                                val activeInvoices = database.invoiceDao().getAllInvoicesDirect().count { inv ->
+                                    !SyncTimestampPolicy.isDeletedByTombstone(
+                                        BackupManager.getDeletedTimestamp(context, "invoices", inv.id),
+                                        inv.lastModified
+                                    )
+                                }
+                                mapOf<String, Any>(
                                     "customersCount" to database.customerDao().getAllCustomersDirect().size,
                                     "bodiesOfWaterCount" to database.bodyOfWaterDao().getAllBodiesDirect().size,
                                     "poolEquipmentCount" to database.poolEquipmentDao().getAllEquipmentDirect().size,
                                     "chemicalsCount" to database.chemicalDao().getAllChemicalsList().size,
-                                    "invoicesCount" to database.invoiceDao().getAllInvoicesDirect().size,
+                                    "invoicesCount" to activeInvoices,
                                     "cloudConfirmedInvoicesCount" to repository.countConfirmedLocalInvoices(fbUser?.uid),
+                                    "lastCloudInvoicesCount" to (cloudInvCount ?: -1),
+                                    "lastCloudInvoicesAt" to cloudInvAt,
                                     "reportsCount" to database.serviceReportDao().getAllReportsDirect().size,
                                     "techsCount" to database.technicianDao().getAllTechniciansDirect().size,
                                     "routeStopsCount" to database.routeStopDao().getAllStopsDirect().size
@@ -1462,16 +1471,25 @@ class LocalWebAdminServer(
                         val snap = repository.syncInfo.value
                         val syncedFully = syncOk && snap.pendingCount == 0
                         val confirmedTs = snap.lastSyncTimestamp
+                        val (cloudInvCount, cloudInvAt) = repository.getLastObservedCloudInvoicesTelemetry()
                         val entityCounts = if (callerIsAdmin) {
                             runCatching {
                                 runBlocking {
-                                    mapOf(
+                                    val activeInvoices = database.invoiceDao().getAllInvoicesDirect().count { inv ->
+                                        !SyncTimestampPolicy.isDeletedByTombstone(
+                                            BackupManager.getDeletedTimestamp(context, "invoices", inv.id),
+                                            inv.lastModified
+                                        )
+                                    }
+                                    mapOf<String, Any>(
                                         "customersCount" to database.customerDao().getAllCustomersDirect().size,
                                         "bodiesOfWaterCount" to database.bodyOfWaterDao().getAllBodiesDirect().size,
                                         "poolEquipmentCount" to database.poolEquipmentDao().getAllEquipmentDirect().size,
                                         "chemicalsCount" to database.chemicalDao().getAllChemicalsList().size,
-                                        "invoicesCount" to database.invoiceDao().getAllInvoicesDirect().size,
+                                        "invoicesCount" to activeInvoices,
                                         "cloudConfirmedInvoicesCount" to repository.countConfirmedLocalInvoices(fbUser.uid),
+                                        "lastCloudInvoicesCount" to (cloudInvCount ?: -1),
+                                        "lastCloudInvoicesAt" to cloudInvAt,
                                         "reportsCount" to database.serviceReportDao().getAllReportsDirect().size,
                                         "techsCount" to database.technicianDao().getAllTechniciansDirect().size,
                                         "routeStopsCount" to database.routeStopDao().getAllStopsDirect().size,
@@ -1821,12 +1839,18 @@ class LocalWebAdminServer(
                     val entityCounts = if (callerIsAdmin) {
                         runCatching {
                             runBlocking {
-                                mapOf(
+                                val activeInvoices = database.invoiceDao().getAllInvoicesDirect().count { inv ->
+                                    !SyncTimestampPolicy.isDeletedByTombstone(
+                                        BackupManager.getDeletedTimestamp(context, "invoices", inv.id),
+                                        inv.lastModified
+                                    )
+                                }
+                                mapOf<String, Any>(
                                     "customersCount" to database.customerDao().getAllCustomersDirect().size,
                                     "bodiesOfWaterCount" to database.bodyOfWaterDao().getAllBodiesDirect().size,
                                     "poolEquipmentCount" to database.poolEquipmentDao().getAllEquipmentDirect().size,
                                     "chemicalsCount" to database.chemicalDao().getAllChemicalsList().size,
-                                    "invoicesCount" to database.invoiceDao().getAllInvoicesDirect().size,
+                                    "invoicesCount" to activeInvoices,
                                     "reportsCount" to database.serviceReportDao().getAllReportsDirect().size,
                                     "techsCount" to database.technicianDao().getAllTechniciansDirect().size,
                                     "routeStopsCount" to database.routeStopDao().getAllStopsDirect().size

@@ -1979,13 +1979,16 @@ class DesktopWebAdminSyncTest {
         assertTrue(assetHtml.contains("window.__toggleStopDone('\${escJsAttr(c.id)}', '\${escJsAttr(c.serviceDayOfWeek || \"\")}')"))
 
         // 3. Service worker cache version bumped to force clean Netlify & local HTTPS client refresh
-        assertTrue(swJs.contains("rp-dashboard-v56"))
+        assertTrue(swJs.contains("rp-dashboard-v57"))
+        assertTrue(swJs.contains("cache: \"no-store\""))
         assertTrue(assetHtml.contains("function setDocWithLegacySelfHeal("))
         assertTrue(assetHtml.contains("function clearStaleLocalDeleteFiltersAndResync("))
         assertTrue(assetHtml.contains("sanitizeLocalDeleteQueuesOnStartup"))
-        assertTrue(assetHtml.contains("rp_delq_sanitized_v2"))
+        assertTrue(assetHtml.contains("rp_delq_sanitized_v3"))
+        assertTrue(assetHtml.contains("dashboard-sync-parity-alert"))
         assertTrue(assetHtml.contains("Restore Cloud Invoices &amp; Sync"))
         assertTrue(assetHtml.contains("cloudConfirmedInvoicesCount"))
+        assertTrue(assetHtml.contains("lastCloudInvoicesCount"))
         assertTrue(assetHtml.contains("const st = String(d.status || \"PENDING\").trim().toUpperCase()"))
         assertTrue(assetHtml.contains("hiddenByDeleteCount"))
         assertTrue(assetHtml.contains("function scheduleCloudCooldownAutoResume("))
@@ -2039,7 +2042,39 @@ class DesktopWebAdminSyncTest {
 
     @Test
     fun `localWebAdminServer exposes cloudConfirmedInvoicesCount in api status without forcing stale deletes back`() = runBlocking {
+        val now = 1_766_800_000_000L
+        val tombInv = com.example.data.model.Invoice(
+            id = "inv_tomb_status_1",
+            invoiceNumber = "INV-TOMB-1",
+            customerId = "cust_1",
+            customerName = "Deleted Pool",
+            customerEmail = "del@example.com",
+            amount = 185.0,
+            issueDate = 1L,
+            dueDate = 2L,
+            status = "PAID",
+            lastModified = 1L
+        )
+        val activeInv = com.example.data.model.Invoice(
+            id = "inv_live_status_1",
+            invoiceNumber = "INV-LIVE-1",
+            customerId = "cust_2",
+            customerName = "Live Pool",
+            customerEmail = "live@example.com",
+            amount = 295.0,
+            issueDate = now,
+            dueDate = now + 86_400_000L,
+            status = "PAID",
+            lastModified = now
+        )
         val repo = com.example.data.repository.PoolRepository(app, db)
+        repo.awaitInitialization()
+        val baselineTotal = db.invoiceDao().getAllInvoicesDirect().size
+        db.invoiceDao().insertInvoice(tombInv)
+        db.invoiceDao().insertInvoice(activeInv)
+        BackupManager.recordDeletion(app, "invoices", tombInv.id, deletedAtMillis = now)
+        assertEquals(baselineTotal + 2, db.invoiceDao().getAllInvoicesDirect().size)
+
         val server = com.example.util.LocalWebAdminServer(app, db, repo)
         val state = server.start(preferredPort = 18845)
         try {
@@ -2051,8 +2086,12 @@ class DesktopWebAdminSyncTest {
             val statusJson = JSONObject(statusText)
             assertTrue(statusJson.getBoolean("ok"))
             assertTrue(statusJson.has("cloudConfirmedInvoicesCount"))
+            assertTrue(statusJson.has("lastCloudInvoicesCount"))
+            assertTrue(statusJson.has("lastCloudInvoicesAt"))
+            assertEquals(baselineTotal + 1, statusJson.getInt("invoicesCount"))
         } finally {
             server.stop()
+            repo.close()
         }
     }
 }

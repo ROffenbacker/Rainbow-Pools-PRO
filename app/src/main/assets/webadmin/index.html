@@ -2341,6 +2341,7 @@ SMS Alerts
 </div>
 <div id="dashboard-ops-pulse" class="exec-ops-pulse"></div>
 <div id="dashboard-fleet-briefing" class="dash-fleet-briefing-bar"></div>
+<div id="dashboard-sync-parity-alert" class="hidden" style="margin-bottom:14px;"></div>
 <div class="grid-5" id="dashboard-kpis"></div>
 <div class="grid-2" style="margin-top:18px;">
 <div class="card dash-panel-clickable" id="dash-card-weekly" role="button" tabindex="0" data-kpi-jump="routes" onclick="window.__handlePanelCardClick(event, 'routes', 'ALL')" title="Click card or any weekday to open Route Map">
@@ -4953,23 +4954,26 @@ ${bodyHtml}
     state.deletedTimestamps = loadDeletedTimestamps();
 
     (function sanitizeLocalDeleteQueuesOnStartup() {
-      const SANITIZE_MIGRATION_KEY = "rp_delq_sanitized_v2";
+      const SANITIZE_MIGRATION_KEY = "rp_delq_sanitized_v3";
       const MAX_STARTUP_STALE_MS = 48 * 60 * 60 * 1000;
+      const MAX_INVOICE_STARTUP_STALE_MS = 15 * 60 * 1000;
       const MAX_QUEUE_AGE_MS = 7 * 24 * 60 * 60 * 1000;
       const now = Date.now();
-      let firstTimeV2 = false;
+      let firstTimeV3 = false;
       try {
         if (!localStorage.getItem(SANITIZE_MIGRATION_KEY)) {
-          firstTimeV2 = true;
+          firstTimeV3 = true;
           localStorage.setItem(SANITIZE_MIGRATION_KEY, "1");
         }
       } catch {}
-      const ttl = firstTimeV2 ? MAX_STARTUP_STALE_MS : MAX_QUEUE_AGE_MS;
       let changedQ = false;
       let changedTs = false;
       Object.keys(state.deleted || {}).forEach(col => {
         const arr = state.deleted[col];
         if (!Array.isArray(arr) || arr.length === 0) return;
+        const ttl = firstTimeV3
+          ? (col === "invoices" ? MAX_INVOICE_STARTUP_STALE_MS : MAX_STARTUP_STALE_MS)
+          : MAX_QUEUE_AGE_MS;
         const tsMap = (state.deletedTimestamps && state.deletedTimestamps[col]) || {};
         const kept = arr.filter(raw => {
           const rawId = String(raw || "").trim();
@@ -5163,6 +5167,14 @@ ${bodyHtml}
       };
       if (typeof info.phoneCloudSignedIn === "boolean") {
         const phoneSyncTs = Number(info.phoneLastCloudSyncAt || 0);
+        const prevConfirmedInv = state.phoneCloud?.confirmedInvoicesCount ?? null;
+        const prevCloudInv = state.phoneCloud?.lastCloudInvoicesCount ?? null;
+        const nextConfirmedInv = (typeof info.cloudConfirmedInvoicesCount === "number")
+          ? info.cloudConfirmedInvoicesCount
+          : null;
+        const nextCloudInv = (typeof info.lastCloudInvoicesCount === "number" && info.lastCloudInvoicesCount >= 0)
+          ? info.lastCloudInvoicesCount
+          : null;
         state.phoneCloud = {
           signedIn: Boolean(info.phoneCloudSignedIn),
           email: String(info.phoneCloudEmail || ""),
@@ -5173,12 +5185,16 @@ ${bodyHtml}
           online: info.phoneCloudOnline !== false,
           message: String(info.phoneCloudMessage || ""),
           autoSyncEnabled: info.autoCloudSyncEnabled !== false,
-          confirmedInvoicesCount: (typeof info.cloudConfirmedInvoicesCount === "number")
-            ? info.cloudConfirmedInvoicesCount
-            : null
+          confirmedInvoicesCount: nextConfirmedInv,
+          lastCloudInvoicesCount: nextCloudInv,
+          lastCloudInvoicesAt: Number(info.lastCloudInvoicesAt || 0)
         };
         if (phoneSyncTs > (Number(state.lastCloudSyncAt) || 0)) {
           state.lastCloudSyncAt = phoneSyncTs;
+        }
+        if (state.activeTab === "dashboard" && typeof renderDashboard === "function" &&
+            (prevConfirmedInv !== nextConfirmedInv || prevCloudInv !== nextCloudInv)) {
+          renderDashboard();
         }
       }
       if (typeof renderLocalSslCard === "function") renderLocalSslCard();
@@ -7074,7 +7090,12 @@ ${bodyHtml}
       if (!id) return false;
       const tombstones = tombstonesOverride || state.phoneTombstones || {};
       const safe = sanitizeFirestoreId(id, "doc");
-      return Boolean(tombstones[`${colName}:${id}`] || tombstones[`${colName}:${safe}`]);
+      return Boolean(
+        tombstones[`${colName}:${id}`] ||
+        tombstones[`${colName}:${safe}`] ||
+        tombstones[`${colName}_${id}`] ||
+        tombstones[`${colName}_${safe}`]
+      );
     }
 
     const SEEDED_TS_THRESHOLD = 1000;
@@ -7801,6 +7822,9 @@ ${bodyHtml}
           const incoming = mapped
             .filter(item => !isItemHiddenByDeletion(deleteKey, item.id, getRecordTimestamp(item, editCol)));
           const hiddenByDeleteCount = mapped.length - incoming.length;
+          const prevMeta = state.cloudCollectionMeta?.[key];
+          const prevHiddenByDeleteCount = Number(prevMeta?.hiddenByDeleteCount || 0);
+          const prevCloudMetaCount = prevMeta?.count;
           state.cloudCollectionMeta[key] = {
             count: snap.size,
             hiddenByDeleteCount,
@@ -7914,6 +7938,19 @@ ${bodyHtml}
             }
             if (key === "invoices" || key === "customers") {
               scheduleInvoiceIntegrityCheck();
+            }
+          } else if (key === "invoices" && (
+            hiddenByDeleteCount > 0 ||
+            prevHiddenByDeleteCount !== hiddenByDeleteCount ||
+            prevCloudMetaCount !== snap.size ||
+            snap.size !== state[key].length
+          )) {
+            updateCountsAndHeader();
+            if (state.activeTab === "dashboard" && typeof renderDashboard === "function") {
+              renderDashboard();
+            }
+            if (state.activeTab === "invoices" && typeof renderInvoices === "function") {
+              renderInvoices();
             }
           }
         }, err => {
@@ -10546,6 +10583,60 @@ ${bodyHtml}
         </div>
       `;
       setHtmlIfChanged(document.getElementById("dashboard-fleet-briefing"), briefingHtml);
+
+      const dashParityEl = document.getElementById("dashboard-sync-parity-alert");
+      if (dashParityEl) {
+        const invMeta = state.cloudCollectionMeta?.invoices || null;
+        const hiddenInvByDel = Number(invMeta?.hiddenByDeleteCount || 0);
+        const cloudServerInvCount = (invMeta && invMeta.fromServer && Number.isFinite(invMeta.count))
+          ? Number(invMeta.count)
+          : null;
+        const phoneConfirmedInvCount = (typeof state.phoneCloud?.confirmedInvoicesCount === "number" && state.phoneCloud.confirmedInvoicesCount >= 0)
+          ? state.phoneCloud.confirmedInvoicesCount
+          : null;
+        const phoneObservedCloudInvCount = (typeof state.phoneCloud?.lastCloudInvoicesCount === "number" && state.phoneCloud.lastCloudInvoicesCount >= 0)
+          ? state.phoneCloud.lastCloudInvoicesCount
+          : null;
+        const effectivePhoneCloudInv = phoneObservedCloudInvCount ?? phoneConfirmedInvCount;
+        const browserInvCount = state.invoices.length;
+        const hasCloudServerMismatch = cloudServerInvCount !== null && cloudServerInvCount !== browserInvCount;
+        const hasPhoneRelayMismatch = Boolean(state.localServer && state.phoneCloud?.signedIn && (
+          (phoneObservedCloudInvCount !== null && phoneObservedCloudInvCount !== browserInvCount) ||
+          (phoneConfirmedInvCount !== null && phoneConfirmedInvCount !== browserInvCount)
+        ));
+        if (hiddenInvByDel > 0 || hasCloudServerMismatch || hasPhoneRelayMismatch) {
+          const cloudCountLabel = cloudServerInvCount !== null
+            ? String(cloudServerInvCount)
+            : (effectivePhoneCloudInv !== null ? String(effectivePhoneCloudInv) : "—");
+          const phoneConfirmedLabel = phoneConfirmedInvCount !== null ? String(phoneConfirmedInvCount) : "—";
+          const reasonText = hiddenInvByDel > 0
+            ? `${hiddenInvByDel} cloud invoice(s) are currently suppressed by a local browser delete filter.`
+            : (hasPhoneRelayMismatch
+              ? `Phone invoice count (${browserInvCount}) differs from Firestore Cloud (${cloudCountLabel}).`
+              : `Browser invoice count (${browserInvCount}) differs from Cloud Server (${cloudCountLabel}).`);
+          dashParityEl.classList.remove("hidden");
+          setHtmlIfChanged(dashParityEl, `
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;border-radius:12px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.42);font-size:12.5px;">
+              <div>
+                <div style="font-weight:800;color:#fbbf24;">&#9888; Invoice Sync Parity Notice — ${esc(reasonText)}</div>
+                <div style="margin-top:3px;color:var(--slate-300);font-size:11.5px;">
+                  This Browser: <strong>${browserInvCount}</strong> &bull;
+                  Cloud Server: <strong>${esc(cloudCountLabel)}</strong> &bull;
+                  Hidden by Delete Filter: <strong>${hiddenInvByDel}</strong> &bull;
+                  Phone Confirmed: <strong>${esc(phoneConfirmedLabel)}</strong>
+                </div>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                <button type="button" class="btn btn-xs btn-primary" onclick="clearStaleLocalDeleteFiltersAndResync()">Clear Delete Filters &amp; Refresh Cloud</button>
+                ${state.localServer ? `<button type="button" class="btn btn-xs btn-cyan" onclick="triggerPhoneCloudSyncNow(true)">Sync Phone &harr; Cloud Now</button>` : ""}
+              </div>
+            </div>
+          `);
+        } else {
+          dashParityEl.classList.add("hidden");
+          setHtmlIfChanged(dashParityEl, "");
+        }
+      }
 
       const nextKpisHtml = `
         <div class="kpi-card kpi-clickable" role="button" tabindex="0" data-kpi-jump="customers" onclick="window.__jumpFromKpi('customers','ACTIVE')" title="Click to open Active Pool Accounts">
@@ -27141,7 +27232,11 @@ online: data.phoneCloudOnline !== false,
 message: String(data.phoneCloudMessage || (hasWarning ? "Cloud sync partial warning" : "Synced with Firebase Cloud")),
 confirmedInvoicesCount: (typeof data.cloudConfirmedInvoicesCount === "number")
   ? data.cloudConfirmedInvoicesCount
-  : (state.phoneCloud?.confirmedInvoicesCount ?? null)
+  : (state.phoneCloud?.confirmedInvoicesCount ?? null),
+lastCloudInvoicesCount: (typeof data.lastCloudInvoicesCount === "number" && data.lastCloudInvoicesCount >= 0)
+  ? data.lastCloudInvoicesCount
+  : (state.phoneCloud?.lastCloudInvoicesCount ?? null),
+lastCloudInvoicesAt: Number(data.lastCloudInvoicesAt || state.phoneCloud?.lastCloudInvoicesAt || 0)
 };
 if (syncedTs > 0 && !hasWarning) {
 state.lastCloudSyncAt = Math.max(Number(state.lastCloudSyncAt) || 0, syncedTs);
@@ -27152,6 +27247,9 @@ state.lastCloudSyncError = String(data.error || state.phoneCloud.message || "Som
 }
 await pullFromPhoneServer(false).catch(() => {});
 renderCloudTelemetryCard();
+if (state.activeTab === "dashboard" && typeof renderDashboard === "function") {
+renderDashboard();
+}
 updateCountsAndHeader();
 if (notify) {
 if (hasWarning) {

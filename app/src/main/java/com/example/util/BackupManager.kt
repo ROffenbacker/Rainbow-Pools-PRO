@@ -50,6 +50,37 @@ object BackupManager {
     private fun tombstoneKey(collection: String, id: String): String =
         "del_${collection.trim()}_${id.trim()}"
 
+    private val KNOWN_TOMBSTONE_COLLECTIONS = listOf(
+        "water_chemistry_readings",
+        "pool_equipment",
+        "bodies_of_water",
+        "service_reports",
+        "route_stops",
+        "work_orders",
+        "route_notes",
+        "customers",
+        "invoices",
+        "chemicals",
+        "technicians",
+        "reports"
+    )
+
+    internal fun parseTombstonePrefKey(prefKey: String): Pair<String, String>? {
+        if (!prefKey.startsWith("del_")) return null
+        val rest = prefKey.removePrefix("del_")
+        for (col in KNOWN_TOMBSTONE_COLLECTIONS) {
+            val prefix = "${col}_"
+            if (rest.startsWith(prefix)) {
+                val id = rest.removePrefix(prefix).trim()
+                if (id.isNotEmpty()) {
+                    val canonicalCol = if (col == "reports") "service_reports" else col
+                    return canonicalCol to id
+                }
+            }
+        }
+        return null
+    }
+
     fun getRevision(context: Context): Long {
         val prefs = context.getSharedPreferences(TOMBSTONE_PREFS, Context.MODE_PRIVATE)
         val stored = prefs.getLong(KEY_SERVER_REVISION, 0L)
@@ -365,6 +396,9 @@ object BackupManager {
                     // Customers
                     val custArray = JSONArray()
                     for (c in customers) {
+                        if (SyncTimestampPolicy.isDeletedByTombstone(getDeletedTimestamp(context, "customers", c.id), c.lastModified)) {
+                            continue
+                        }
                         custArray.put(JSONObject().apply {
                             put("id", c.id)
                             put("tenantId", c.tenantId)
@@ -397,6 +431,9 @@ object BackupManager {
                     // Bodies of Water (Residential & Commercial multi-body accounts)
                     val bodiesArray = JSONArray()
                     for (b in bodiesOfWater) {
+                        if (SyncTimestampPolicy.isDeletedByTombstone(getDeletedTimestamp(context, "bodies_of_water", b.id), b.lastModified)) {
+                            continue
+                        }
                         bodiesArray.put(JSONObject().apply {
                             put("id", b.id)
                             put("tenantId", b.tenantId)
@@ -419,6 +456,9 @@ object BackupManager {
                     // Pool Equipment (Digital Equipment Profiles)
                     val equipArray = JSONArray()
                     for (eq in poolEquipment) {
+                        if (SyncTimestampPolicy.isDeletedByTombstone(getDeletedTimestamp(context, "pool_equipment", eq.id), eq.lastModified)) {
+                            continue
+                        }
                         equipArray.put(JSONObject().apply {
                             put("id", eq.id)
                             put("tenantId", eq.tenantId)
@@ -445,6 +485,10 @@ object BackupManager {
                     // Reports
                     val repArray = JSONArray()
                     for (r in reports) {
+                        val repTs = maxOf(r.lastModified, r.serviceTimestamp)
+                        if (SyncTimestampPolicy.isDeletedByTombstone(getDeletedTimestamp(context, "service_reports", r.id), repTs)) {
+                            continue
+                        }
                         repArray.put(JSONObject().apply {
                             put("id", r.id)
                             put("tenantId", r.tenantId)
@@ -498,6 +542,9 @@ object BackupManager {
                     // Invoices
                     val invArray = JSONArray()
                     for (i in invoices) {
+                        if (SyncTimestampPolicy.isDeletedByTombstone(getDeletedTimestamp(context, "invoices", i.id), i.lastModified)) {
+                            continue
+                        }
                         invArray.put(JSONObject().apply {
                             put("id", i.id)
                             put("tenantId", i.tenantId)
@@ -522,6 +569,9 @@ object BackupManager {
                     // Chemicals
                     val chemArray = JSONArray()
                     for (ch in chemicals) {
+                        if (SyncTimestampPolicy.isDeletedByTombstone(getDeletedTimestamp(context, "chemicals", ch.id), ch.lastRestocked)) {
+                            continue
+                        }
                         chemArray.put(JSONObject().apply {
                             put("id", ch.id)
                             put("tenantId", ch.tenantId)
@@ -540,6 +590,9 @@ object BackupManager {
                     // Technicians
                     val techArray = JSONArray()
                     for (t in technicians) {
+                        if (SyncTimestampPolicy.isDeletedByTombstone(getDeletedTimestamp(context, "technicians", t.id), t.lastModified)) {
+                            continue
+                        }
                         techArray.put(JSONObject().apply {
                             put("id", t.id)
                             put("tenantId", t.tenantId)
@@ -562,6 +615,9 @@ object BackupManager {
                     // Route Stops
                     val stopsArray = JSONArray()
                     for (s in routeStops) {
+                        if (SyncTimestampPolicy.isDeletedByTombstone(getDeletedTimestamp(context, "route_stops", s.id), s.lastModified)) {
+                            continue
+                        }
                         stopsArray.put(JSONObject().apply {
                             put("id", s.id)
                             put("tenantId", s.tenantId)
@@ -600,6 +656,10 @@ object BackupManager {
                     // Standalone Water Chemistry Readings
                     val waterArray = JSONArray()
                     for (w in waterReadings) {
+                        val waterTs = maxOf(w.lastModified, w.updatedAtMillis, w.createdAtMillis)
+                        if (SyncTimestampPolicy.isDeletedByTombstone(getDeletedTimestamp(context, "water_chemistry_readings", w.id), waterTs)) {
+                            continue
+                        }
                         waterArray.put(JSONObject().apply {
                             put("id", w.id)
                             put("tenantId", w.tenantId)
@@ -681,7 +741,16 @@ object BackupManager {
                     val deletedTombstones = JSONObject()
                     for ((k, v) in tombstonePrefs.all) {
                         if (k.startsWith("del_") && v is Long && v > 0L) {
-                            deletedTombstones.put(k.removePrefix("del_"), v)
+                            val parsed = parseTombstonePrefKey(k)
+                            if (parsed != null) {
+                                val (colName, docId) = parsed
+                                deletedTombstones.put("$colName:$docId", v)
+                                if (colName == "service_reports") {
+                                    deletedTombstones.put("reports:$docId", v)
+                                }
+                            } else {
+                                deletedTombstones.put(k.removePrefix("del_"), v)
+                            }
                         }
                     }
                     put("deleted_tombstones", deletedTombstones)
@@ -809,7 +878,7 @@ object BackupManager {
                         if (id.isEmpty()) continue
                         val incomingMod = obj.optLong("lastModified", 0L)
                         val delTs = getDeletedTimestamp(context, "invoices", id)
-                        if (delTs > 0L && (incomingMod <= 0L || delTs >= incomingMod)) continue
+                        if (SyncTimestampPolicy.isDeletedByTombstone(delTs, incomingMod)) continue
 
                         val parsedIssue = obj.optLong("issueDate", 0L).takeIf { it > 0L }
                             ?: obj.optLong("issuedTimestamp", 0L).takeIf { it > 0L }

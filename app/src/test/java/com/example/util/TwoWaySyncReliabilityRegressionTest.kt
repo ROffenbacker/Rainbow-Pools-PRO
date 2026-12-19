@@ -514,4 +514,66 @@ class TwoWaySyncReliabilityRegressionTest {
             freshDb.close()
         }
     }
+
+    @Test
+    fun buildSnapshotJson_excludesTombstonedInvoicesAndEmitsColonTombstones() = runBlocking {
+        val now = 1_766_700_000_000L
+        val seededTombstonedInv = Invoice(
+            id = "inv_1001",
+            tenantId = TenantConstants.FOUNDING_TENANT_ID,
+            invoiceNumber = "INV-2026-1001",
+            customerId = "cust_1",
+            customerName = "Sample Pool",
+            customerEmail = "sample@example.com",
+            amount = 185.0,
+            issueDate = 1L,
+            dueDate = 2L,
+            status = "PAID",
+            syncStatus = SyncStatus.SYNCED,
+            lastModified = 1L
+        )
+        val liveInv = Invoice(
+            id = "inv_live_200",
+            tenantId = TenantConstants.FOUNDING_TENANT_ID,
+            invoiceNumber = "INV-2026-200",
+            customerId = "cust_2",
+            customerName = "Real Pool",
+            customerEmail = "real@example.com",
+            amount = 295.0,
+            issueDate = now,
+            dueDate = now + 14L * 86_400_000L,
+            status = "PAID",
+            syncStatus = SyncStatus.SYNCED,
+            lastModified = now
+        )
+        db.invoiceDao().insertInvoice(seededTombstonedInv)
+        db.invoiceDao().insertInvoice(liveInv)
+
+        BackupManager.recordDeletion(context, "invoices", seededTombstonedInv.id, deletedAtMillis = now)
+        BackupManager.recordDeletion(context, "reports", "rep_del_9", deletedAtMillis = now)
+
+        val snapshot = BackupManager.buildSnapshotJson(context, db)
+        val invArr = snapshot.getJSONArray("invoices")
+        val exportedIds = (0 until invArr.length()).map { invArr.getJSONObject(it).getString("id") }
+        assertEquals(listOf("inv_live_200"), exportedIds)
+
+        val tombstones = snapshot.getJSONObject("deleted_tombstones")
+        assertTrue(tombstones.optLong("invoices:inv_1001", 0L) >= now)
+        assertTrue(tombstones.optLong("service_reports:rep_del_9", 0L) >= now)
+        assertTrue(tombstones.optLong("reports:rep_del_9", 0L) >= now)
+
+        assertTrue(
+            SyncTimestampPolicy.isDeletedByTombstone(
+                deletedAtMillis = BackupManager.getDeletedTimestamp(context, "invoices", "inv_1001"),
+                incomingTimestampMillis = seededTombstonedInv.lastModified
+            )
+        )
+        assertFalse(
+            SyncTimestampPolicy.shouldPushLocalToRemote(
+                localTs = seededTombstonedInv.lastModified,
+                remoteTs = null,
+                localUnsynced = false
+            )
+        )
+    }
 }
