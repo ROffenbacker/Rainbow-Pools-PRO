@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,6 +16,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.FactCheck
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Paid
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,20 +38,30 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.QaReviewStatus
 import com.example.data.model.WorkOrder
 import com.example.ui.MainViewModel
+import com.example.ui.NavigationDestination
 import com.example.ui.components.AiGatewayAndFlagsTabContent
+import com.example.ui.components.ElevateEnterpriseCard
+import com.example.ui.components.ElevateKpiTile
+import com.example.ui.components.ElevateSectionHeader
+import com.example.ui.components.ElevateStatusTone
+import com.example.ui.components.ElevateTokens
 import com.example.ui.components.EnterpriseControlCenterTab
 import com.example.ui.components.EstimatingPortfolioScorecardCard
 import com.example.ui.components.ExecutiveBiDashboardTab
 import com.example.ui.components.JobActualProfitabilityDialog
+import com.example.ui.components.OfflineSyncBanner
 import com.example.ui.components.OperationalAutomationTabContent
 import com.example.ui.components.ServiceQaTabContent
+import com.example.util.EnterpriseControlCenterEngine
 import com.example.util.IntelligentEstimatingEngine
 import com.example.util.PlatformFeatureFlag
 
@@ -61,6 +77,7 @@ import com.example.util.PlatformFeatureFlag
 fun ExecutiveOperationsHubScreen(
     viewModel: MainViewModel,
     onNavigateBack: () -> Unit,
+    onNavigateToDestination: ((NavigationDestination) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     BackHandler { onNavigateBack() }
@@ -77,7 +94,7 @@ fun ExecutiveOperationsHubScreen(
     val aiPolicy by viewModel.aiGatewayPolicy.collectAsStateWithLifecycle()
     val aiUsage by viewModel.aiGatewayUsage.collectAsStateWithLifecycle()
 
-    // Live reactive inputs for the Enterprise Control Center snapshot
+    // Live reactive inputs for the Enterprise Control Center snapshot & Executive Command Strip
     val refreshTick by viewModel.controlCenterRefreshTick.collectAsStateWithLifecycle()
     val syncInfo by viewModel.syncInfo.collectAsStateWithLifecycle()
     val localServerState by viewModel.localWebServerState.collectAsStateWithLifecycle()
@@ -85,8 +102,33 @@ fun ExecutiveOperationsHubScreen(
     val tenantProfile by viewModel.activeTenantProfile.collectAsStateWithLifecycle()
     val upgradesState by viewModel.platformUpgradesState.collectAsStateWithLifecycle()
     val lastBackupMessage by viewModel.lastBackupMessage.collectAsStateWithLifecycle()
+    val allCustomers by viewModel.allCustomers.collectAsStateWithLifecycle()
+    val allChemicals by viewModel.chemicalInventory.collectAsStateWithLifecycle()
     val allWorkOrders by viewModel.allWorkOrders.collectAsStateWithLifecycle()
     val allInvoices by viewModel.allInvoices.collectAsStateWithLifecycle()
+
+    val activeCustomersCount = remember(allCustomers) {
+        allCustomers.count { it.isActive }
+    }
+    val activeRepairsCount = remember(allWorkOrders) {
+        allWorkOrders.count { it.matchesStatusFilter("ACTIVE") }
+    }
+    val lowChemCount = remember(allChemicals) {
+        allChemicals.count { it.quantity <= it.reorderThreshold }
+    }
+    val unpaidInvoicesCount = remember(allInvoices) {
+        allInvoices.count { !it.status.equals("PAID", ignoreCase = true) }
+    }
+    val overdueInvoicesCount = remember(allInvoices) {
+        val now = System.currentTimeMillis()
+        allInvoices.count { inv ->
+            inv.status.equals("OVERDUE", ignoreCase = true) ||
+                (!inv.status.equals("PAID", ignoreCase = true) && inv.dueDate in 1 until now)
+        }
+    }
+    val pendingQaCount = remember(qaReviews) {
+        qaReviews.count { it.reviewStatus == QaReviewStatus.PENDING_REVIEW || it.reviewStatus == QaReviewStatus.FOLLOW_UP_NEEDED }
+    }
 
     val estimatingPortfolioSummary = remember(allWorkOrders, allInvoices) {
         IntelligentEstimatingEngine.calculatePortfolioVariance(allWorkOrders, allInvoices)
@@ -183,6 +225,102 @@ fun ExecutiveOperationsHubScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
+                OfflineSyncBanner(
+                    syncInfo = syncInfo,
+                    onSyncNow = { viewModel.backupAllDataToCloud(forceFullSync = false) }
+                )
+            }
+
+            if (onNavigateToDestination != null) {
+                item {
+                    ElevateEnterpriseCard(
+                        contentPadding = PaddingValues(14.dp),
+                        modifier = Modifier.testTag("exec_live_ops_strip")
+                    ) {
+                        ElevateSectionHeader(
+                            title = "Live Operations Command",
+                            subtitle = "Tap any metric to jump straight into that live workflow",
+                            badgeLabel = if (overdueInvoicesCount > 0 || lowChemCount > 0) "Attention" else "On Track",
+                            badgeTone = if (overdueInvoicesCount > 0 || lowChemCount > 0) ElevateStatusTone.WARNING else ElevateStatusTone.SUCCESS
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ElevateKpiTile(
+                                label = "Pools",
+                                value = "$activeCustomersCount",
+                                supportingText = "${allCustomers.size} total",
+                                tone = ElevateStatusTone.INFO,
+                                icon = Icons.Default.Group,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(ElevateTokens.TileRadius))
+                                    .clickable { onNavigateToDestination(NavigationDestination.CUSTOMERS) }
+                                    .testTag("exec_kpi_pools")
+                            )
+                            ElevateKpiTile(
+                                label = "Repairs",
+                                value = "$activeRepairsCount",
+                                supportingText = "Active queue",
+                                tone = if (activeRepairsCount > 0) ElevateStatusTone.WARNING else ElevateStatusTone.SUCCESS,
+                                icon = Icons.Default.Build,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(ElevateTokens.TileRadius))
+                                    .clickable {
+                                        viewModel.setRepairsStatusFilter("ACTIVE")
+                                        onNavigateToDestination(NavigationDestination.ADMIN_ROUTES)
+                                    }
+                                    .testTag("exec_kpi_repairs")
+                            )
+                            ElevateKpiTile(
+                                label = "Unpaid AR",
+                                value = "$unpaidInvoicesCount",
+                                supportingText = if (overdueInvoicesCount > 0) "$overdueInvoicesCount overdue" else "All current",
+                                tone = if (overdueInvoicesCount > 0) ElevateStatusTone.CRITICAL else if (unpaidInvoicesCount > 0) ElevateStatusTone.WARNING else ElevateStatusTone.SUCCESS,
+                                icon = Icons.Default.Paid,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(ElevateTokens.TileRadius))
+                                    .clickable { onNavigateToDestination(NavigationDestination.INVOICES) }
+                                    .testTag("exec_kpi_invoices")
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ElevateKpiTile(
+                                label = "Low Chem",
+                                value = "$lowChemCount",
+                                supportingText = if (lowChemCount > 0) "Reorder soon" else "Stock healthy",
+                                tone = if (lowChemCount > 0) ElevateStatusTone.WARNING else ElevateStatusTone.SUCCESS,
+                                icon = Icons.Default.Science,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(ElevateTokens.TileRadius))
+                                    .clickable { onNavigateToDestination(NavigationDestination.CHEMICALS) }
+                                    .testTag("exec_kpi_chemicals")
+                            )
+                            ElevateKpiTile(
+                                label = "QA Review",
+                                value = "$pendingQaCount",
+                                supportingText = if (pendingQaCount > 0) "Open items" else "Queue clear",
+                                tone = if (pendingQaCount > 0) ElevateStatusTone.INFO else ElevateStatusTone.SUCCESS,
+                                icon = Icons.Default.FactCheck,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(ElevateTokens.TileRadius))
+                                    .clickable { selectedTab = 2 }
+                                    .testTag("exec_kpi_qa")
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
                 when (selectedTab) {
                     0 -> {
                         if (featureFlags.isEnabled(PlatformFeatureFlag.PHASE4_ENTERPRISE_CONTROL_CENTER)) {
@@ -202,7 +340,10 @@ fun ExecutiveOperationsHubScreen(
                                 onSwitchTenant = { tid -> viewModel.switchActiveTenant(tid) },
                                 onOpenAutomationTab = { selectedTab = 3 },
                                 onOpenAiTab = { selectedTab = 4 },
-                                onOpenIntegrationsSuite = { viewModel.openEnterpriseSuite(4) }
+                                onOpenIntegrationsSuite = { viewModel.openEnterpriseSuite(4) },
+                                onExportDiagnostics = {
+                                    EnterpriseControlCenterEngine.shareSafeDiagnosticReport(context, controlCenterSnapshot)
+                                }
                             )
                         } else {
                             ModuleDisabledNotice("Phase 4 — Enterprise Control Center")
@@ -217,6 +358,9 @@ fun ExecutiveOperationsHubScreen(
                                     onUpdateConfig = { viewModel.updateBiFinancialConfig(it) },
                                     onApplyRecommendedPrice = { customerId, rate ->
                                         viewModel.updateCustomerMonthlyRate(customerId, rate)
+                                    },
+                                    onOpenInvoices = onNavigateToDestination?.let { nav ->
+                                        { nav(NavigationDestination.INVOICES) }
                                     }
                                 )
                                 EstimatingPortfolioScorecardCard(

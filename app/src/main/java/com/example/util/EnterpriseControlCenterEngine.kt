@@ -1,6 +1,7 @@
 package com.example.util
 
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.example.BuildConfig
@@ -14,6 +15,8 @@ import com.example.data.model.TenantMembership
 import com.example.data.model.TenantProfile
 import com.example.data.model.TenantRole
 import com.example.data.repository.SyncInfo
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 
 enum class HealthSeverity(val label: String) {
@@ -519,5 +522,121 @@ object EnterpriseControlCenterEngine {
             }
             hasInternet to label
         }.getOrDefault(fallbackOnline to if (fallbackOnline) "Online" else "Offline")
+    }
+
+    /**
+     * Generates a strictly redacted diagnostic JSON snapshot suitable for troubleshooting or
+     * support sharing. Never includes emails, Firebase UIDs, LAN tokens, cert fingerprints,
+     * passwords, API keys, or customer PII.
+     */
+    fun buildSafeDiagnosticReportJson(snapshot: EnterpriseControlCenterSnapshot): String {
+        val root = JSONObject()
+        root.put("schema", "project_elevate_safe_diagnostics_v1")
+        root.put("generatedAtMillis", snapshot.generatedAtMillis)
+        root.put("redactionPolicy", "No emails, UIDs, passwords, tokens, API keys, fingerprints, or customer PII")
+
+        root.put(
+            "systemHealth",
+            JSONObject()
+                .put("appVersionName", snapshot.systemHealth.appVersionName)
+                .put("appVersionCode", snapshot.systemHealth.appVersionCode)
+                .put("overallSeverity", snapshot.systemHealth.overallSeverity.name)
+                .put("heapUsedMb", snapshot.systemHealth.heapUsedMb)
+                .put("heapMaxMb", snapshot.systemHealth.heapMaxMb)
+                .put("heapUsagePercent", snapshot.systemHealth.heapUsagePercent)
+                .put("roomDbSizeKb", snapshot.systemHealth.roomDbSizeKb)
+                .put("totalRoomRecords", snapshot.systemHealth.totalRoomRecords)
+                .put("customersCount", snapshot.systemHealth.customersCount)
+                .put("reportsCount", snapshot.systemHealth.reportsCount)
+                .put("invoicesCount", snapshot.systemHealth.invoicesCount)
+                .put("equipmentCount", snapshot.systemHealth.equipmentCount)
+                .put("workOrdersCount", snapshot.systemHealth.workOrdersCount)
+                .put("networkConnected", snapshot.systemHealth.isNetworkConnected)
+                .put("networkTransport", snapshot.systemHealth.networkTransportLabel)
+                .put("localServerRunning", snapshot.systemHealth.localServerRunning)
+                .put("localServerRequestsServed", snapshot.systemHealth.localServerRequestsServed)
+                .put(
+                    "probes",
+                    JSONArray().apply {
+                        snapshot.systemHealth.probes.forEach { probe ->
+                            put(
+                                JSONObject()
+                                    .put("id", probe.id)
+                                    .put("severity", probe.severity.name)
+                                    .put("measuredAtMillis", probe.measuredAtMillis)
+                            )
+                        }
+                    }
+                )
+        )
+
+        root.put(
+            "syncAndConnectivity",
+            JSONObject()
+                .put("isOnline", snapshot.syncInfo.isOnline)
+                .put("isSyncing", snapshot.syncInfo.isSyncing)
+                .put("pendingCount", snapshot.syncInfo.pendingCount)
+                .put("pendingReportsCount", snapshot.syncInfo.pendingReportsCount)
+                .put("pendingReadingsCount", snapshot.syncInfo.pendingReadingsCount)
+                .put("pendingPhotosCount", snapshot.syncInfo.pendingPhotosCount)
+                .put("pendingStopsCount", snapshot.syncInfo.pendingStopsCount)
+                .put("pendingEmailsCount", snapshot.syncInfo.pendingEmailsCount)
+                .put("cachedDispatchStopsCount", snapshot.syncInfo.cachedDispatchStopsCount)
+                .put("lastSyncTimestamp", snapshot.syncInfo.lastSyncTimestamp)
+                .put("localAutoBackupExists", snapshot.backupDr.localAutoBackupExists)
+                .put("localAutoBackupSizeKb", snapshot.backupDr.localAutoBackupSizeKb)
+                .put("localAutoBackupTimestamp", snapshot.backupDr.localAutoBackupTimestamp)
+                .put("localRevision", snapshot.backupDr.localRevision)
+                .put("drReadinessSeverity", snapshot.backupDr.drReadinessSeverity.name)
+        )
+
+        root.put(
+            "securityPosture",
+            JSONObject()
+                .put("firebaseSignedIn", snapshot.securityPosture.firebaseSignedIn)
+                .put("activeRole", snapshot.securityPosture.activeTenantRole.name)
+                .put("biometricLockEnabled", snapshot.securityPosture.biometricLockEnabled)
+                .put("hasCustomMasterPin", snapshot.securityPosture.hasCustomMasterPin)
+                .put("lanSslEnabled", snapshot.securityPosture.lanSslEnabled)
+                .put("lanTokenProtected", snapshot.securityPosture.lanTokenProtected)
+                .put("activeTeamCount", snapshot.securityPosture.activeTeamCount)
+                .put("pendingInviteCount", snapshot.securityPosture.pendingInviteCount)
+                .put("securityScorePercent", snapshot.securityPosture.securityScorePercent)
+        )
+
+        root.put(
+            "operations",
+            JSONObject()
+                .put("releaseChannel", snapshot.featureFlags.releaseChannel.name)
+                .put("enabledFlagsCount", snapshot.featureFlags.enabledCount())
+                .put("totalFlagsCount", PlatformFeatureFlag.entries.size)
+                .put("automationEnabledRules", snapshot.automationHealth.enabledRules)
+                .put("automationAwaitingApproval", snapshot.automationHealth.awaitingApprovalCount)
+                .put("automationFailed", snapshot.automationHealth.failedCount)
+                .put("integrationsConnected", snapshot.integrationHealth.connectedCount)
+                .put("integrationsAttention", snapshot.integrationHealth.attentionCount)
+                .put("aiTodayCalls", snapshot.aiUsage.todayCalls)
+                .put("aiDailyCallLimit", snapshot.aiPolicy.dailyCallLimit)
+                .put("tenantSubscriptionTier", snapshot.tenantGovernance.subscriptionTier)
+                .put("tenantSubscriptionStatus", snapshot.tenantGovernance.subscriptionStatus)
+                .put("tenantActiveCustomers", snapshot.tenantGovernance.activeCustomers)
+                .put("tenantActiveTechnicians", snapshot.tenantGovernance.activeTechnicians)
+        )
+
+        return root.toString(2)
+    }
+
+    fun shareSafeDiagnosticReport(context: Context, snapshot: EnterpriseControlCenterSnapshot) {
+        val json = buildSafeDiagnosticReportJson(snapshot)
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Safe System Diagnostics v${snapshot.systemHealth.appVersionName}")
+            putExtra(Intent.EXTRA_TEXT, json)
+        }
+        val chooser = Intent.createChooser(sendIntent, "Share Safe Diagnostics")
+        if (context !is android.app.Activity) {
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(chooser) }
     }
 }

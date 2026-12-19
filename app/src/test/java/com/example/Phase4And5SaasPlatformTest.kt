@@ -218,4 +218,72 @@ class Phase4And5SaasPlatformTest {
         assertTrue(CredentialHasher.verifyPin("4821", upgraded))
         assertFalse(CredentialHasher.verifyPin("9999", upgraded))
     }
+
+    @Test
+    fun `EnterpriseControlCenterEngine buildSafeDiagnosticReportJson redacts secrets emails UIDs and tokens`() {
+        val secretEmail = "owner-private@rainbowpoolstest.com"
+        val secretUid = "uid_super_secret_987654321"
+        val secretToken = "lan_bearer_token_ABCDEF123456"
+        val secretPin = "9876"
+        val secretFingerprint = "AA:BB:CC:DD:EE:FF:11:22"
+
+        val snapshot = com.example.util.EnterpriseControlCenterEngine.buildSnapshot(
+            context = context,
+            customersCount = 13,
+            activeCustomersCount = 13,
+            reportsCount = 22,
+            invoicesCount = 2,
+            equipmentCount = 9,
+            workOrdersCount = 3,
+            activeTechniciansCount = 2,
+            syncInfo = com.example.data.repository.SyncInfo(
+                isOnline = true,
+                pendingCount = 0,
+                lastSyncTimestamp = 1_766_900_000_000L
+            ),
+            stripeConfig = com.example.data.model.StripeConfig(masterPin = secretPin),
+            localWebServerState = com.example.util.LocalWebServerState(
+                isRunning = true,
+                securityToken = secretToken,
+                certFingerprintSha256 = secretFingerprint,
+                sslEnabled = true
+            ),
+            aiPolicy = com.example.util.AiGatewayPolicyConfig(),
+            aiUsage = com.example.util.AiGatewayUsageSummary(),
+            automationRules = emptyList(),
+            automationExecutions = emptyList(),
+            automationScheduleIntervalHours = 12,
+            integrations = emptyList(),
+            featureFlags = com.example.util.FeatureFlagSnapshot(
+                tenantId = TenantProfile.foundingDefault().id,
+                flags = emptyMap()
+            ),
+            activeTenantProfile = TenantProfile.foundingDefault(),
+            activeTenantRole = com.example.data.model.TenantRole.COMPANY_OWNER,
+            memberships = emptyList(),
+            pendingInviteCount = 0,
+            foundingTenantPathEnabled = false,
+            foundingDualWriteEnabled = false,
+            firebaseSignedIn = true,
+            signedInEmail = secretEmail,
+            signedInUid = secretUid,
+            lastBackupMessage = "OK"
+        )
+
+        val jsonText = com.example.util.EnterpriseControlCenterEngine.buildSafeDiagnosticReportJson(snapshot)
+        val parsed = org.json.JSONObject(jsonText)
+        assertEquals("project_elevate_safe_diagnostics_v1", parsed.getString("schema"))
+        assertEquals(13, parsed.getJSONObject("systemHealth").getInt("customersCount"))
+        assertEquals(2, parsed.getJSONObject("systemHealth").getInt("invoicesCount"))
+        assertTrue(parsed.getJSONObject("securityPosture").getBoolean("firebaseSignedIn"))
+        assertTrue(parsed.getJSONObject("securityPosture").getBoolean("lanSslEnabled"))
+
+        // Strict redaction guarantees
+        assertFalse("Email must never appear in exported diagnostics", jsonText.contains(secretEmail))
+        assertFalse("Firebase UID must never appear in exported diagnostics", jsonText.contains(secretUid))
+        assertFalse("UID prefix must never appear in exported diagnostics", jsonText.contains(secretUid.take(10)))
+        assertFalse("LAN bearer token must never appear in exported diagnostics", jsonText.contains(secretToken))
+        assertFalse("Cert fingerprint must never appear in exported diagnostics", jsonText.contains(secretFingerprint))
+        assertFalse("Master PIN must never appear in exported diagnostics", jsonText.contains(secretPin))
+    }
 }

@@ -67,6 +67,7 @@ fun ExecutiveBiDashboardTab(
     config: ExecutiveFinancialConfig,
     onUpdateConfig: (ExecutiveFinancialConfig) -> Unit,
     onApplyRecommendedPrice: (customerId: String, newMonthlyRate: Double) -> Unit,
+    onOpenInvoices: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showConfigEditor by remember { mutableStateOf(false) }
@@ -227,6 +228,18 @@ fun ExecutiveBiDashboardTab(
                     AgingPill("1–30d", realized.invoiceAging.days1To30Amount, realized.invoiceAging.days1To30Count, Modifier.weight(1f))
                     AgingPill("31–60d", realized.invoiceAging.days31To60Amount, realized.invoiceAging.days31To60Count, Modifier.weight(1f))
                     AgingPill("60+d", realized.invoiceAging.days60PlusAmount, realized.invoiceAging.days60PlusCount, Modifier.weight(1f))
+                }
+                if (onOpenInvoices != null) {
+                    OutlinedButton(
+                        onClick = onOpenInvoices,
+                        shape = RoundedCornerShape(ElevateTokens.TileRadius),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("bi_open_invoices_btn")
+                    ) {
+                        Text("Open Invoices Ledger →", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }

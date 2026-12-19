@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -98,6 +99,7 @@ fun EnterpriseControlCenterTab(
     onOpenAutomationTab: () -> Unit,
     onOpenAiTab: () -> Unit,
     onOpenIntegrationsSuite: () -> Unit,
+    onExportDiagnostics: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val tsFmt = remember { SimpleDateFormat("MMM d, h:mm:ss a", Locale.US) }
@@ -205,7 +207,9 @@ fun EnterpriseControlCenterTab(
                     )
                     TextButton(
                         onClick = onRefreshDiagnostics,
-                        modifier = Modifier.testTag("control_center_refresh_btn")
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("control_center_refresh_btn")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
@@ -275,6 +279,20 @@ fun EnterpriseControlCenterTab(
                     }
                 }
             }
+            if (onExportDiagnostics != null) {
+                OutlinedButton(
+                    onClick = onExportDiagnostics,
+                    shape = RoundedCornerShape(ElevateTokens.TileRadius),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("cc_export_diagnostics_btn")
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = "Export Safe Diagnostics", modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Export Safe Diagnostics (Redacted JSON)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
         }
 
         // 2. Security & Access Management
@@ -324,8 +342,10 @@ fun EnterpriseControlCenterTab(
             }
             OutlinedButton(
                 onClick = onRotateLanToken,
+                shape = RoundedCornerShape(ElevateTokens.TileRadius),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .testTag("cc_rotate_lan_token_btn")
             ) {
                 Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -358,8 +378,10 @@ fun EnterpriseControlCenterTab(
             )
             Button(
                 onClick = onForceCloudSync,
+                shape = RoundedCornerShape(ElevateTokens.TileRadius),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .testTag("cc_force_cloud_sync_btn")
             ) {
                 Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -741,9 +763,10 @@ private fun ControlCenterCard(
     content: @Composable () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+        shape = RoundedCornerShape(ElevateTokens.CardRadius),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(ElevateTokens.CardBorderWidth, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)),
+        tonalElevation = 1.dp,
         modifier = Modifier
             .fillMaxWidth()
             .testTag(testTag)

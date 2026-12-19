@@ -2366,7 +2366,8 @@ private fun ScreenContent(
                 if (hasAdminAccess) {
                     com.example.ui.screens.ExecutiveOperationsHubScreen(
                         viewModel = viewModel,
-                        onNavigateBack = { viewModel.navigateBack() }
+                        onNavigateBack = { viewModel.navigateBack() },
+                        onNavigateToDestination = { dest -> viewModel.navigateTo(dest) }
                     )
                 } else {
                     AdminRestrictedFallbackCard(
