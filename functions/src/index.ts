@@ -871,7 +871,7 @@ export const getCustomerPortalSnapshot = onCall(async (request) => {
           pH: Number(r.pH ?? 0),
           totalAlkalinity: Number(r.totalAlkalinity ?? 0),
           waterClarity: String(r.waterClarity ?? "Crystal Clear"),
-          technicianNotes: String(r.technicianNotes ?? ""),
+          customerSummary: String(r.customerSummary ?? ""),
         };
       })
       .sort((a, b) => b.serviceTimestamp - a.serviceTimestamp),
@@ -934,11 +934,14 @@ export const submitCustomerPortalEstimateApproval = onCall(async (request) => {
   if (signerName.length < 2 || signerName.length > 120) {
     throw new HttpsError("invalid-argument", "Full signer name (2–120 characters) is required.");
   }
+  if (signatureStrokeData.length < 16) {
+    throw new HttpsError("invalid-argument", "A drawn signature is required to approve this estimate.");
+  }
 
   const { customerId } = await verifyPortalTokenOrThrow(tenantId, rawToken);
   const woRef = db.doc(`tenants/${tenantId}/work_orders/${workOrderId}`);
   const nowMillis = Date.now();
-  const digest = sha256Hex(`${tenantId}|${workOrderId}|${customerId}|${signerName}|${nowMillis}`).slice(0, 16).toUpperCase();
+  let digest = "";
 
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(woRef);
@@ -949,7 +952,21 @@ export const submitCustomerPortalEstimateApproval = onCall(async (request) => {
     if (String(wo.customerId ?? "") !== customerId) {
       throw new HttpsError("permission-denied", "Work order does not belong to this customer portal session.");
     }
+    const currentStatus = String(wo.status ?? "OPEN").toUpperCase();
     const existingBreakdown = (wo.estimateBreakdown as Record<string, unknown> | undefined) ?? {};
+    const existingApproval = String(existingBreakdown.approvalStatus ?? "").toUpperCase();
+    if (existingApproval === "APPROVED") {
+      throw new HttpsError("already-exists", "This estimate has already been approved.");
+    }
+    if (["CANCELLED", "COMPLETED", "BILLED", "CLOSED"].includes(currentStatus)) {
+      throw new HttpsError("failed-precondition", "This work order is no longer open for approval.");
+    }
+    const authoritativeAmount = Number(wo.estimate ?? 0);
+    const termsVersion = String(existingBreakdown.proposalNumber ?? existingBreakdown.updatedAtMillis ?? "v1");
+    digest = sha256Hex(
+      `${tenantId}|${workOrderId}|${customerId}|${signerName}|${authoritativeAmount.toFixed(2)}|${termsVersion}|${nowMillis}|${signatureStrokeData.slice(0, 128)}`
+    ).slice(0, 16).toUpperCase();
+
     const updatedBreakdown = {
       ...existingBreakdown,
       approvalStatus: "APPROVED",
@@ -958,26 +975,29 @@ export const submitCustomerPortalEstimateApproval = onCall(async (request) => {
       signatureStrokeData,
       approvalChannel: "CLOUD_CUSTOMER_PORTAL",
       signatureVerificationDigest: digest,
+      approvedAmountSnapshot: authoritativeAmount,
       updatedAtMillis: nowMillis,
     };
     const existingNotes = String(wo.notes ?? "");
     const approvalMarker = `[PORTAL APPROVED by ${signerName} via Cloud Portal • Digest ${digest}]`;
     tx.update(woRef, {
-      status: String(wo.status ?? "OPEN") === "OPEN" ? "SCHEDULED" : wo.status,
+      status: currentStatus === "OPEN" ? "SCHEDULED" : wo.status,
       estimateBreakdown: updatedBreakdown,
       notes: existingNotes.includes(digest) ? existingNotes : `${existingNotes}\n${approvalMarker}`.trim(),
       lastModified: nowMillis,
     });
-  });
-
-  await db.doc(`tenants/${tenantId}/portal_approvals/apr_${workOrderId}_${nowMillis}`).set({
-    tenantId,
-    workOrderId,
-    customerId,
-    signerName,
-    signatureDigest: digest,
-    channel: "CLOUD_CUSTOMER_PORTAL",
-    signedAtMillis: nowMillis,
+    const auditRef = db.doc(`tenants/${tenantId}/portal_approvals/apr_${workOrderId}_${nowMillis}`);
+    tx.set(auditRef, {
+      tenantId,
+      workOrderId,
+      customerId,
+      signerName,
+      approvedAmountSnapshot: authoritativeAmount,
+      termsVersion,
+      signatureDigest: digest,
+      channel: "CLOUD_CUSTOMER_PORTAL",
+      signedAtMillis: nowMillis,
+    });
   });
 
   return {

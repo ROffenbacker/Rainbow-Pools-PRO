@@ -676,10 +676,12 @@ class LocalWebAdminServer(
             val isAdminToken = providedToken != null && sslManager.isValidSecurityToken(providedToken)
             val fieldSession = if (!isAdminToken) getValidFieldTechSession(providedToken) else null
             val tokenValid = isAdminToken || fieldSession != null
+            val isLoopback = remoteAddr?.isLoopbackAddress == true
             val callerIsAdmin = when {
                 isAdminToken -> true
                 fieldSession != null -> false
-                else -> isAuthorizedForProtectedApi(remoteAddr, providedToken, tokenValid)
+                providedToken == null && isLoopback && !strictLoopbackToken -> true
+                else -> false
             }
 
             if (rawContentLength != null && rawContentLength > MAX_BODY_BYTES) {
@@ -739,6 +741,8 @@ class LocalWebAdminServer(
                 rawPath == "/api/sms-status" ||
                 rawPath == "/api/send-sms" ||
                 rawPath == "/api/open-google-messages" ||
+                rawPath == "/api/photo" ||
+                rawPath.startsWith("/photos/") ||
                 rawPath.startsWith("/api/chat/") ||
                 (method == "DELETE")
             if (isProtectedApi && !isAuthorizedForProtectedApi(remoteAddr, providedToken, tokenValid)) {
@@ -886,34 +890,67 @@ class LocalWebAdminServer(
                 }
 
                 method == "GET" && (rawPath == "/api/photo" || rawPath.startsWith("/photos/")) -> {
-                    val requestedUri = queryParams["uri"].orEmpty().trim().ifBlank {
-                        rawPath.removePrefix("/photos/").trim()
-                    }
-                    val photoBytes: ByteArray? = runCatching {
-                        when {
-                            requestedUri.startsWith("content://") -> {
-                                context.contentResolver.openInputStream(Uri.parse(requestedUri))?.use { it.readBytes() }
-                            }
-                            requestedUri.startsWith("file://") -> {
-                                File(Uri.parse(requestedUri).path.orEmpty()).takeIf { it.exists() }?.readBytes()
-                            }
-                            else -> {
-                                val cleanFileName = File(requestedUri).name
-                                val file = File(File(context.filesDir, "photos/equipment"), cleanFileName)
-                                if (file.exists()) file.readBytes() else null
-                            }
-                        }
-                    }.getOrNull()
+                    val requestedRef = queryParams["id"].orEmpty().trim()
+                        .ifBlank { queryParams["uri"].orEmpty().trim() }
+                        .ifBlank { rawPath.removePrefix("/photos/").trim() }
+                    val lowerRef = requestedRef.lowercase()
+                    val isBlockedSchemeOrTraversal = requestedRef.isEmpty() ||
+                        requestedRef.length > 120 ||
+                        lowerRef.contains("://") ||
+                        lowerRef.startsWith("content:") ||
+                        lowerRef.startsWith("file:") ||
+                        lowerRef.startsWith("data:") ||
+                        requestedRef.contains("..") ||
+                        requestedRef.contains("/") ||
+                        requestedRef.contains("\\") ||
+                        lowerRef.contains("%2f") ||
+                        lowerRef.contains("%5c") ||
+                        lowerRef.contains("%2e") ||
+                        !Regex("^[A-Za-z0-9._-]+\\.(jpg|jpeg|png|webp)$", RegexOption.IGNORE_CASE).matches(requestedRef)
 
-                    if (photoBytes != null && photoBytes.isNotEmpty()) {
+                    if (isBlockedSchemeOrTraversal) {
+                        sendJson(
+                            output = output,
+                            status = 400,
+                            obj = JSONObject().put("ok", false).put("error", "Invalid photo reference. Only approved opaque photo filenames are permitted."),
+                            allowedOrigin = allowedCorsOrigin,
+                            isTls = isTls
+                        )
+                        return
+                    }
+
+                    val approvedRoots = listOf(
+                        File(context.filesDir, "photos/equipment").canonicalFile,
+                        File(context.filesDir, "photos").canonicalFile
+                    )
+                    val maxPhotoBytes = 10 * 1024 * 1024
+                    val resolvedFile: File? = approvedRoots.firstNotNullOfOrNull { root ->
+                        val candidate = runCatching { File(root, requestedRef).canonicalFile }.getOrNull()
+                            ?: return@firstNotNullOfOrNull null
+                        val withinRoot = candidate.path.startsWith(root.path + File.separator)
+                        if (withinRoot && candidate.isFile && candidate.canRead() && candidate.length() in 1..maxPhotoBytes) {
+                            candidate
+                        } else null
+                    }
+
+                    val photoBytes = resolvedFile?.let { f -> runCatching { f.readBytes() }.getOrNull() }
+                    if (resolvedFile != null && photoBytes != null && photoBytes.isNotEmpty()) {
+                        val contentType = when (resolvedFile.extension.lowercase()) {
+                            "png" -> "image/png"
+                            "webp" -> "image/webp"
+                            else -> "image/jpeg"
+                        }
                         sendResponse(
                             output = output,
                             status = 200,
                             reason = "OK",
-                            contentType = "image/jpeg",
+                            contentType = contentType,
                             body = photoBytes,
                             allowedOrigin = allowedCorsOrigin,
-                            extraHeaders = mapOf("Cache-Control" to "public, max-age=86400"),
+                            extraHeaders = mapOf(
+                                "Cache-Control" to "private, no-store, max-age=0",
+                                "Pragma" to "no-cache"
+                            ),
                             isTls = isTls
                         )
                     } else {

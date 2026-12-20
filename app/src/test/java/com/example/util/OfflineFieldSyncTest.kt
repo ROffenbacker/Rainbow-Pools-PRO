@@ -241,4 +241,45 @@ class OfflineFieldSyncTest {
         DailyDispatchCacheManager.markOfflineEmailSent(context, "rep_cust_1_20261128")
         assertFalse(DailyDispatchCacheManager.getPendingEmailDispatches(context).any())
     }
+
+    @Test
+    fun offlineEmailQueue_tracksFailedMissingReportsSeparatelyPerTenant() {
+        val tenantA = "tenant_alpha"
+        val tenantB = "tenant_beta"
+
+        DailyDispatchCacheManager.enqueueOfflineEmail(
+            context = context,
+            reportId = "rep_missing_1",
+            customerEmail = "alpha@example.com",
+            customerName = "Alpha Pool",
+            tenantId = tenantA
+        )
+        DailyDispatchCacheManager.enqueueOfflineEmail(
+            context = context,
+            reportId = "rep_missing_1",
+            customerEmail = "beta@example.com",
+            customerName = "Beta Pool",
+            tenantId = tenantB
+        )
+
+        DailyDispatchCacheManager.markOfflineEmailFailed(
+            context = context,
+            reportId = "rep_missing_1",
+            reason = "Service report missing locally; email was not sent.",
+            tenantId = tenantA
+        )
+
+        // Tenant A moved to failed queue with explicit reason; Tenant B untouched in pending queue
+        assertTrue(DailyDispatchCacheManager.getPendingEmailDispatches(context, tenantA).isEmpty())
+        val failedA = DailyDispatchCacheManager.getFailedEmailDispatches(context, tenantA)
+        assertEquals(1, failedA.size)
+        assertEquals("alpha@example.com", failedA.first().customerEmail)
+        assertTrue(failedA.first().reason.contains("not sent"))
+
+        assertEquals(1, DailyDispatchCacheManager.getPendingEmailDispatches(context, tenantB).size)
+        assertTrue(DailyDispatchCacheManager.getFailedEmailDispatches(context, tenantB).isEmpty())
+
+        DailyDispatchCacheManager.clearFailedOfflineEmail(context, "rep_missing_1", tenantA)
+        assertTrue(DailyDispatchCacheManager.getFailedEmailDispatches(context, tenantA).isEmpty())
+    }
 }

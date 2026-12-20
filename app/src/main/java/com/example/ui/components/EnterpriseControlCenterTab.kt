@@ -47,24 +47,31 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.PoolDatabase
 import com.example.data.model.TenantMembership
+import com.example.util.BackupManager
 import com.example.util.CloudMigrationDisposition
 import com.example.util.EnterpriseControlCenterSnapshot
 import com.example.util.HealthSeverity
 import com.example.util.PlatformFeatureFlag
 import com.example.util.ReleaseChannel
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -102,9 +109,22 @@ fun EnterpriseControlCenterTab(
     onExportDiagnostics: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val tsFmt = remember { SimpleDateFormat("MMM d, h:mm:ss a", Locale.US) }
     var showCloudCostTiers by remember { mutableStateOf(false) }
     var showAllFeatureFlags by remember { mutableStateOf(false) }
+    var dbHealthRefreshKey by remember { mutableIntStateOf(0) }
+    var dbHealth by remember { mutableStateOf<BackupManager.DatabaseHealthSnapshot?>(null) }
+    var isRunningVerifiedBackup by remember { mutableStateOf(false) }
+    var backupActionMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(snapshot.generatedAtMillis, dbHealthRefreshKey) {
+        dbHealth = runCatching {
+            val db = PoolDatabase.getInstance(context)
+            BackupManager.getDatabaseHealthSnapshot(context, db)
+        }.getOrNull()
+    }
 
     val overallColor = severityColor(snapshot.systemHealth.overallSeverity)
 
@@ -292,6 +312,103 @@ fun EnterpriseControlCenterTab(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Export Safe Diagnostics (Redacted JSON)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
+            }
+        }
+
+        // 1B. Database Durability & Zero-Data-Loss Vault
+        val health = dbHealth
+        val vaultHealthy = health != null && health.quickCheckOk && (health.primaryFileBytes == 0L || health.primaryChecksumValid)
+        ControlCenterCard(
+            title = "Database Durability & Recovery Vault",
+            subtitle = "Zero-destructive migrations • WAL + FULL sync • SHA-256 checksums • 5 rolling slots",
+            icon = Icons.Default.Security,
+            accent = if (vaultHealthy) CtrlGreen else CtrlAmber,
+            testTag = "cc_card_db_durability"
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MetricBox(
+                    label = "SQLite Check",
+                    value = when {
+                        health == null -> "Checking…"
+                        health.quickCheckOk -> "OK"
+                        else -> "Attention"
+                    },
+                    sub = if (health?.walMode == true) "WAL • FULL Sync" else "FULL Sync",
+                    modifier = Modifier.weight(1f)
+                )
+                MetricBox(
+                    label = "Rolling Vault",
+                    value = "${health?.rollingSnapshotCount ?: 0}/${BackupManager.MAX_ROLLING_BACKUP_SLOTS}",
+                    sub = "Recovery slots",
+                    modifier = Modifier.weight(1f)
+                )
+                MetricBox(
+                    label = "Checksum",
+                    value = when {
+                        health == null || health.primaryFileBytes == 0L -> "Pending"
+                        health.primaryChecksumValid -> "Verified"
+                        else -> "Mismatch"
+                    },
+                    sub = if (!health?.primaryChecksumSha256.isNullOrBlank()) {
+                        health?.primaryChecksumSha256?.take(8).orEmpty()
+                    } else "SHA-256",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            val lastBackupText = if (health != null && health.lastVerifiedBackupMillis > 0L) {
+                "Last verified snapshot: ${tsFmt.format(Date(health.lastVerifiedBackupMillis))} (${health.primaryCustomerCount} customers • ${health.primaryInvoiceCount} invoices • ${health.primaryReportCount} reports)"
+            } else {
+                "No verified snapshot recorded yet — run one now to protect your database."
+            }
+            Text(
+                text = lastBackupText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            backupActionMessage?.let { msg ->
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = CtrlGreen
+                )
+            }
+            Button(
+                onClick = {
+                    if (!isRunningVerifiedBackup) {
+                        isRunningVerifiedBackup = true
+                        backupActionMessage = null
+                        scope.launch {
+                            val result = runCatching {
+                                val db = PoolDatabase.getInstance(context)
+                                BackupManager.createAutoBackup(context, db, bumpRevision = false)
+                            }.getOrNull()
+                            isRunningVerifiedBackup = false
+                            backupActionMessage = if (result != null) {
+                                "Verified backup saved (${result.length() / 1024} KB) with SHA-256 envelope."
+                            } else {
+                                "Backup could not complete — check available device storage."
+                            }
+                            dbHealthRefreshKey++
+                        }
+                    }
+                },
+                enabled = !isRunningVerifiedBackup,
+                shape = RoundedCornerShape(ElevateTokens.TileRadius),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("cc_run_verified_backup_btn")
+            ) {
+                Icon(Icons.Default.Backup, contentDescription = "Run Verified Backup", modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (isRunningVerifiedBackup) "Verifying & Saving Backup…" else "Run Verified Backup",
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
 

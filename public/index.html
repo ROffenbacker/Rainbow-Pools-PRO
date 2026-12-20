@@ -11795,6 +11795,9 @@ ${bodyHtml}
               ${esc(c.phone || "No phone")}${isAdmin ? ` • ${esc(c.email || "No email")}` : ""}
             </div>
           </div>
+          <div style="margin-top:10px;padding-top:9px;border-top:1px solid var(--card-border);">
+            ${renderSiteLocationPhotosHtml(c)}
+          </div>
           <div style="margin-top:10px;padding-top:9px;border-top:1px solid var(--card-border);display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
             <div style="flex:1;min-width:200px;">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
@@ -22383,10 +22386,79 @@ let token = part.trim().replace(/^["'.]+|["'.]+$/g, "");
       return "🔧";
     }
 
+    function isSitePhotoRecord(eq) {
+      if (!eq) return false;
+      const cat = String(eq.category || "").toUpperCase();
+      const id = String(eq.id || "");
+      return cat === "__SITE_LOCATION_PHOTO__" || id.startsWith("site_ref_");
+    }
+
+    function renderSiteLocationPhotosHtml(c) {
+      const custId = String(c?.id || "");
+      const allEquip = Array.isArray(state.poolEquipment) ? state.poolEquipment : [];
+      const refRec = allEquip.find(e => e && String(e.customerId) === custId && isSitePhotoRecord(e) && !isItemHiddenByDeletion("pool_equipment", e.id));
+      let photos = [];
+      if (refRec && refRec.photoUrisJson) {
+        try {
+          const parsed = typeof refRec.photoUrisJson === "string" ? JSON.parse(refRec.photoUrisJson) : refRec.photoUrisJson;
+          if (Array.isArray(parsed)) photos = parsed;
+        } catch (_) {}
+      }
+      const locCount = photos.filter(p => ["LOCATION_ACCESS", "GATE_ENTRY", "SITE_OVERVIEW"].includes(String(p?.category || "").toUpperCase())).length;
+      const eqCount = Math.max(0, photos.length - locCount);
+      const safeSrc = p => {
+        const thumb = String(p?.thumbDataUrl || "").trim();
+        if (/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(thumb)) return thumb;
+        const uri = String(p?.uri || "").trim();
+        if (/^(https?:\/\/|data:image\/(jpeg|jpg|png|webp);base64,)/i.test(uri)) return uri;
+        return "";
+      };
+      const labelFor = cat => ({
+        LOCATION_ACCESS: "Location / Access",
+        GATE_ENTRY: "Gate / Entry",
+        SITE_OVERVIEW: "Site Overview",
+        EQUIPMENT_PAD: "Equipment Pad",
+        PUMP_FILTER: "Pump / Filter",
+        CHEMICAL_UTILITY: "Chemical / Utility"
+      }[String(cat || "").toUpperCase()] || "Reference Photo");
+      return `
+        <div class="site-ref-photos-panel">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+            <div>
+              <div class="kpi-sub" style="font-weight:800;text-transform:uppercase;font-size:10.5px;letter-spacing:0.5px;">Location &amp; Equipment Reference Photos</div>
+              <div class="kpi-sub" style="font-size:10.5px;">Separate from weekly service report photos • ${locCount} location • ${eqCount} equipment</div>
+            </div>
+            <span class="badge badge-local" style="font-size:10px;">Office Gallery</span>
+          </div>
+          ${photos.length ? `
+            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px;">
+              ${photos.map(p => {
+                const src = safeSrc(p);
+                const catLabel = labelFor(p.category);
+                const cap = p.caption || catLabel;
+                return `
+                  <div style="border:1px solid var(--card-border);border-radius:10px;overflow:hidden;background:var(--card-bg, #fff);">
+                    ${src
+                      ? `<img src="${esc(src)}" alt="${esc(cap)}" style="width:100%;height:92px;object-fit:cover;display:block;" loading="lazy" />`
+                      : `<div style="width:100%;height:92px;display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--slate-500);background:rgba(148,163,184,0.12);padding:6px;text-align:center;">Saved on phone</div>`}
+                    <div style="padding:6px 8px;">
+                      <div style="font-size:9.5px;font-weight:800;color:var(--cyan-600);text-transform:uppercase;letter-spacing:0.3px;">${esc(catLabel)}</div>
+                      <div style="font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(cap)}</div>
+                      ${p.takenAtMillis ? `<div class="kpi-sub" style="font-size:10px;">${fmtDate(Number(p.takenAtMillis))}</div>` : ""}
+                    </div>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          ` : `<div class="kpi-sub" style="font-size:11.5px;">No permanent location or equipment pad photos uploaded yet. Capture them in the Android app under the customer profile.</div>`}
+        </div>
+      `;
+    }
+
     function renderDigitalEquipmentPadHtml(c) {
       const custId = String(c?.id || "");
       const allEquip = Array.isArray(state.poolEquipment) ? state.poolEquipment : [];
-      const custEquip = allEquip.filter(e => e && String(e.customerId) === custId && !isItemHiddenByDeletion("pool_equipment", e.id));
+      const custEquip = allEquip.filter(e => e && String(e.customerId) === custId && !isSitePhotoRecord(e) && !isItemHiddenByDeletion("pool_equipment", e.id));
 
       if (!custEquip.length) {
         const hasNotes = Boolean(c?.equipmentNotes && String(c.equipmentNotes).trim().length > 0);

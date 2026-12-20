@@ -54,7 +54,11 @@ class LocalWebServerSecurityTest {
         db.close()
     }
 
-    private data class HttpResponse(val statusCode: Int, val body: String)
+    private data class HttpResponse(
+        val statusCode: Int,
+        val body: String,
+        val headers: Map<String, String> = emptyMap()
+    )
 
     private fun sendRawHttp(
         port: Int,
@@ -87,13 +91,19 @@ class LocalWebServerSecurityTest {
             val parts = statusLine.split(" ")
             val code = if (parts.size >= 2) parts[1].toIntOrNull() ?: 0 else 0
 
+            val responseHeaders = mutableMapOf<String, String>()
             var line: String?
             var contentLength = -1
             while (reader.readLine().also { line = it } != null) {
                 if (line!!.isEmpty()) break
-                val lower = line!!.lowercase()
-                if (lower.startsWith("content-length:")) {
-                    contentLength = lower.removePrefix("content-length:").trim().toIntOrNull() ?: -1
+                val colonIdx = line!!.indexOf(':')
+                if (colonIdx > 0) {
+                    val key = line!!.substring(0, colonIdx).trim().lowercase()
+                    val value = line!!.substring(colonIdx + 1).trim()
+                    responseHeaders[key] = value
+                    if (key == "content-length") {
+                        contentLength = value.toIntOrNull() ?: -1
+                    }
                 }
             }
 
@@ -112,7 +122,7 @@ class LocalWebServerSecurityTest {
                     bodyBuilder.append(line).append("\n")
                 }
             }
-            return HttpResponse(code, bodyBuilder.toString().trim())
+            return HttpResponse(code, bodyBuilder.toString().trim(), responseHeaders)
         }
     }
 
@@ -334,5 +344,71 @@ class LocalWebServerSecurityTest {
             body = """{"operator":"Robert Offenbacker","pin":"1234"}"""
         )
         assertEquals(401, staleResp.statusCode)
+    }
+
+    @Test
+    fun `photo endpoint requires auth, blocks arbitrary schemes and traversal, and returns private no-store headers`() {
+        val hashedTechPin = CredentialHasher.hashPin("4477")
+        kotlinx.coroutines.runBlocking {
+            db.technicianDao().insertTechnician(
+                Technician(id = "tech_photo", name = "Taylor Photo", pin = hashedTechPin, isLead = false, isActive = true)
+            )
+        }
+
+        val equipDir = java.io.File(context.filesDir, "photos/equipment").apply { mkdirs() }
+        val validPhoto = java.io.File(equipDir, "test_pump.jpg")
+        val fakeJpegBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0x00, 0x10)
+        validPhoto.writeBytes(fakeJpegBytes)
+        val outsideSecret = java.io.File(context.filesDir, "secret.jpg").apply { writeBytes(fakeJpegBytes) }
+
+        val srv = LocalWebAdminServer(context, db, repo)
+        srv.strictLoopbackToken = true
+        server = srv
+        val state = srv.start(preferredPort = 18848)
+        assertTrue(state.isRunning)
+
+        try {
+            // Unauthenticated requests must receive 401 even on loopback when strictLoopbackToken is true
+            assertEquals(401, sendRawHttp(state.port, "GET", "/api/photo?id=test_pump.jpg").statusCode)
+            assertEquals(401, sendRawHttp(state.port, "GET", "/api/photo?uri=content://com.example/secret").statusCode)
+            assertEquals(401, sendRawHttp(state.port, "GET", "/photos/test_pump.jpg").statusCode)
+
+            // Obtain valid field tech token
+            val authResp = sendRawHttp(
+                port = state.port,
+                method = "POST",
+                path = "/api/auth/token",
+                headers = mapOf("Content-Type" to "application/json"),
+                body = """{"operator":"Taylor Photo","pin":"4477"}"""
+            )
+            assertEquals(200, authResp.statusCode)
+            val token = JSONObject(authResp.body).optString("token")
+            val authHeaders = mapOf("Authorization" to "Bearer $token")
+
+            // Blocked arbitrary URI schemes and traversal attempts must return 400
+            val blockedRefs = listOf(
+                "/api/photo?uri=content://com.example/secret",
+                "/api/photo?uri=file:///etc/passwd",
+                "/api/photo?id=../../secret.jpg",
+                "/photos/..%2fsecret.jpg",
+                "/api/photo?id=../secret.jpg"
+            )
+            for (path in blockedRefs) {
+                val resp = sendRawHttp(state.port, "GET", path, headers = authHeaders)
+                assertEquals("Expected 400 for blocked photo path: $path", 400, resp.statusCode)
+            }
+
+            // Valid opaque filename under approved equipment directory returns 200 with private no-store cache headers
+            val okResp = sendRawHttp(state.port, "GET", "/api/photo?id=test_pump.jpg", headers = authHeaders)
+            assertEquals(200, okResp.statusCode)
+            assertEquals("image/jpeg", okResp.headers["content-type"])
+            val cacheControl = okResp.headers["cache-control"].orEmpty()
+            assertTrue("Expected private no-store Cache-Control, got: $cacheControl", cacheControl.contains("private") && cacheControl.contains("no-store"))
+            assertFalse("Cache-Control must not be public: $cacheControl", cacheControl.contains("public", ignoreCase = true))
+            assertEquals("no-cache", okResp.headers["pragma"])
+        } finally {
+            validPhoto.delete()
+            outsideSecret.delete()
+        }
     }
 }

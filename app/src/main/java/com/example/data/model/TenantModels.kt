@@ -81,6 +81,10 @@ data class CompanyBranding(
     val customerPortalTitle: String = "Rainbow Pools Client Portal",
     val supportPhone: String = "",
     val supportEmail: String = "",
+    val tagline: String = "",
+    val licenseNumber: String = "",
+    val websiteUrl: String = "",
+    val officeAddress: String = "",
     val isCustomThemeEnabled: Boolean = false
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
@@ -93,6 +97,10 @@ data class CompanyBranding(
         put("customerPortalTitle", customerPortalTitle)
         put("supportPhone", supportPhone)
         put("supportEmail", supportEmail)
+        put("tagline", tagline)
+        put("licenseNumber", licenseNumber)
+        put("websiteUrl", websiteUrl)
+        put("officeAddress", officeAddress)
         put("isCustomThemeEnabled", isCustomThemeEnabled)
     }
 
@@ -119,6 +127,10 @@ data class CompanyBranding(
                 customerPortalTitle = json.optString("customerPortalTitle", "Rainbow Pools Client Portal"),
                 supportPhone = json.optString("supportPhone", ""),
                 supportEmail = json.optString("supportEmail", ""),
+                tagline = json.optString("tagline", ""),
+                licenseNumber = json.optString("licenseNumber", ""),
+                websiteUrl = json.optString("websiteUrl", ""),
+                officeAddress = json.optString("officeAddress", ""),
                 isCustomThemeEnabled = json.optBoolean("isCustomThemeEnabled", false)
             )
         }

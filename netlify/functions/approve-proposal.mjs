@@ -280,22 +280,28 @@ export async function handler(event) {
   if (!proposalNumber || signerName.length < 2) {
     return jsonResponse(400, { ok: false, error: "Proposal number and legal signer name are required." }, origin);
   }
-
-  const serverDigest = crypto
-    .createHash("sha256")
-    .update(`${proposalNumber}|${workOrderId}|${signerName}|${verifiedAt}`)
-    .digest("hex")
-    .slice(0, 24)
-    .toUpperCase();
+  if (!Number.isFinite(totalAmount) || totalAmount <= 0 || !Number.isFinite(depositAmount) || depositAmount < 0 || depositAmount > totalAmount) {
+    return jsonResponse(400, { ok: false, error: "Invalid proposal amount or deposit value." }, origin);
+  }
 
   let signatureBase64 = "";
   const rawSig = String(body.signatureDataUrl || "");
   if (rawSig.startsWith("data:image/png;base64,")) {
     const b64 = rawSig.slice("data:image/png;base64,".length).replace(/\s+/g, "");
-    if (b64.length > 0 && b64.length <= 160_000 && /^[A-Za-z0-9+/=]+$/.test(b64)) {
+    if (b64.length >= 120 && b64.length <= 160_000 && /^[A-Za-z0-9+/=]+$/.test(b64)) {
       signatureBase64 = b64;
     }
   }
+  if (!signatureBase64) {
+    return jsonResponse(400, { ok: false, error: "A valid drawn signature image is required before approving." }, origin);
+  }
+
+  const serverDigest = crypto
+    .createHash("sha256")
+    .update(`${proposalNumber}|${workOrderId}|${signerName}|${category}|${totalAmount.toFixed(2)}|${depositAmount.toFixed(2)}|${paymentMethod}|${verifiedAt}|${signatureBase64.slice(0, 64)}`)
+    .digest("hex")
+    .slice(0, 24)
+    .toUpperCase();
 
   const smtpUser = stripWrappingQuotes(process.env.SMTP_USER);
   const smtpPass = stripWrappingQuotes(process.env.SMTP_PASS).replace(/\s+/g, "");
@@ -305,13 +311,11 @@ export async function handler(event) {
 
   if (!smtpUser || !smtpPass || !EMAIL_REGEX.test(smtpUser)) {
     return jsonResponse(
-      200,
+      503,
       {
-        ok: true,
+        ok: false,
         notifiedCompany: false,
-        signatureDigest: serverDigest,
-        verifiedAt,
-        note: "Signed locally — email relay not configured on server.",
+        error: "Server approval relay is not configured yet. Your approval was not submitted — please contact the office.",
       },
       origin
     );

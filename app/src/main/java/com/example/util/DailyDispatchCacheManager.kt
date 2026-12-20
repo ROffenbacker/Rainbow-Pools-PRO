@@ -34,6 +34,7 @@ object DailyDispatchCacheManager {
     private const val KEY_DISPATCH_CACHED_AT = "daily_dispatch_cached_at"
     private const val KEY_PENDING_PHOTO_QUEUE_JSON = "pending_photo_sync_queue_json"
     private const val KEY_PENDING_EMAIL_QUEUE_JSON = "pending_email_sync_queue_json"
+    private const val KEY_FAILED_EMAIL_QUEUE_JSON = "failed_email_sync_queue_json"
 
     private val dateKeyFormat = ThreadLocal.withInitial {
         SimpleDateFormat("yyyy-MM-dd", Locale.US)
@@ -67,6 +68,14 @@ object DailyDispatchCacheManager {
         val customerName: String,
         val queuedAtMillis: Long,
         val retryCount: Int = 0
+    )
+
+    data class FailedEmailDispatch(
+        val reportId: String,
+        val customerEmail: String,
+        val customerName: String,
+        val reason: String,
+        val failedAtMillis: Long
     )
 
     private fun prefs(context: Context) =
@@ -371,6 +380,72 @@ object DailyDispatchCacheManager {
         }.getOrDefault(emptyList())
     }
 
+    fun markOfflineEmailFailed(
+        context: Context,
+        reportId: String,
+        reason: String,
+        nowMillis: Long = System.currentTimeMillis(),
+        tenantId: String = TenantConstants.FOUNDING_TENANT_ID
+    ) {
+        if (reportId.isBlank()) return
+        val resolvedTenant = normalizeTenant(tenantId)
+        val pending = getPendingEmailDispatches(context, resolvedTenant)
+        val matched = pending.firstOrNull { it.reportId == reportId }
+        val remaining = pending.filterNot { it.reportId == reportId }
+        savePendingEmailDispatches(context, remaining, resolvedTenant)
+
+        val currentFailed = getFailedEmailDispatches(context, resolvedTenant)
+            .associateBy { it.reportId }
+            .toMutableMap()
+        currentFailed[reportId] = FailedEmailDispatch(
+            reportId = reportId,
+            customerEmail = matched?.customerEmail.orEmpty(),
+            customerName = matched?.customerName.orEmpty(),
+            reason = reason.trim().ifBlank { "Offline email could not be sent" }.take(240),
+            failedAtMillis = nowMillis
+        )
+        saveFailedEmailDispatches(context, currentFailed.values.toList(), resolvedTenant)
+    }
+
+    fun getFailedEmailDispatches(
+        context: Context,
+        tenantId: String = TenantConstants.FOUNDING_TENANT_ID
+    ): List<FailedEmailDispatch> {
+        val raw = prefs(context).getString(scopedKey(KEY_FAILED_EMAIL_QUEUE_JSON, normalizeTenant(tenantId)), null)
+            ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val reportId = obj.optString("reportId", "")
+                    if (reportId.isNotBlank()) {
+                        add(
+                            FailedEmailDispatch(
+                                reportId = reportId,
+                                customerEmail = obj.optString("customerEmail", ""),
+                                customerName = obj.optString("customerName", ""),
+                                reason = obj.optString("reason", ""),
+                                failedAtMillis = obj.optLong("failedAtMillis", 0L)
+                            )
+                        )
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun clearFailedOfflineEmail(
+        context: Context,
+        reportId: String,
+        tenantId: String = TenantConstants.FOUNDING_TENANT_ID
+    ) {
+        if (reportId.isBlank()) return
+        val resolvedTenant = normalizeTenant(tenantId)
+        val remaining = getFailedEmailDispatches(context, resolvedTenant).filterNot { it.reportId == reportId }
+        saveFailedEmailDispatches(context, remaining, resolvedTenant)
+    }
+
     private fun savePendingEmailDispatches(
         context: Context,
         items: List<PendingEmailDispatch>,
@@ -390,6 +465,28 @@ object DailyDispatchCacheManager {
         }
         prefs(context).edit()
             .putString(scopedKey(KEY_PENDING_EMAIL_QUEUE_JSON, tenantId), arr.toString())
+            .apply()
+    }
+
+    private fun saveFailedEmailDispatches(
+        context: Context,
+        items: List<FailedEmailDispatch>,
+        tenantId: String
+    ) {
+        val arr = JSONArray()
+        for (item in items) {
+            arr.put(
+                JSONObject().apply {
+                    put("reportId", item.reportId)
+                    put("customerEmail", item.customerEmail)
+                    put("customerName", item.customerName)
+                    put("reason", item.reason)
+                    put("failedAtMillis", item.failedAtMillis)
+                }
+            )
+        }
+        prefs(context).edit()
+            .putString(scopedKey(KEY_FAILED_EMAIL_QUEUE_JSON, tenantId), arr.toString())
             .apply()
     }
 }

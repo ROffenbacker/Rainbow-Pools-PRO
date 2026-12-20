@@ -47,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,10 +79,11 @@ private data class BrandPalettePreset(
 )
 
 private val BRAND_PALETTE_PRESETS = listOf(
-    BrandPalettePreset("Ocean Pro", "#0284C7", "#0F172A", "#F59E0B"),
+    BrandPalettePreset("Midnight Lagoon", "#0891B2", "#081D38", "#F5BD02"),
+    BrandPalettePreset("Slate Aqua", "#0284C7", "#0F172A", "#10B981"),
     BrandPalettePreset("Emerald Resort", "#059669", "#064E3B", "#FBBF24"),
-    BrandPalettePreset("Sunset Coastal", "#EA580C", "#1E293B", "#0EA5E9"),
     BrandPalettePreset("Royal Indigo", "#4F46E5", "#1E1B4B", "#14B8A6"),
+    BrandPalettePreset("Sunset Coastal", "#EA580C", "#1E293B", "#0EA5E9"),
     BrandPalettePreset("Crimson Elite", "#BE123C", "#1F2937", "#F59E0B")
 )
 
@@ -121,6 +123,18 @@ fun CompanyBrandingStudioCard(
     }
     var supportEmail by remember(activeTenantId, activeBranding) {
         mutableStateOf(activeBranding.supportEmail)
+    }
+    var tagline by remember(activeTenantId, activeBranding) {
+        mutableStateOf(activeBranding.tagline)
+    }
+    var licenseNumber by remember(activeTenantId, activeBranding) {
+        mutableStateOf(activeBranding.licenseNumber)
+    }
+    var websiteUrl by remember(activeTenantId, activeBranding) {
+        mutableStateOf(activeBranding.websiteUrl)
+    }
+    var officeAddress by remember(activeTenantId, activeBranding) {
+        mutableStateOf(activeBranding.officeAddress)
     }
     var primaryHex by remember(activeTenantId, activeBranding) {
         mutableStateOf(activeBranding.primaryColorHex)
@@ -219,7 +233,7 @@ fun CompanyBrandingStudioCard(
                     FilledTonalButton(
                         onClick = { showAddCompanyDialog = true },
                         modifier = Modifier
-                            .heightIn(min = 40.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("branding_add_company_button")
                     ) {
                         Icon(
@@ -263,87 +277,136 @@ fun CompanyBrandingStudioCard(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // Live White-Label Brand Preview Banner
+            // Live Executive Letterhead & Email Header Preview
             Surface(
                 shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, previewAccent.copy(alpha = 0.5f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("branding_live_preview_banner")
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(previewSecondary, previewPrimary)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .background(previewAccent)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(previewSecondary, previewPrimary)
+                                )
                             )
-                        )
-                        .padding(14.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            .padding(14.dp)
                     ) {
-                        val decodedLogo = remember(logoUrl) {
-                            ReportShareHelper.decodePhotoModelForCompose(logoUrl)
-                        }
-                        if (decodedLogo != null) {
-                            AsyncImage(
-                                model = decodedLogo,
-                                contentDescription = "Custom Company Logo Preview",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .border(1.5.dp, previewAccent, CircleShape)
-                            )
-                        } else {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(previewAccent.copy(alpha = 0.22f))
-                                    .border(1.5.dp, previewAccent, CircleShape)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
+                                val decodedLogo = remember(logoUrl) {
+                                    ReportShareHelper.decodePhotoModelForCompose(logoUrl)
+                                }
+                                if (decodedLogo != null) {
+                                    AsyncImage(
+                                        model = decodedLogo,
+                                        contentDescription = "Custom Company Logo Preview",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .border(1.5.dp, previewAccent, RoundedCornerShape(12.dp))
+                                    )
+                                } else {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(previewAccent.copy(alpha = 0.22f))
+                                            .border(1.5.dp, previewAccent, RoundedCornerShape(12.dp))
+                                    ) {
+                                        Text(
+                                            text = companyName.trim().split(Regex("\\s+")).take(2).mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("").ifBlank { "RP" },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = previewOnPrimary
+                                        )
+                                    }
+                                }
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = companyName.ifBlank { "Company Name" },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = previewOnPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = tagline.ifBlank { portalTitle.ifBlank { "Licensed Pool Care & Water Chemistry" } },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = previewOnPrimary.copy(alpha = 0.88f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (licenseNumber.isNotBlank()) {
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = previewOnPrimary.copy(alpha = 0.14f),
+                                            border = BorderStroke(0.8.dp, previewAccent.copy(alpha = 0.8f))
+                                        ) {
+                                            Text(
+                                                text = "LIC #${licenseNumber.trim().uppercase()}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = previewOnPrimary,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = previewAccent
+                                ) {
+                                    Text(
+                                        text = if (isCustomThemeEnabled) "LIVE" else "DEFAULT",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = contrastingOnColor(previewAccent),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+
+                            val footerParts = buildList {
+                                if (supportPhone.isNotBlank()) add(supportPhone.trim())
+                                if (supportEmail.isNotBlank()) add(supportEmail.trim())
+                                if (websiteUrl.isNotBlank()) add(websiteUrl.trim().removePrefix("https://").removePrefix("http://"))
+                            }
+                            if (footerParts.isNotEmpty() || officeAddress.isNotBlank()) {
+                                HorizontalDivider(color = previewOnPrimary.copy(alpha = 0.18f))
                                 Text(
-                                    text = companyName.trim().take(2).uppercase().ifBlank { "RP" },
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = previewOnPrimary
+                                    text = buildString {
+                                        if (footerParts.isNotEmpty()) append(footerParts.joinToString("  •  "))
+                                        if (officeAddress.isNotBlank()) {
+                                            if (isNotEmpty()) append("\n")
+                                            append(officeAddress.trim().replace("\n", " • "))
+                                        }
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = previewOnPrimary.copy(alpha = 0.82f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = companyName.ifBlank { "Company Name" },
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = previewOnPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = portalTitle.ifBlank { "Customer Service Portal" },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = previewOnPrimary.copy(alpha = 0.85f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = previewAccent
-                        ) {
-                            Text(
-                                text = if (isCustomThemeEnabled) "LIVE" else "DEFAULT",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = contrastingOnColor(previewAccent),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
                         }
                     }
                 }
@@ -416,6 +479,54 @@ fun CompanyBrandingStudioCard(
                 )
             }
 
+            OutlinedTextField(
+                value = tagline,
+                onValueChange = { tagline = it.take(100) },
+                label = { Text("Executive Tagline / Slogan") },
+                placeholder = { Text("e.g., Certified Residential & Commercial Pool Care") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("branding_tagline_input")
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = licenseNumber,
+                    onValueChange = { licenseNumber = it.take(48) },
+                    label = { Text("License / CPC #") },
+                    placeholder = { Text("e.g., CPC1459821") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("branding_license_input")
+                )
+                OutlinedTextField(
+                    value = websiteUrl,
+                    onValueChange = { websiteUrl = it.take(120) },
+                    label = { Text("Website URL") },
+                    placeholder = { Text("https://...") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("branding_website_input")
+                )
+            }
+
+            OutlinedTextField(
+                value = officeAddress,
+                onValueChange = { officeAddress = it.take(160) },
+                label = { Text("Office / Mailing Address (Letterhead Footer)") },
+                placeholder = { Text("Street, City, State ZIP") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("branding_office_address_input")
+            )
+
             // Logo Picker (Zero-Permission Android Photo Picker)
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -479,12 +590,14 @@ fun CompanyBrandingStudioCard(
                                 width = if (primaryHex.equals(preset.primaryHex, ignoreCase = true)) 1.5.dp else 1.dp,
                                 color = if (primaryHex.equals(preset.primaryHex, ignoreCase = true)) swatchColor else MaterialTheme.colorScheme.outlineVariant
                             ),
-                            modifier = Modifier.clickable {
-                                primaryHex = preset.primaryHex
-                                secondaryHex = preset.secondaryHex
-                                accentHex = preset.accentHex
-                                isCustomThemeEnabled = true
-                            }
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable {
+                                    primaryHex = preset.primaryHex
+                                    secondaryHex = preset.secondaryHex
+                                    accentHex = preset.accentHex
+                                    isCustomThemeEnabled = true
+                                }
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -557,6 +670,10 @@ fun CompanyBrandingStudioCard(
                                 customerPortalTitle = portalTitle.trim().ifBlank { "${companyName.trim()} Portal" },
                                 supportPhone = supportPhone.trim(),
                                 supportEmail = supportEmail.trim(),
+                                tagline = tagline.trim(),
+                                licenseNumber = licenseNumber.trim(),
+                                websiteUrl = websiteUrl.trim(),
+                                officeAddress = officeAddress.trim(),
                                 logoUrl = logoUrl.trim(),
                                 primaryColorHex = primaryHex.trim(),
                                 secondaryColorHex = secondaryHex.trim(),

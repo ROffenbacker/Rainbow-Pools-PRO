@@ -112,85 +112,123 @@ service cloud.firestore {
       }
     }
 
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    function memberData(tenantId) {
+      return get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data;
+    }
+
+    function isActiveMember(tenantId) {
+      return isSignedIn() && memberData(tenantId).status == 'ACTIVE';
+    }
+
+    function isActiveTenantAdmin(tenantId) {
+      return isActiveMember(tenantId)
+        && memberData(tenantId).role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER'];
+    }
+
+    function isPlatformAdmin() {
+      return isSignedIn()
+        && get(/databases/$(database)/documents/platform_admin/access/admins/$(request.auth.uid)).data.isActive == true;
+    }
+
     match /tenants/{tenantId} {
-      allow get: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.status == 'ACTIVE';
-      allow read, write: if get(/databases/$(database)/documents/platform_admin/access/admins/$(request.auth.uid)).data.isActive == true;
-      allow create: if request.resource.data.id == tenantId && request.resource.data.ownerUid == request.auth.uid
+      allow get: if isActiveMember(tenantId);
+      allow read, write: if isPlatformAdmin();
+      allow create: if isSignedIn()
+        && request.resource.data.id == tenantId
+        && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.get('isFoundingTenant', false) == false
         && request.resource.data.get('subscriptionTier', 'SOLO') == 'SOLO'
         && request.resource.data.get('subscriptionStatus', 'TRIALING') == 'TRIALING';
-      allow update: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER']
+      allow update: if isActiveTenantAdmin(tenantId)
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['subscriptionTier','subscriptionStatus','limits','isFoundingTenant','billingProvider','externalCustomerId','currentPeriodEnd','ownerUid']);
 
       match /members/{memberUid} {
-        allow get: if request.auth.uid == memberUid;
-        allow read, write: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER'];
-        allow create: if request.auth.uid == memberUid && request.resource.data.tenantId == tenantId && request.resource.data.userId == memberUid
-          && request.resource.data.role == 'COMPANY_OWNER' && get(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid;
-        allow create: if request.auth.uid == memberUid && request.resource.data.tenantId == tenantId && request.resource.data.userId == memberUid
+        allow get: if isSignedIn() && request.auth.uid == memberUid;
+        allow read, write: if isActiveTenantAdmin(tenantId);
+        allow create: if isSignedIn() && request.auth.uid == memberUid
+          && request.resource.data.tenantId == tenantId && request.resource.data.userId == memberUid
+          && request.resource.data.role == 'COMPANY_OWNER'
+          && get(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid;
+        allow create: if isSignedIn() && request.auth.uid == memberUid
+          && request.resource.data.tenantId == tenantId && request.resource.data.userId == memberUid
           && request.resource.data.status == 'ACTIVE'
+          && request.auth.token.get('email_verified', false) == true
           && get(/databases/$(database)/documents/tenants/$(tenantId)/invitations/$(request.resource.data.inviteId)).data.status == 'PENDING'
           && get(/databases/$(database)/documents/tenants/$(tenantId)/invitations/$(request.resource.data.inviteId)).data.role == request.resource.data.role
-          && get(/databases/$(database)/documents/tenants/$(tenantId)/invitations/$(request.resource.data.inviteId)).data.get('email', '') in ['', request.auth.token.get('email', '')];
+          && get(/databases/$(database)/documents/tenants/$(tenantId)/invitations/$(request.resource.data.inviteId)).data.get('email', '') in ['', request.auth.token.get('email', '')]
+          && get(/databases/$(database)/documents/tenants/$(tenantId)/invitations/$(request.resource.data.inviteId)).data.get('expiresAtMillis', request.time.toMillis() + 1) >= request.time.toMillis();
       }
 
       match /invitations/{inviteId} {
-        allow get: if resource.data.status == 'PENDING' && resource.data.get('email', '') in ['', request.auth.token.get('email', '')];
-        allow read, write: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER'];
-        allow update: if resource.data.status == 'PENDING' && request.resource.data.status == 'ACCEPTED'
+        allow get: if isSignedIn()
+          && resource.data.status == 'PENDING'
+          && resource.data.get('email', '') in ['', request.auth.token.get('email', '')]
+          && resource.data.get('expiresAtMillis', request.time.toMillis() + 1) >= request.time.toMillis();
+        allow read, write: if isActiveTenantAdmin(tenantId);
+        allow update: if isSignedIn()
+          && resource.data.status == 'PENDING'
+          && request.resource.data.status == 'ACCEPTED'
+          && resource.data.get('expiresAtMillis', request.time.toMillis() + 1) >= request.time.toMillis()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','acceptedByUid','acceptedAt'])
-          && request.resource.data.acceptedByUid == request.auth.uid && resource.data.get('email', '') in ['', request.auth.token.get('email', '')];
+          && request.resource.data.acceptedByUid == request.auth.uid
+          && resource.data.get('email', '') in ['', request.auth.token.get('email', '')];
       }
 
       match /audit_logs/{logId} {
-        allow read: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER'];
-        allow create: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.status == 'ACTIVE' && request.resource.data.actorUid == request.auth.uid;
+        allow read: if isActiveTenantAdmin(tenantId);
+        allow create: if isActiveMember(tenantId) && request.resource.data.actorUid == request.auth.uid;
       }
 
       match /customers/{customerId} {
-        allow read: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.status == 'ACTIVE';
-        allow write: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER'];
+        allow read: if isActiveMember(tenantId);
+        allow write: if isActiveTenantAdmin(tenantId);
 
         match /{subCol}/{subId} {
-          allow read, create, update: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.status == 'ACTIVE' && subCol in ['bodies_of_water','pool_equipment'];
-          allow delete: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER'] && subCol in ['bodies_of_water','pool_equipment'];
+          allow read, create, update: if isActiveMember(tenantId) && subCol in ['bodies_of_water','pool_equipment'];
+          allow delete: if isActiveTenantAdmin(tenantId) && subCol in ['bodies_of_water','pool_equipment'];
         }
       }
 
       match /automation_executions/{executionId} {
-        allow read: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER'];
-        allow create: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.status == 'ACTIVE'
+        allow read: if isActiveTenantAdmin(tenantId);
+        allow create: if isActiveMember(tenantId)
           && (request.resource.data.status in ['AWAITING_APPROVAL','PENDING_APPROVAL'] || (request.resource.data.status == 'QUEUED' && request.resource.data.get('requiresAuthorization', false) == false));
-        allow update: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER']
-          && !(resource.data.status in ['SUCCEEDED','EXECUTED','FAILED','FAILED_PERMANENT','CANCELLED','REJECTED']);
+        allow update: if isActiveTenantAdmin(tenantId)
+          && !(resource.data.status in ['SUCCEEDED','EXECUTED','FAILED','FAILED_PERMANENT','CANCELLED','REJECTED'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','approvedByUid','approvedAtMillis','rejectedByUid','rejectedAtMillis','rejectionReason','cancelledAtMillis','updatedAtMillis','updatedAt'])
+          && request.resource.data.status in ['APPROVED','QUEUED','REJECTED','CANCELLED'];
 
         match /attempts/{attemptId} {
-          allow read: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER'];
-          allow create: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.status == 'ACTIVE';
+          allow read: if isActiveTenantAdmin(tenantId);
+          allow create, update, delete: if false;
         }
       }
 
       match /settings/{settingKey} {
-        allow get: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.status == 'ACTIVE' && settingKey != 'cloud_telemetry';
-        allow read: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER'];
-        allow create, update: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER'] && settingKey != 'cloud_telemetry';
-        allow create, update: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.status == 'ACTIVE' && settingKey == 'ai_gateway_usage';
+        allow get: if isActiveMember(tenantId) && settingKey != 'cloud_telemetry';
+        allow read: if isActiveTenantAdmin(tenantId);
+        allow create, update: if isActiveTenantAdmin(tenantId) && settingKey != 'cloud_telemetry';
+        allow create, update: if isActiveMember(tenantId) && settingKey == 'ai_gateway_usage';
       }
 
       match /{col}/{docId} {
-        allow read: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.status == 'ACTIVE'
+        allow read: if isActiveMember(tenantId)
           && col in ['service_reports','pool_equipment','service_qa_reviews','route_stops','route_dispatch','water_chemistry_readings','chemicals','work_orders','technicians','automation_rules','chat_channels','chat_messages'];
-        allow read: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER']
+        allow read: if isActiveTenantAdmin(tenantId)
           && col in ['invoices','cloud_backups','notification_audit','portal_approvals'];
-        allow create, update: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.status == 'ACTIVE'
+        allow create, update: if isActiveMember(tenantId)
           && col in ['service_reports','pool_equipment','route_stops','route_dispatch','water_chemistry_readings','chemicals','work_orders','chat_channels','chat_messages']
           && request.resource.data.get('pH', 7.4) >= 0 && request.resource.data.get('pH', 7.4) <= 14
           && request.resource.data.get('filterPressurePsi', 0) >= 0 && request.resource.data.get('filterPressurePsi', 0) <= 150
           && request.resource.data.get('flowRateGpm', 0) >= 0 && request.resource.data.get('flowRateGpm', 0) <= 10000;
-        allow create: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.status == 'ACTIVE' && col == 'service_qa_reviews' && request.resource.data.get('nonPunitivePolicyEnforced', true) == true;
-        allow create, update: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER']
+        allow create: if isActiveMember(tenantId) && col == 'service_qa_reviews' && request.resource.data.get('nonPunitivePolicyEnforced', true) == true;
+        allow create, update: if isActiveTenantAdmin(tenantId)
           && col in ['invoices','technicians','automation_rules','service_qa_reviews'] && request.resource.data.get('amount', 0) >= 0;
-        allow delete: if get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role in ['COMPANY_OWNER','COMPANY_ADMIN','COMPANY_MANAGER']
+        allow delete: if isActiveTenantAdmin(tenantId)
           && col in ['invoices','service_reports','pool_equipment','service_qa_reviews','route_stops','route_dispatch','water_chemistry_readings','chemicals','work_orders','technicians','automation_rules','chat_channels','chat_messages'];
       }
     }

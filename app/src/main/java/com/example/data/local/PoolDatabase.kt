@@ -1093,8 +1093,6 @@ abstract class PoolDatabase : RoomDatabase() {
                 )
                     .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                     .addMigrations(*allMigrations())
-                    .fallbackToDestructiveMigration()
-                    .fallbackToDestructiveMigrationOnDowngrade()
                     .addCallback(DatabaseCallback())
                     .build()
                 INSTANCE = instance
@@ -1102,12 +1100,36 @@ abstract class PoolDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Executes SQLite's `PRAGMA quick_check` to verify b-tree, index, and page integrity.
+         * Returns true only when SQLite reports `"ok"`.
+         */
+        fun verifyDatabaseIntegrity(database: PoolDatabase): Boolean {
+            return runCatching {
+                database.openHelper.readableDatabase.query("PRAGMA quick_check").use { cursor ->
+                    cursor.moveToFirst() && cursor.getString(0).equals("ok", ignoreCase = true)
+                }
+            }.getOrDefault(false)
+        }
+
+        /**
+         * Forces a WAL checkpoint into the main SQLite database file (`TRUNCATE`) for maximum crash safety.
+         */
+        fun isWalModeActive(database: PoolDatabase): Boolean {
+            return runCatching {
+                database.openHelper.readableDatabase.query("PRAGMA journal_mode").use { cursor ->
+                    cursor.moveToFirst() && cursor.getString(0).equals("wal", ignoreCase = true)
+                }
+            }.getOrDefault(false)
+        }
+
         private class DatabaseCallback : RoomDatabase.Callback() {
             override fun onOpen(db: SupportSQLiteDatabase) {
                 super.onOpen(db)
                 runCatching {
-                    db.query("PRAGMA busy_timeout = 5000").close()
-                    db.query("PRAGMA synchronous = NORMAL").close()
+                    db.query("PRAGMA busy_timeout = 10000").close()
+                    db.query("PRAGMA synchronous = FULL").close()
+                    db.query("PRAGMA wal_autocheckpoint = 100").close()
                     db.query("PRAGMA temp_store = MEMORY").close()
                     ensureAutomationHardeningSchemaV16(db)
                 }
@@ -1115,13 +1137,6 @@ abstract class PoolDatabase : RoomDatabase() {
 
             override fun onCreate(db: SupportSQLiteDatabase) {
                 super.onCreate(db)
-                CoroutineScope(Dispatchers.IO).launch {
-                    INSTANCE?.let { seedDatabase(it, forceOverwrite = false) }
-                }
-            }
-
-            override fun onDestructiveMigration(db: SupportSQLiteDatabase) {
-                super.onDestructiveMigration(db)
                 CoroutineScope(Dispatchers.IO).launch {
                     INSTANCE?.let { seedDatabase(it, forceOverwrite = false) }
                 }

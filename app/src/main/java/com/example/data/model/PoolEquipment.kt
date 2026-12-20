@@ -52,6 +52,15 @@ object EquipmentCategory {
     const val CHEMICAL_FEEDER = "Chemical Feeder"
     const val OTHER = "Other"
 
+    /** Reserved category for permanent customer location & equipment reference photos (separate from weekly service report photos). */
+    const val SITE_LOCATION_PHOTO = "__SITE_LOCATION_PHOTO__"
+
+    fun sitePhotoRecordId(customerId: String): String = "site_ref_${customerId.trim()}"
+
+    fun isSitePhotoRecord(equipment: PoolEquipment): Boolean =
+        equipment.category.equals(SITE_LOCATION_PHOTO, ignoreCase = true) ||
+            equipment.id.startsWith("site_ref_")
+
     val ALL: List<String> = listOf(
         PUMP,
         FILTER,

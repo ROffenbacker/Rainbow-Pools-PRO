@@ -57,7 +57,9 @@ class TenantContextManager(context: Context) {
         val membership = _availableMemberships.value.firstOrNull {
             sanitizeTenantId(it.tenantId) == safeTenantId
         }
-        val resolvedRole = role ?: membership?.resolvedRole() ?: _activeRole.value
+        val resolvedRole = role
+            ?: membership?.takeIf { it.isActiveMembership() }?.resolvedRole()
+            ?: TenantRole.FIELD_TECHNICIAN
         val rawBranding = branding ?: membership?.branding ?: loadStoredBranding(safeTenantId)
         val resolvedBranding = CompanyBranding.fromJson(rawBranding.toJson())
         val resolvedProfile = profile ?: loadStoredProfile(
@@ -186,21 +188,25 @@ class TenantContextManager(context: Context) {
             buildList {
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
-                    val tid = sanitizeTenantId(obj.optString("tenantId", ""))
+                    val rawTid = obj.optString("tenantId", "").trim()
+                    if (rawTid.isBlank()) continue
+                    val tid = sanitizeTenantId(rawTid)
                     add(
                         TenantMembership(
                             tenantId = tid,
                             userId = obj.optString("userId", ""),
                             companyName = obj.optString("companyName", TenantConstants.FOUNDING_COMPANY_NAME),
-                            role = obj.optString("role", TenantRole.COMPANY_OWNER.name),
-                            status = obj.optString("status", "ACTIVE"),
+                            role = obj.optString("role", TenantRole.FIELD_TECHNICIAN.name)
+                                .ifBlank { TenantRole.FIELD_TECHNICIAN.name },
+                            status = obj.optString("status", "SUSPENDED")
+                                .ifBlank { "SUSPENDED" },
                             technicianId = obj.optString("technicianId", ""),
                             branding = CompanyBranding.fromJson(obj.optJSONObject("branding")),
                             updatedAt = obj.optLong("updatedAt", 0L)
                         )
                     )
                 }
-            }.ifEmpty { listOf(defaultFoundingMembership()) }
+            }.filter { it.isActiveMembership() }.ifEmpty { listOf(defaultFoundingMembership()) }
         }.getOrDefault(listOf(defaultFoundingMembership()))
     }
 

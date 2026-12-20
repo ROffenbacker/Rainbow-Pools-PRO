@@ -133,7 +133,6 @@ class DirectEmailGraphicsTest {
         assertEquals(EmailProviderPreset.CUSTOM, EmailProviderPreset.detectFromEmail("info@rainbowpools.com"))
 
         val context = ApplicationProvider.getApplicationContext<Application>()
-        val store = EmailCredentialsStore(context)
         val saved = EmailConfig(
             senderEmail = "Robert.Offenbacker@gmail.com",
             senderName = "Rainbow Pools Unlimited LLC",
@@ -145,7 +144,26 @@ class DirectEmailGraphicsTest {
             directSendEnabled = true,
             providerPreset = EmailProviderPreset.GMAIL
         )
+
+        // Default constructor must fail closed without Android Keystore (never write reversible Base64 plaintext)
+        val prodStore = EmailCredentialsStore(context)
+        var threwSecurityException = false
+        try {
+            prodStore.saveConfig(saved)
+        } catch (_: SecurityException) {
+            threwSecurityException = true
+        }
+        assertTrue("Expected SecurityException when Android Keystore is unavailable", threwSecurityException)
+
+        // With an AES-256-GCM key supplied, credentials round-trip encrypted under gcm1:
+        val testKey = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        val store = EmailCredentialsStore(context) { testKey }
         store.saveConfig(saved)
+        val rawStored = context.getSharedPreferences("rainbow_email_prefs", android.content.Context.MODE_PRIVATE)
+            .getString("encrypted_password", "")
+            .orEmpty()
+        assertTrue("Expected AES-GCM prefix gcm1:", rawStored.startsWith("gcm1:"))
+        assertFalse("Plaintext password must never be persisted", rawStored.contains("abcdefghijklmnop"))
         val reloaded = store.loadConfig()
         assertEquals("Robert.Offenbacker@gmail.com", reloaded.senderEmail)
         assertEquals("abcdefghijklmnop", reloaded.appPassword)

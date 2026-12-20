@@ -85,6 +85,9 @@ object ReportShareHelper {
         return runCatching {
             val rawBmp = BitmapFactory.decodeResource(
                 context.resources,
+                com.example.R.drawable.rainbow_pools_app_icon
+            ) ?: BitmapFactory.decodeResource(
+                context.resources,
                 com.example.R.drawable.rainbow_pools_brand_logo_1794217019344
             ) ?: return null
             val maxDim = 220
@@ -150,19 +153,32 @@ object ReportShareHelper {
         val logoSrc = sanitizeBrandLogoUrl(branding.logoUrl)
             ?: if (isFoundingBrand) resolveBundledFoundingLogoDataUri(context) else null
 
+        val safeTagline = branding.tagline.trim().takeIf { it.isNotEmpty() }?.let { escapeHtml(it) }
+        val safeLicense = branding.licenseNumber.trim().takeIf { it.isNotEmpty() }?.let { escapeHtml(it) }
+        val taglineHtml = safeTagline?.let {
+            """<div style="margin-top:3px; font-size:11px; font-weight:600; letter-spacing:0.3px; color:#BAE6FD;">$it</div>"""
+        }.orEmpty()
+        val licenseHtml = safeLicense?.let {
+            """<div style="margin-top:5px;"><span style="display:inline-block; background-color:rgba(255,255,255,0.12); border:1px solid $accentHex; color:#FFFFFF; border-radius:999px; padding:2px 9px; font-size:9.5px; font-weight:800; letter-spacing:0.6px; text-transform:uppercase;">LIC #$it</span></div>"""
+        }.orEmpty()
+
         return if (logoSrc != null) {
             """
             <div style="margin-bottom:12px;">
-                <img src="${escapeHtml(logoSrc)}" alt="$safeName Logo" style="max-height:58px; max-width:190px; width:auto; height:auto; border-radius:12px; border:1.5px solid rgba(255,255,255,0.35); background-color:#FFFFFF; padding:2px;" />
-                <div style="margin-top:6px; font-size:13px; font-weight:900; letter-spacing:0.6px; color:#FFFFFF; text-transform:uppercase;">$safeName</div>
+                <img src="${escapeHtml(logoSrc)}" alt="$safeName Logo" style="max-height:60px; max-width:190px; width:auto; height:auto; border-radius:14px; border:1.5px solid rgba(255,255,255,0.35); background-color:#081D38; padding:2px;" />
+                <div style="margin-top:7px; font-size:14px; font-weight:900; letter-spacing:0.7px; color:#FFFFFF; text-transform:uppercase;">$safeName</div>
+                $taglineHtml
+                $licenseHtml
             </div>
             """.trimIndent()
         } else {
             val initials = escapeHtml(computeCompanyInitials(effectiveCompanyName))
             """
             <div style="margin-bottom:12px;">
-                <div style="display:inline-block; width:44px; height:44px; line-height:44px; border-radius:12px; background-color:$primaryHex; border:2px solid $accentHex; color:#FFFFFF; font-size:16px; font-weight:900; letter-spacing:1px; text-align:center;">$initials</div>
-                <div style="margin-top:6px; font-size:13px; font-weight:900; letter-spacing:0.6px; color:#FFFFFF; text-transform:uppercase;">$safeName</div>
+                <div style="display:inline-block; width:46px; height:46px; line-height:46px; border-radius:13px; background-color:$primaryHex; border:2px solid $accentHex; color:#FFFFFF; font-size:16px; font-weight:900; letter-spacing:1px; text-align:center;">$initials</div>
+                <div style="margin-top:7px; font-size:14px; font-weight:900; letter-spacing:0.7px; color:#FFFFFF; text-transform:uppercase;">$safeName</div>
+                $taglineHtml
+                $licenseHtml
             </div>
             """.trimIndent()
         }
@@ -840,21 +856,38 @@ object ReportShareHelper {
                                     <div style="font-size:14px; font-weight:bold; color:#FFFFFF; margin-bottom:3px;">
                                         $safeCompanyName
                                     </div>
-                                    ${if (isFoundingBrand) """
-                                    <div style="font-size:13px; color:#94A3B8; line-height:1.4; margin-bottom:10px;">
-                                        5350 Bogdonoff Drive<br>Seffner FL 33584
-                                    </div>
-                                    """ else ""}
+                                    ${run {
+                                        val resolvedAddress = branding.officeAddress.trim().ifBlank {
+                                            if (isFoundingBrand) "5350 Bogdonoff Drive\nSeffner FL 33584" else ""
+                                        }
+                                        val addrHtml = if (resolvedAddress.isNotBlank()) {
+                                            """<div style="font-size:12.5px; color:#94A3B8; line-height:1.4; margin-bottom:6px;">${escapeHtml(resolvedAddress).replace("\n", "<br>")}</div>"""
+                                        } else ""
+                                        val licHtml = branding.licenseNumber.trim().takeIf { it.isNotEmpty() }?.let {
+                                            """<div style="font-size:11px; color:#7DD3FC; font-weight:700; letter-spacing:0.5px; margin-bottom:6px;">LICENSE #${escapeHtml(it)}</div>"""
+                                        }.orEmpty()
+                                        addrHtml + licHtml
+                                    }}
 
                                     <div style="font-size:13px; margin-bottom:4px;">
                                         <a href="tel:$safePhoneHref" style="color:#38BDF8; text-decoration:none; font-weight:600;">$safePhone</a>
                                         &nbsp;&#8226;&nbsp;
                                         <a href="mailto:$safeSenderEmail" style="color:#38BDF8; text-decoration:none; font-weight:600;">$safeSenderEmail</a>
                                     </div>
+                                    ${run {
+                                        val rawWeb = branding.websiteUrl.trim().ifBlank {
+                                            if (isFoundingBrand) "https://rainbowpoolsunlimited.business.site" else ""
+                                        }
+                                        if (rawWeb.isNotBlank()) {
+                                            val hrefWeb = sanitizeHttpUrl(
+                                                if (rawWeb.startsWith("http://", true) || rawWeb.startsWith("https://", true)) rawWeb else "https://$rawWeb",
+                                                "https://rainbowpoolsunlimited.business.site"
+                                            )
+                                            val displayWeb = escapeHtml(rawWeb.removePrefix("https://").removePrefix("http://"))
+                                            """<div style="font-size:12.5px; margin-bottom:14px;"><a href="${escapeHtml(hrefWeb)}" style="color:#7DD3FC; text-decoration:underline;">$displayWeb</a></div>"""
+                                        } else ""
+                                    }}
                                     ${if (isFoundingBrand) """
-                                    <div style="font-size:12.5px; margin-bottom:18px;">
-                                        <a href="https://rainbowpoolsunlimited.business.site" style="color:#7DD3FC; text-decoration:underline;">rainbowpoolsunlimited.business.site</a>
-                                    </div>
 
                                     <div style="margin-top:14px; border-top:1px solid #1E293B; padding-top:16px;">
                                         <div style="font-size:12.5px; color:#E2E8F0; margin-bottom:10px; font-weight:600;">
@@ -993,12 +1026,31 @@ object ReportShareHelper {
                             <tr>
                                 <td align="center" bgcolor="#111827" style="background-color:#111827; padding:20px; text-align:center; color:#CBD5E1;">
                                     <div style="font-size:14px; font-weight:bold; color:#FFFFFF;">$safeCompany</div>
-                                    ${if (isFoundingBrand) """<div style="font-size:12.5px; color:#94A3B8; margin:4px 0 8px 0;">5350 Bogdonoff Drive &#8226; Seffner FL 33584</div>""" else ""}
+                                    ${run {
+                                        val resolvedAddress = branding.officeAddress.trim().ifBlank {
+                                            if (isFoundingBrand) "5350 Bogdonoff Drive • Seffner FL 33584" else ""
+                                        }
+                                        val addrHtml = if (resolvedAddress.isNotBlank()) {
+                                            """<div style="font-size:12.5px; color:#94A3B8; margin:4px 0 6px 0;">${escapeHtml(resolvedAddress).replace("\n", " • ")}</div>"""
+                                        } else ""
+                                        val licHtml = branding.licenseNumber.trim().takeIf { it.isNotEmpty() }?.let {
+                                            """<div style="font-size:11px; color:#7DD3FC; font-weight:700; letter-spacing:0.5px; margin-bottom:6px;">LICENSE #${escapeHtml(it)}</div>"""
+                                        }.orEmpty()
+                                        addrHtml + licHtml
+                                    }}
                                     <div style="font-size:12.5px;">
                                         <a href="tel:${safePhone.filter { it.isDigit() }}" style="color:#38BDF8; text-decoration:none;">$safePhone</a>
                                         &nbsp;&#8226;&nbsp;
                                         <a href="mailto:$safeSenderEmail" style="color:#38BDF8; text-decoration:none;">$safeSenderEmail</a>
                                     </div>
+                                    ${branding.websiteUrl.trim().takeIf { it.isNotEmpty() }?.let { rawWeb ->
+                                        val hrefWeb = sanitizeHttpUrl(
+                                            if (rawWeb.startsWith("http://", true) || rawWeb.startsWith("https://", true)) rawWeb else "https://$rawWeb",
+                                            "https://rainbowpoolsunlimited.business.site"
+                                        )
+                                        val displayWeb = escapeHtml(rawWeb.removePrefix("https://").removePrefix("http://"))
+                                        """<div style="font-size:12px; margin-top:4px;"><a href="${escapeHtml(hrefWeb)}" style="color:#7DD3FC; text-decoration:underline;">$displayWeb</a></div>"""
+                                    }.orEmpty()}
                                 </td>
                             </tr>
                         </table>

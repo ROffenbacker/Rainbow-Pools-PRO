@@ -17,7 +17,12 @@ import javax.crypto.spec.GCMParameterSpec
  * App passwords are encrypted with Android Keystore AES-256-GCM when available
  * and never uploaded to Firestore or JSON cloud backups.
  */
-class EmailCredentialsStore(context: Context) {
+class EmailCredentialsStore internal constructor(
+    context: Context,
+    private val keyProvider: (() -> SecretKey?)?
+) {
+
+    constructor(context: Context) : this(context, null)
 
     private val prefs = context.applicationContext.getSharedPreferences(
         PREFS_NAME,
@@ -133,6 +138,7 @@ class EmailCredentialsStore(context: Context) {
     }
 
     private fun getOrCreateAesKey(): SecretKey? {
+        keyProvider?.let { return it() }
         return try {
             val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
@@ -160,20 +166,14 @@ class EmailCredentialsStore(context: Context) {
 
     private fun encryptSecret(plainText: String): String {
         val key = getOrCreateAesKey()
-        if (key != null) {
-            try {
-                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                cipher.init(Cipher.ENCRYPT_MODE, key)
-                val iv = cipher.iv
-                val encrypted = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
-                val ivB64 = Base64.encodeToString(iv, Base64.NO_WRAP)
-                val dataB64 = Base64.encodeToString(encrypted, Base64.NO_WRAP)
-                return "$PREFIX_GCM$ivB64:$dataB64"
-            } catch (_: Exception) {
-                // Fall back to encoded local storage if keystore cipher unavailable
-            }
-        }
-        return "$PREFIX_PLAIN${Base64.encodeToString(plainText.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)}"
+            ?: throw SecurityException("Android Keystore is unavailable; refusing to store SMTP credentials without hardware-backed encryption.")
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val iv = cipher.iv
+        val encrypted = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
+        val ivB64 = Base64.encodeToString(iv, Base64.NO_WRAP)
+        val dataB64 = Base64.encodeToString(encrypted, Base64.NO_WRAP)
+        return "$PREFIX_GCM$ivB64:$dataB64"
     }
 
     private fun decryptSecret(stored: String): String {

@@ -575,4 +575,46 @@ class MultiTenantArchitectureTest {
         assertNull(com.example.ui.theme.parseBrandingColorOrNull("invalid"))
         assertNotNull(com.example.ui.theme.parseBrandingColorOrNull("#0D9488"))
     }
+
+    @Test
+    fun tenantContextManager_failsClosedWhenSwitchingWithoutActiveMembershipOrParsingIncompleteJson() {
+        val manager = TenantContextManager(context)
+        manager.setMemberships(
+            listOf(
+                TenantMembership(
+                    tenantId = TenantConstants.FOUNDING_TENANT_ID,
+                    userId = "owner_1",
+                    companyName = "Rainbow Pools",
+                    role = TenantRole.COMPANY_OWNER.name,
+                    status = "ACTIVE"
+                )
+            )
+        )
+        assertEquals(TenantRole.COMPANY_OWNER, manager.activeRole.value)
+
+        // Switching to a tenant with NO active membership must NOT inherit COMPANY_OWNER
+        manager.switchTenant("tenant_unassigned")
+        assertEquals(TenantRole.FIELD_TECHNICIAN, manager.activeRole.value)
+
+        // Stored membership JSON missing role/status/tenantId must fail closed (never grant owner/ACTIVE)
+        val rawCorrupt = org.json.JSONArray()
+            .put(org.json.JSONObject().put("tenantId", ""))
+            .put(org.json.JSONObject().put("tenantId", "tenant_missing_status"))
+            .put(
+                org.json.JSONObject()
+                    .put("tenantId", "tenant_valid_tech")
+                    .put("status", "ACTIVE")
+                    .put("companyName", "Valid Pool Co")
+            )
+        context.getSharedPreferences("tenant_context_prefs", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putString("tenant_memberships_json", rawCorrupt.toString())
+            .apply()
+
+        val reloaded = TenantContextManager(context)
+        assertEquals(1, reloaded.availableMemberships.value.size)
+        val loaded = reloaded.availableMemberships.value.first()
+        assertEquals("tenant_valid_tech", loaded.tenantId)
+        assertEquals(TenantRole.FIELD_TECHNICIAN, loaded.resolvedRole())
+    }
 }

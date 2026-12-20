@@ -98,13 +98,17 @@ fun CustomerEquipmentProfilesSection(
     var editingEquipment by remember { mutableStateOf<PoolEquipment?>(null) }
     var inspectingEquipmentId by remember { mutableStateOf<String?>(null) }
 
-    val inspectingEquipment = remember(equipmentList, inspectingEquipmentId) {
-        equipmentList.firstOrNull { it.id == inspectingEquipmentId }
+    val hardwareOnly = remember(equipmentList) {
+        equipmentList.filterNot { EquipmentCategory.isSitePhotoRecord(it) }
     }
 
-    val reminders = remember(equipmentList, customer.name) {
+    val inspectingEquipment = remember(hardwareOnly, inspectingEquipmentId) {
+        hardwareOnly.firstOrNull { it.id == inspectingEquipmentId }
+    }
+
+    val reminders = remember(hardwareOnly, customer.name) {
         EquipmentProfileEngine.evaluateRemindersForEquipment(
-            equipmentList = equipmentList,
+            equipmentList = hardwareOnly,
             customerNamesById = mapOf(customer.id to customer.name)
         )
     }
@@ -149,10 +153,10 @@ fun CustomerEquipmentProfilesSection(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = if (equipmentList.isEmpty()) {
+                        text = if (hardwareOnly.isEmpty()) {
                             "Track pumps, filters, heaters, parts & warranties"
                         } else {
-                            "${equipmentList.size} system asset${if (equipmentList.size == 1) "" else "s"} tracked • AI data-plate ready"
+                            "${hardwareOnly.size} system asset${if (hardwareOnly.size == 1) "" else "s"} tracked • AI data-plate ready"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -283,7 +287,7 @@ fun CustomerEquipmentProfilesSection(
             }
 
             // Equipment Cards or Empty State
-            if (equipmentList.isEmpty()) {
+            if (hardwareOnly.isEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surface,
@@ -309,7 +313,7 @@ fun CustomerEquipmentProfilesSection(
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    equipmentList.forEach { eq ->
+                    hardwareOnly.forEach { eq ->
                         EquipmentAssetRowCard(
                             equipment = eq,
                             onClick = { inspectingEquipmentId = eq.id }

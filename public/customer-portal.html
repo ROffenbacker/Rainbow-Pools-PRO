@@ -616,8 +616,8 @@
         chemRow.appendChild(createEl("span", "chem-chip", `Alkalinity: ${Number(rep.totalAlkalinity || 0)} ppm`));
         item.appendChild(chemRow);
 
-        if (rep.technicianNotes) {
-          item.appendChild(createEl("div", "muted", rep.technicianNotes));
+        if (rep.customerSummary) {
+          item.appendChild(createEl("div", "muted", rep.customerSummary));
         }
         container.appendChild(item);
       }
@@ -1047,6 +1047,7 @@
             let digest = await sha256ShortHex(`${proposalNo}|${prop.w || ""}|${signerName}|${signedAtIso}`);
             let notifiedCompany = false;
 
+            let serverData = null;
             try {
               const resp = await fetch("/.netlify/functions/approve-proposal", {
                 method: "POST",
@@ -1064,16 +1065,25 @@
                   signatureDataUrl
                 })
               });
-              const data = await resp.json().catch(() => null);
-              if (data && data.signatureDigest) digest = data.signatureDigest;
-              if (data && data.notifiedCompany) notifiedCompany = true;
-            } catch {}
+              serverData = await resp.json().catch(() => null);
+              if (!resp.ok || !serverData || serverData.ok !== true) {
+                const errMsg = (serverData && serverData.error) || "Could not verify your approval with the server. Please try again or call the office.";
+                setBanner(errMsg, "error");
+                return;
+              }
+            } catch {
+              setBanner("Network error: proposal approval was NOT submitted yet. Your signature is still on screen — please retry when connected.", "error");
+              return;
+            }
+
+            if (serverData.signatureDigest) digest = serverData.signatureDigest;
+            notifiedCompany = Boolean(serverData.notifiedCompany);
 
             const approvalRecord = {
               proposalNo,
               signerName,
               customerEmail,
-              signedAtIso,
+              signedAtIso: serverData.verifiedAt || signedAtIso,
               digest,
               signatureDataUrl,
               notifiedCompany
@@ -1082,9 +1092,9 @@
             renderSignedConfirmation(approvalRecord);
             setBanner(
               notifiedCompany
-                ? `Proposal ${proposalNo} signed & approved! ${companyName} has been notified automatically — complete your deposit below.`
-                : `Proposal ${proposalNo} signed & approved (Digest: ${digest}). Complete your deposit below or tap "Email Confirmation Copy".`,
-              "success"
+                ? `Proposal ${proposalNo} signed & verified! ${companyName} has been notified automatically — complete your deposit below.`
+                : `Proposal ${proposalNo} recorded (Digest: ${digest}). Office notification is pending confirmation.`,
+              notifiedCompany ? "success" : "warn"
             );
             payCard.scrollIntoView({ behavior: "smooth", block: "start" });
           });

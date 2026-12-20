@@ -970,7 +970,17 @@ class SecurityAuditRegressionTest {
         assertEquals("", notModResp.body)
 
         // 3. EmailCredentialsStore.loadStatusMetadata() reflects state without triggering Keystore decryption failures
-        val emailStore = EmailCredentialsStore(context)
+        val testKey = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        val prodEmailStore = EmailCredentialsStore(context)
+        var blockedWithoutKeystore = false
+        try {
+            prodEmailStore.saveConfig(EmailConfig(appPassword = "test-app-password-1234"))
+        } catch (_: SecurityException) {
+            blockedWithoutKeystore = true
+        }
+        assertTrue("Expected SecurityException when saving SMTP password without Android Keystore", blockedWithoutKeystore)
+
+        val emailStore = EmailCredentialsStore(context) { testKey }
         emailStore.saveConfig(EmailConfig(appPassword = ""))
         val emptyMeta = emailStore.loadStatusMetadata()
         assertFalse(emptyMeta.hasAppPassword)

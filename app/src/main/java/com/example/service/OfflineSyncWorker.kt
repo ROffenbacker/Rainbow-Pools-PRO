@@ -47,20 +47,18 @@ class OfflineSyncWorker(
             val syncedOk = repository.syncPendingDataNow()
             runCatching { repository.syncCompanyParametersFromCloud() }
 
-            // 2. Flush any deferred customer service report emails queued while offline
-            flushQueuedOfflineEmails(app, database)
+            // 2. Flush any deferred customer service report emails queued while offline for the active tenant
+            val activeTenantId = repository.activeTenantId.value
+            val emailsClean = flushQueuedOfflineEmails(app, database, activeTenantId)
 
             repository.updatePendingSyncCount()
 
-            if (syncedOk) {
+            if (syncedOk && emailsClean) {
                 Result.success()
+            } else if (runAttemptCount < MAX_RETRY_ATTEMPTS && (repository.hasQueuedOfflineItems() || !syncedOk || !emailsClean)) {
+                Result.retry()
             } else {
-                // Transient error with items still queued -> WorkManager retries with exponential backoff
-                if (repository.hasQueuedOfflineItems() && runAttemptCount < MAX_RETRY_ATTEMPTS) {
-                    Result.retry()
-                } else {
-                    Result.success()
-                }
+                Result.failure()
             }
         } catch (e: Exception) {
             Log.w(TAG, "OfflineSyncWorker encountered error (attempt=$runAttemptCount): ${e.message}")
@@ -70,13 +68,14 @@ class OfflineSyncWorker(
 
     private suspend fun flushQueuedOfflineEmails(
         app: PoolApplication,
-        database: com.example.data.local.PoolDatabase
-    ) {
-        val pendingEmails = DailyDispatchCacheManager.getPendingEmailDispatches(app)
-        if (pendingEmails.isEmpty()) return
+        database: com.example.data.local.PoolDatabase,
+        tenantId: String
+    ): Boolean {
+        val pendingEmails = DailyDispatchCacheManager.getPendingEmailDispatches(app, tenantId)
+        if (pendingEmails.isEmpty()) return true
 
         val emailConfig = EmailCredentialsStore(app).loadConfig()
-        if (!emailConfig.isConfiguredForDirectSend) return
+        if (!emailConfig.isConfiguredForDirectSend) return true
 
         val stripeConfig = database.stripeConfigDao().getConfigDirect()
         val companyName = emailConfig.senderName.ifBlank {
@@ -85,10 +84,30 @@ class OfflineSyncWorker(
         val phone = stripeConfig?.companyPhone?.ifBlank { "(813) 701-4485" } ?: "(813) 701-4485"
         val params = app.repository.companyParameters.value
 
+        var allSucceeded = true
         for (queued in pendingEmails) {
             val report = database.serviceReportDao().getReportById(queued.reportId)
             if (report == null) {
-                DailyDispatchCacheManager.markOfflineEmailSent(app, queued.reportId)
+                Log.w(TAG, "Queued offline email ${queued.reportId} references missing report; recording failure instead of sent.")
+                DailyDispatchCacheManager.markOfflineEmailFailed(
+                    context = app,
+                    reportId = queued.reportId,
+                    reason = "Service report missing locally; email was not sent.",
+                    tenantId = tenantId
+                )
+                allSucceeded = false
+                continue
+            }
+            val reportTenant = report.tenantId.ifBlank { com.example.data.model.TenantConstants.FOUNDING_TENANT_ID }
+            if (reportTenant != tenantId) {
+                Log.w(TAG, "Blocked cross-tenant offline email dispatch for ${queued.reportId} (expected=$tenantId, actual=$reportTenant)")
+                DailyDispatchCacheManager.markOfflineEmailFailed(
+                    context = app,
+                    reportId = queued.reportId,
+                    reason = "Tenant scope mismatch; email was not sent.",
+                    tenantId = tenantId
+                )
+                allSucceeded = false
                 continue
             }
             val html = ReportShareHelper.formatHtmlReport(
@@ -122,9 +141,12 @@ class OfflineSyncWorker(
             )
             if (sendResult is EmailDispatchResult.Success) {
                 app.repository.markReportSent(report.id)
-                DailyDispatchCacheManager.markOfflineEmailSent(app, queued.reportId)
+                DailyDispatchCacheManager.markOfflineEmailSent(app, queued.reportId, tenantId)
+            } else {
+                allSucceeded = false
             }
         }
+        return allSucceeded
     }
 
     companion object {

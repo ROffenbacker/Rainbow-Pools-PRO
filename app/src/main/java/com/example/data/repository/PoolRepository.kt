@@ -2336,8 +2336,9 @@ class PoolRepository(
         if (routeStopDao.getPendingSyncStops().isNotEmpty()) return true
         if (serviceReportDao.getPendingSyncReports().isNotEmpty()) return true
         if (waterChemistryDao.getPendingSyncReadings().isNotEmpty()) return true
-        if (com.example.util.DailyDispatchCacheManager.getPendingPhotoUploads(context).isNotEmpty()) return true
-        if (com.example.util.DailyDispatchCacheManager.getPendingEmailDispatches(context).isNotEmpty()) return true
+        val activeTid = activeTenantId.value
+        if (com.example.util.DailyDispatchCacheManager.getPendingPhotoUploads(context, activeTid).isNotEmpty()) return true
+        if (com.example.util.DailyDispatchCacheManager.getPendingEmailDispatches(context, activeTid).isNotEmpty()) return true
         return false
     }
 
@@ -3030,7 +3031,9 @@ class PoolRepository(
                 runCatching { mirror.document(routeDocId).set(dispatchPayload, SetOptions.merge()).awaitResult() }
             }
             database.withTransaction {
-                val existingById = customerDao.getAllCustomersDirect().associateBy { it.id }
+                val existingById = customerDao.getAllCustomersDirect()
+                    .filter { it.tenantId.ifBlank { com.example.data.model.TenantConstants.FOUNDING_TENANT_ID } == tenantId }
+                    .associateBy { it.id }
                 val syncedList = updatedCustomers.mapNotNull { pushed ->
                     val current = existingById[pushed.id]
                     if (current != null && current.lastModified <= pushed.lastModified) {
@@ -3056,13 +3059,15 @@ class PoolRepository(
             return 0
         }
 
-        val allCustomersById = customerDao.getAllCustomersDirect().associateBy { it.id }
+        val allCustomersByTenantAndId = customerDao.getAllCustomersDirect()
+            .associateBy { it.tenantId.ifBlank { com.example.data.model.TenantConstants.FOUNDING_TENANT_ID } to it.id }
         val remaining = mutableListOf<QueuedDispatchOperation>()
         var reconciledCount = 0
         var sawConflict = false
 
         for (op in queued) {
-            val orderedCusts = op.orderedCustomerIds.mapNotNull { allCustomersById[it] }
+            val opTenant = op.tenantId.ifBlank { com.example.data.model.TenantConstants.FOUNDING_TENANT_ID }
+            val orderedCusts = op.orderedCustomerIds.mapNotNull { allCustomersByTenantAndId[opTenant to it] }
             try {
                 val committedRev = if (customCommitter != null) {
                     customCommitter(op, orderedCusts)
@@ -5310,7 +5315,7 @@ class PoolRepository(
             "voltage" to equipment.voltage.trim().take(60),
             "horsepowerOrCapacity" to equipment.horsepowerOrCapacity.trim().take(80),
             "additionalSpecs" to equipment.additionalSpecs.trim().take(400),
-            "photoUrisJson" to equipment.photoUrisJson.take(8000),
+            "photoUrisJson" to equipment.photoUrisJson.take(200_000),
             "replacementPartsJson" to equipment.replacementPartsJson.take(8000),
             "maintenanceHistoryJson" to equipment.maintenanceHistoryJson.take(16000),
             "aiScannedDataPlate" to equipment.aiScannedDataPlate,

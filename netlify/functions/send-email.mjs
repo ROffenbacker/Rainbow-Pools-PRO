@@ -410,11 +410,19 @@ export async function handler(event) {
     );
   }
 
+  if (!verifiedUser.emailVerified) {
+    return jsonResponse(
+      403,
+      { ok: false, error: "A verified Google email address is required for direct SMTP dispatch." },
+      origin
+    );
+  }
+
   const allowedAdmins = String(process.env.ALLOWED_ADMIN_EMAILS || "")
     .split(",")
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
-  if (allowedAdmins.length > 0 && !allowedAdmins.includes(verifiedUser.email)) {
+  if (allowedAdmins.length === 0 || !allowedAdmins.includes(verifiedUser.email)) {
     return jsonResponse(
       403,
       { ok: false, error: "This Google account is not authorized for direct SMTP dispatch." },

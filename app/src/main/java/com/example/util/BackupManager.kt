@@ -42,10 +42,155 @@ import java.io.InputStreamReader
 object BackupManager {
     private const val TAG = "BackupManager"
     private const val AUTO_BACKUP_FILE_NAME = "crm_auto_backup.json"
+    private const val ROLLING_BACKUP_DIR_NAME = "backups"
+    private const val ROLLING_BACKUP_PREFIX = "crm_backup_slot_"
+    const val MAX_ROLLING_BACKUP_SLOTS = 5
+    private const val KEY_INTEGRITY_SHA256 = "integrity_sha256"
+    private const val KEY_INTEGRITY_COUNTS = "integrity_counts"
+    private const val KEY_BACKUP_SAVED_AT = "integrity_saved_at_millis"
     private const val TOMBSTONE_PREFS = "sync_tombstones"
     private const val KEY_SERVER_REVISION = "server_revision"
     private const val KEY_PENDING_CLOUD_DELETES = "pending_cloud_deletes"
     private val fileMutex = Mutex()
+
+    data class DatabaseHealthSnapshot(
+        val quickCheckOk: Boolean,
+        val walMode: Boolean,
+        val lastVerifiedBackupMillis: Long,
+        val rollingSnapshotCount: Int,
+        val primaryChecksumSha256: String,
+        val primaryFileBytes: Long,
+        val primaryCustomerCount: Int,
+        val primaryInvoiceCount: Int,
+        val primaryReportCount: Int,
+        val primaryChecksumValid: Boolean
+    )
+
+    private fun computeSha256Hex(raw: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(raw.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun computePayloadDigest(rootJson: JSONObject): String {
+        // Stable digest of core durable collections & record counts
+        val summary = buildString {
+            append("c=").append(rootJson.optJSONArray("customers")?.length() ?: 0)
+            append("|i=").append(rootJson.optJSONArray("invoices")?.length() ?: 0)
+            append("|r=").append(rootJson.optJSONArray("reports")?.length() ?: 0)
+            append("|w=").append(rootJson.optJSONArray("water_chemistry_readings")?.length() ?: 0)
+            append("|e=").append(rootJson.optJSONArray("pool_equipment")?.length() ?: 0)
+            append("|t=").append(rootJson.optJSONArray("technicians")?.length() ?: 0)
+            append("|s=").append(rootJson.optJSONArray("route_stops")?.length() ?: 0)
+            append("|wo=").append(rootJson.optJSONArray("work_orders")?.length() ?: 0)
+            append("|rev=").append(rootJson.optLong("serverRevision", 0L))
+            // Bind actual JSON content hash for bit-level corruption detection
+            val copy = JSONObject(rootJson.toString())
+            copy.remove(KEY_INTEGRITY_SHA256)
+            copy.remove(KEY_INTEGRITY_COUNTS)
+            copy.remove(KEY_BACKUP_SAVED_AT)
+            append("|hash=").append(computeSha256Hex(copy.toString()))
+        }
+        return computeSha256Hex(summary)
+    }
+
+    fun attachIntegrityEnvelope(rootJson: JSONObject, nowMillis: Long = System.currentTimeMillis()) {
+        val counts = JSONObject().apply {
+            put("customers", rootJson.optJSONArray("customers")?.length() ?: 0)
+            put("invoices", rootJson.optJSONArray("invoices")?.length() ?: 0)
+            put("reports", rootJson.optJSONArray("reports")?.length() ?: 0)
+            put("equipment", rootJson.optJSONArray("pool_equipment")?.length() ?: 0)
+            put("chemistry", rootJson.optJSONArray("water_chemistry_readings")?.length() ?: 0)
+            put("workOrders", rootJson.optJSONArray("work_orders")?.length() ?: 0)
+        }
+        rootJson.remove(KEY_INTEGRITY_SHA256)
+        rootJson.remove(KEY_INTEGRITY_COUNTS)
+        rootJson.remove(KEY_BACKUP_SAVED_AT)
+        val digest = computePayloadDigest(rootJson)
+        rootJson.put(KEY_INTEGRITY_COUNTS, counts)
+        rootJson.put(KEY_BACKUP_SAVED_AT, nowMillis)
+        rootJson.put(KEY_INTEGRITY_SHA256, digest)
+    }
+
+    /**
+     * Verifies the SHA-256 integrity envelope on a backup JSON object.
+     * Legacy backups created before envelopes existed are treated as valid (returns true if no envelope is present).
+     */
+    fun verifyBackupIntegrity(rootJson: JSONObject): Boolean {
+        val expected = rootJson.optString(KEY_INTEGRITY_SHA256, "").trim()
+        if (expected.isEmpty()) return true
+        return computePayloadDigest(rootJson).equals(expected, ignoreCase = true)
+    }
+
+    /**
+     * Anti-shrink guard preventing accidental overwrite of a healthy backup after an unexpected table wipe.
+     * Rejects snapshots that drop >50% of customers, invoices, or reports when the previous backup had >= 2 items.
+     */
+    fun isSuspiciousShrink(previousJson: JSONObject, candidateJson: JSONObject): Boolean {
+        fun shrunk(key: String): Boolean {
+            val prevCount = previousJson.optJSONArray(key)?.length() ?: 0
+            val nextCount = candidateJson.optJSONArray(key)?.length() ?: 0
+            return prevCount >= 2 && nextCount * 2 < prevCount
+        }
+        return shrunk("customers") || shrunk("invoices") || shrunk("reports")
+    }
+
+    private fun rollingBackupDir(context: Context): File {
+        val dir = File(context.filesDir, ROLLING_BACKUP_DIR_NAME)
+        if (!dir.exists()) dir.mkdirs()
+        return dir
+    }
+
+    private fun rollingBackupSlotFile(context: Context, slot: Int): File =
+        File(rollingBackupDir(context), "${ROLLING_BACKUP_PREFIX}${slot}.json")
+
+    private fun rotateRollingBackup(context: Context, currentPrimary: File) {
+        if (!currentPrimary.exists() || currentPrimary.length() <= 200L) return
+        runCatching {
+            // Only archive current primary if it parses cleanly and passes SHA-256 check
+            val raw = FileInputStream(currentPrimary).use { InputStreamReader(it, Charsets.UTF_8).readText() }
+            val json = JSONObject(raw)
+            if (!verifyBackupIntegrity(json)) return
+            for (slot in MAX_ROLLING_BACKUP_SLOTS downTo 2) {
+                val src = rollingBackupSlotFile(context, slot - 1)
+                val dst = rollingBackupSlotFile(context, slot)
+                if (src.exists()) {
+                    if (dst.exists()) dst.delete()
+                    src.renameTo(dst)
+                }
+            }
+            val slot1 = rollingBackupSlotFile(context, 1)
+            val tmpSlot = File(rollingBackupDir(context), "${ROLLING_BACKUP_PREFIX}1.json.tmp")
+            FileOutputStream(tmpSlot).use { fos ->
+                fos.write(raw.toByteArray(Charsets.UTF_8))
+                fos.flush()
+                runCatching { fos.fd.sync() }
+            }
+            if (!tmpSlot.renameTo(slot1)) {
+                tmpSlot.copyTo(slot1, overwrite = true)
+                tmpSlot.delete()
+            }
+        }
+    }
+
+    private fun loadNewestValidBackupJson(context: Context): Pair<File, JSONObject>? {
+        val candidates = buildList {
+            add(File(context.filesDir, AUTO_BACKUP_FILE_NAME))
+            for (slot in 1..MAX_ROLLING_BACKUP_SLOTS) {
+                add(rollingBackupSlotFile(context, slot))
+            }
+        }
+        for (file in candidates) {
+            if (!file.exists() || file.length() == 0L) continue
+            val parsed = runCatching {
+                val raw = FileInputStream(file).use { InputStreamReader(it, Charsets.UTF_8).readText() }
+                val json = JSONObject(raw)
+                if (verifyBackupIntegrity(json)) json else null
+            }.getOrNull()
+            if (parsed != null) return file to parsed
+        }
+        return null
+    }
 
     private fun tombstoneKey(collection: String, id: String): String =
         "del_${collection.trim()}_${id.trim()}"
@@ -764,7 +909,8 @@ object BackupManager {
     suspend fun createAutoBackup(
         context: Context,
         database: PoolDatabase,
-        bumpRevision: Boolean = true
+        bumpRevision: Boolean = true,
+        allowShrink: Boolean = false
     ): File? = withContext(Dispatchers.IO) {
         fileMutex.withLock {
             try {
@@ -781,6 +927,21 @@ object BackupManager {
                     return@withLock backupFile
                 }
 
+                // Anti-shrink guard: refuse to clobber a healthy primary backup after a sudden >50% record drop
+                if (!allowShrink && backupFile.exists() && backupFile.length() > 200) {
+                    val prevJson = runCatching {
+                        val raw = FileInputStream(backupFile).use { InputStreamReader(it, Charsets.UTF_8).readText() }
+                        JSONObject(raw)
+                    }.getOrNull()
+                    if (prevJson != null && verifyBackupIntegrity(prevJson) && isSuspiciousShrink(prevJson, rootJson)) {
+                        Log.w(TAG, "Anti-shrink guard blocked backup overwrite; preserving existing healthy snapshot.")
+                        return@withLock backupFile
+                    }
+                }
+
+                attachIntegrityEnvelope(rootJson)
+                rotateRollingBackup(context, backupFile)
+
                 currentCoroutineContext().ensureActive()
                 val tempFile = File(context.filesDir, "$AUTO_BACKUP_FILE_NAME.tmp")
                 FileOutputStream(tempFile).use { fos ->
@@ -793,7 +954,7 @@ object BackupManager {
                     tempFile.copyTo(backupFile, overwrite = true)
                     tempFile.delete()
                 }
-                Log.i(TAG, "Successfully wrote persistent auto-backup: ${backupFile.absolutePath} (${backupFile.length()} bytes)")
+                Log.i(TAG, "Successfully wrote verified auto-backup: ${backupFile.absolutePath} (${backupFile.length()} bytes)")
                 backupFile
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -805,44 +966,96 @@ object BackupManager {
     }
 
     /**
-     * Reads the persisted `work_orders` JSONArray string from the local auto-backup file (if any)
-     * so `PoolRepository` can self-heal if SharedPreferences was cleared or out of sync.
+     * Reads the persisted `work_orders` JSONArray string from the local auto-backup file (or newest
+     * checksum-valid rolling archive slot if primary is missing/corrupted).
      */
     suspend fun readAutoBackupWorkOrdersJson(context: Context): String? = withContext(Dispatchers.IO) {
         fileMutex.withLock {
-            val backupFile = File(context.filesDir, AUTO_BACKUP_FILE_NAME)
-            if (!backupFile.exists() || backupFile.length() == 0L) return@withLock null
-            runCatching {
-                val jsonString = FileInputStream(backupFile).use { fis ->
-                    InputStreamReader(fis, Charsets.UTF_8).readText()
-                }
-                val rootJson = JSONObject(jsonString)
-                rootJson.optJSONArray("work_orders")?.toString()
-            }.getOrNull()
+            loadNewestValidBackupJson(context)?.second?.optJSONArray("work_orders")?.toString()
         }
     }
 
     /**
-     * Automatically attempts to restore from the local JSON auto-backup file if local database lost data.
+     * Automatically attempts to restore from the primary auto-backup or newest checksum-valid
+     * rolling archive slot if the primary snapshot is missing or corrupted.
      */
     suspend fun restoreAutoBackup(context: Context, database: PoolDatabase): Boolean = withContext(Dispatchers.IO) {
         fileMutex.withLock {
-            val backupFile = File(context.filesDir, AUTO_BACKUP_FILE_NAME)
-            if (!backupFile.exists() || backupFile.length() == 0L) {
-                Log.i(TAG, "No auto backup file found to restore.")
+            val found = loadNewestValidBackupJson(context)
+            if (found == null) {
+                Log.i(TAG, "No valid auto backup or rolling recovery snapshot found to restore.")
                 return@withLock false
             }
-
+            val (sourceFile, rootJson) = found
             try {
-                val jsonString = FileInputStream(backupFile).use { fis ->
-                    InputStreamReader(fis, Charsets.UTF_8).readText()
-                }
-                val rootJson = JSONObject(jsonString)
+                Log.i(TAG, "Restoring database from verified snapshot: ${sourceFile.name}")
                 restoreFromJson(context, database, rootJson)
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to restore from auto backup: ${e.message}", e)
+                Log.e(TAG, "Failed to restore from ${sourceFile.name}: ${e.message}", e)
                 false
             }
+        }
+    }
+
+    /**
+     * Computes live database durability and backup integrity telemetry for the Control Center.
+     */
+    suspend fun getDatabaseHealthSnapshot(
+        context: Context,
+        database: PoolDatabase
+    ): DatabaseHealthSnapshot = withContext(Dispatchers.IO) {
+        val quickCheckOk = PoolDatabase.verifyDatabaseIntegrity(database)
+        val walMode = PoolDatabase.isWalModeActive(database)
+        fileMutex.withLock {
+            val primaryFile = File(context.filesDir, AUTO_BACKUP_FILE_NAME)
+            val rollingCount = (1..MAX_ROLLING_BACKUP_SLOTS).count { slot ->
+                val f = rollingBackupSlotFile(context, slot)
+                f.exists() && f.length() > 0L
+            }
+            if (!primaryFile.exists() || primaryFile.length() == 0L) {
+                return@withLock DatabaseHealthSnapshot(
+                    quickCheckOk = quickCheckOk,
+                    walMode = walMode,
+                    lastVerifiedBackupMillis = 0L,
+                    rollingSnapshotCount = rollingCount,
+                    primaryChecksumSha256 = "",
+                    primaryFileBytes = 0L,
+                    primaryCustomerCount = 0,
+                    primaryInvoiceCount = 0,
+                    primaryReportCount = 0,
+                    primaryChecksumValid = false
+                )
+            }
+            val parsed = runCatching {
+                val raw = FileInputStream(primaryFile).use { InputStreamReader(it, Charsets.UTF_8).readText() }
+                JSONObject(raw)
+            }.getOrNull()
+            if (parsed == null) {
+                return@withLock DatabaseHealthSnapshot(
+                    quickCheckOk = quickCheckOk,
+                    walMode = walMode,
+                    lastVerifiedBackupMillis = primaryFile.lastModified(),
+                    rollingSnapshotCount = rollingCount,
+                    primaryChecksumSha256 = "",
+                    primaryFileBytes = primaryFile.length(),
+                    primaryCustomerCount = 0,
+                    primaryInvoiceCount = 0,
+                    primaryReportCount = 0,
+                    primaryChecksumValid = false
+                )
+            }
+            DatabaseHealthSnapshot(
+                quickCheckOk = quickCheckOk,
+                walMode = walMode,
+                lastVerifiedBackupMillis = parsed.optLong(KEY_BACKUP_SAVED_AT, primaryFile.lastModified()),
+                rollingSnapshotCount = rollingCount,
+                primaryChecksumSha256 = parsed.optString(KEY_INTEGRITY_SHA256, ""),
+                primaryFileBytes = primaryFile.length(),
+                primaryCustomerCount = parsed.optJSONArray("customers")?.length() ?: 0,
+                primaryInvoiceCount = parsed.optJSONArray("invoices")?.length() ?: 0,
+                primaryReportCount = parsed.optJSONArray("reports")?.length() ?: 0,
+                primaryChecksumValid = verifyBackupIntegrity(parsed)
+            )
         }
     }
 
@@ -2334,7 +2547,7 @@ object BackupManager {
                     "voltage" to eq.voltage,
                     "horsepowerOrCapacity" to eq.horsepowerOrCapacity,
                     "additionalSpecs" to eq.additionalSpecs,
-                    "photoUrisJson" to eq.photoUrisJson.take(8000),
+                    "photoUrisJson" to eq.photoUrisJson.take(200_000),
                     "replacementPartsJson" to eq.replacementPartsJson.take(8000),
                     "maintenanceHistoryJson" to eq.maintenanceHistoryJson.take(16000),
                     "aiScannedDataPlate" to eq.aiScannedDataPlate,

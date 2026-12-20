@@ -3162,6 +3162,16 @@ fun CustomerProfileDialog(
                         }
                     }
 
+                    // Dedicated Location & Equipment Reference Photos (Separate from weekly service report photos)
+                    item(key = "profile_location_equipment_photos") {
+                        com.example.ui.components.CustomerSitePhotoGalleryCard(
+                            customer = customer,
+                            equipmentList = customerEquipment,
+                            currentTechnicianName = currentTechnicianName,
+                            onSaveEquipment = onSaveEquipment
+                        )
+                    }
+
                     // Digital Pool Equipment Profile (Field Technicians & Admins)
                     item(key = "profile_digital_equipment") {
                         com.example.ui.components.CustomerEquipmentProfilesSection(
