@@ -42,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +73,13 @@ enum class ScheduleMetricMode {
     DRIVE_TIME
 }
 
+enum class ScheduleDensityLevel(val label: String) {
+    BALANCED("Balanced"),
+    HEAVY("High Load"),
+    OVER_CAPACITY("Over Capacity")
+}
+
+@Immutable
 data class DayScheduleStats(
     val day: String,
     val shortDay: String,
@@ -80,7 +88,8 @@ data class DayScheduleStats(
     val stopCount: Int,
     val totalGallons: Int,
     val estDriveMiles: Double,
-    val estDriveMinutes: Int
+    val estDriveMinutes: Int,
+    val densityLevel: ScheduleDensityLevel = ScheduleDensityLevel.BALANCED
 )
 
 /**
@@ -113,6 +122,11 @@ fun WeeklyScheduleVisualization(
             // Estimated travel metric: ~2.4 miles and 6 mins between clustered stops in Tampa/Seffner
             val estMiles = if (stopCount > 0) (stopCount * 2.8) + 4.0 else 0.0
             val estMins = if (stopCount > 0) ((estMiles * 2.2).toInt() + (stopCount * 22)) else 0
+            val density = when {
+                estMins > 480 || stopCount >= 15 -> ScheduleDensityLevel.OVER_CAPACITY
+                estMins > 360 || stopCount >= 10 -> ScheduleDensityLevel.HEAVY
+                else -> ScheduleDensityLevel.BALANCED
+            }
 
             DayScheduleStats(
                 day = day,
@@ -122,7 +136,8 @@ fun WeeklyScheduleVisualization(
                 stopCount = stopCount,
                 totalGallons = gallons,
                 estDriveMiles = estMiles,
-                estDriveMinutes = estMins
+                estDriveMinutes = estMins,
+                densityLevel = density
             )
         }
     }
@@ -203,12 +218,12 @@ fun WeeklyScheduleVisualization(
                 }
 
                 IconButton(
-                    onClick = { isExpanded = !isExpanded },
-                    modifier = Modifier.size(36.dp)
+                    onClick = { isExpanded = !isExpanded }
                 ) {
                     Icon(
                         imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = if (isExpanded) "Collapse Chart" else "Expand Chart"
+                        contentDescription = if (isExpanded) "Collapse Chart" else "Expand Chart",
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }
@@ -372,6 +387,44 @@ fun WeeklyScheduleVisualization(
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                 )
                             }
+                        }
+                    }
+
+                    val overCapDays = statsList.filter { it.densityLevel == ScheduleDensityLevel.OVER_CAPACITY }
+                    val heavyDays = statsList.filter { it.densityLevel == ScheduleDensityLevel.HEAVY }
+                    if (totalWeekStops > 0) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        val densityBg = when {
+                            overCapDays.isNotEmpty() -> Color(0xFFFEF2F2)
+                            heavyDays.isNotEmpty() -> Color(0xFFFFFBEB)
+                            else -> Color(0xFFF0FDF4)
+                        }
+                        val densityFg = when {
+                            overCapDays.isNotEmpty() -> Color(0xFFB91C1C)
+                            heavyDays.isNotEmpty() -> Color(0xFFB45309)
+                            else -> Color(0xFF047857)
+                        }
+                        val densityMsg = when {
+                            overCapDays.isNotEmpty() ->
+                                "Capacity Alert: ${overCapDays.joinToString(", ") { it.shortDay }} exceed 8h shift density"
+                            heavyDays.isNotEmpty() ->
+                                "Schedule Density: ${heavyDays.joinToString(", ") { it.shortDay }} high load (6–8h) • other days balanced"
+                            else -> "Schedule Density: Balanced across all active service days"
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = densityBg,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("weekly_schedule_density_banner")
+                        ) {
+                            Text(
+                                text = densityMsg,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = densityFg,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
                         }
                     }
                 }

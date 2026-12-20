@@ -1,5 +1,6 @@
 package com.example.util
 
+import androidx.compose.runtime.Immutable
 import com.example.data.model.Customer
 import com.example.data.model.ServiceReport
 import java.text.SimpleDateFormat
@@ -7,6 +8,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
+@Immutable
 data class SkipStopRecord(
     val reason: String,
     val note: String = "",
@@ -15,6 +17,7 @@ data class SkipStopRecord(
     val skippedByTech: String = ""
 )
 
+@Immutable
 data class LastVisitSnapshot(
     val report: ServiceReport,
     val relativeDateLabel: String,

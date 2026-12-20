@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +17,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -59,6 +66,20 @@ enum class ElevateStatusTone {
     CRITICAL,
     NEUTRAL
 }
+
+enum class ElevateDataProvenance(
+    val label: String,
+    val tone: ElevateStatusTone
+) {
+    MEASURED("Measured", ElevateStatusTone.INFO),
+    CALCULATED("Calculated", ElevateStatusTone.NEUTRAL),
+    AI_SUGGESTED("AI Suggested", ElevateStatusTone.WARNING)
+}
+
+fun <T> elevateTweenSpec(
+    reducedMotion: Boolean,
+    durationMillis: Int = 220
+): FiniteAnimationSpec<T> = if (reducedMotion) snap() else tween(durationMillis = durationMillis)
 
 private data class StatusPalette(
     val container: Color,
@@ -168,6 +189,25 @@ fun ElevateStatusBadge(
             )
         }
     }
+}
+
+@Composable
+fun ElevateProvenanceBadge(
+    provenance: ElevateDataProvenance,
+    labelOverride: String? = null,
+    modifier: Modifier = Modifier
+) {
+    val icon = when (provenance) {
+        ElevateDataProvenance.MEASURED -> Icons.Default.Verified
+        ElevateDataProvenance.CALCULATED -> Icons.Default.Calculate
+        ElevateDataProvenance.AI_SUGGESTED -> Icons.Default.AutoAwesome
+    }
+    ElevateStatusBadge(
+        label = labelOverride ?: provenance.label,
+        tone = provenance.tone,
+        icon = icon,
+        modifier = modifier
+    )
 }
 
 @Composable

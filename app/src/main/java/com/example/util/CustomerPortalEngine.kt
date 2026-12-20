@@ -1,6 +1,7 @@
 package com.example.util
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import com.example.data.model.BodyOfWater
 import com.example.data.model.CompanyChemicalParameters
 import com.example.data.model.Customer
@@ -13,6 +14,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@Immutable
 data class CustomerArrivalEstimate(
     val serviceDayOfWeek: String,
     val technicianName: String,
@@ -32,6 +34,7 @@ enum class PortalRecommendationSeverity(val label: String) {
     INFO("Advisory")
 }
 
+@Immutable
 data class PortalMaintenanceRecommendation(
     val id: String,
     val title: String,
@@ -41,6 +44,7 @@ data class PortalMaintenanceRecommendation(
     val suggestedRequestCategory: String
 )
 
+@Immutable
 data class CommercialComplianceRow(
     val reportId: String,
     val timestamp: Long,
@@ -58,6 +62,7 @@ data class CommercialComplianceRow(
     val flags: List<String>
 )
 
+@Immutable
 data class CommercialComplianceSummary(
     val facilityName: String,
     val totalLogs: Int,
@@ -67,6 +72,7 @@ data class CommercialComplianceSummary(
     val rows: List<CommercialComplianceRow>
 )
 
+@Immutable
 data class CustomerVacationNotice(
     val enabled: Boolean = false,
     val startDateIso: String = "",
@@ -74,6 +80,7 @@ data class CustomerVacationNotice(
     val instructions: String = ""
 )
 
+@Immutable
 data class CustomerAutopaySettings(
     val enabled: Boolean = false,
     val paymentMethod: String = "Card on File (Stripe)",

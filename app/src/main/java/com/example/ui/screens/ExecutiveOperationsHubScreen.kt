@@ -19,8 +19,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Paid
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,11 +61,14 @@ import com.example.ui.components.EnterpriseControlCenterTab
 import com.example.ui.components.EstimatingPortfolioScorecardCard
 import com.example.ui.components.ExecutiveBiDashboardTab
 import com.example.ui.components.JobActualProfitabilityDialog
+import com.example.ui.components.NotificationCenterTab
 import com.example.ui.components.OfflineSyncBanner
 import com.example.ui.components.OperationalAutomationTabContent
 import com.example.ui.components.ServiceQaTabContent
 import com.example.util.EnterpriseControlCenterEngine
 import com.example.util.IntelligentEstimatingEngine
+import com.example.util.NotificationCategory
+import com.example.util.NotificationCenterEngine
 import com.example.util.PlatformFeatureFlag
 
 /**
@@ -106,6 +112,8 @@ fun ExecutiveOperationsHubScreen(
     val allChemicals by viewModel.chemicalInventory.collectAsStateWithLifecycle()
     val allWorkOrders by viewModel.allWorkOrders.collectAsStateWithLifecycle()
     val allInvoices by viewModel.allInvoices.collectAsStateWithLifecycle()
+    val allRouteNotes by viewModel.allRouteNotes.collectAsStateWithLifecycle()
+    var notifStateVersion by remember { mutableIntStateOf(0) }
 
     val activeCustomersCount = remember(allCustomers) {
         allCustomers.count { it.isActive }
@@ -153,8 +161,37 @@ fun ExecutiveOperationsHubScreen(
         viewModel.buildEnterpriseControlCenterSnapshot()
     }
 
+    val notificationSnapshot = remember(
+        notifStateVersion,
+        tenantProfile.id,
+        allInvoices,
+        allWorkOrders,
+        allChemicals,
+        qaReviews,
+        automationExecutions,
+        allRouteNotes,
+        syncInfo
+    ) {
+        NotificationCenterEngine.buildConsolidatedFeed(
+            context = context,
+            tenantId = tenantProfile.id,
+            invoices = allInvoices,
+            workOrders = allWorkOrders,
+            chemicals = allChemicals,
+            qaReviews = qaReviews,
+            automationExecutions = automationExecutions,
+            routeNotes = allRouteNotes,
+            syncInfo = syncInfo
+        )
+    }
+
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    val tabs = listOf("Control Center", "Business BI", "Service QA", "Automation", "AI & Flags")
+    val alertsTabLabel = if (notificationSnapshot.unreadCount > 0) {
+        "Alerts (${notificationSnapshot.unreadCount})"
+    } else {
+        "Alerts"
+    }
+    val tabs = listOf("Control Center", "Business BI", "Service QA", "Automation", "AI & Flags", alertsTabLabel)
 
     Column(
         modifier = modifier
@@ -189,10 +226,31 @@ fun ExecutiveOperationsHubScreen(
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
-                            text = "Diagnostics • Cloud Independence • BI • QA • Automation • AI",
+                            text = "Diagnostics • Cloud Independence • BI • QA • Automation • Alerts",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                    IconButton(
+                        onClick = { selectedTab = 5 },
+                        modifier = Modifier.testTag("executive_hub_alerts_bell_btn")
+                    ) {
+                        BadgedBox(
+                            badge = {
+                                if (notificationSnapshot.unreadCount > 0) {
+                                    Badge {
+                                        Text(
+                                            text = if (notificationSnapshot.unreadCount > 99) "99+" else "${notificationSnapshot.unreadCount}"
+                                        )
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Notifications,
+                                contentDescription = "Open Unified Notification Center"
+                            )
+                        }
                     }
                 }
                 ScrollableTabRow(
@@ -415,7 +473,7 @@ fun ExecutiveOperationsHubScreen(
                             ModuleDisabledNotice("Module D — Operational Automation")
                         }
                     }
-                    else -> {
+                    4 -> {
                         AiGatewayAndFlagsTabContent(
                             policy = aiPolicy,
                             usage = aiUsage,
@@ -426,6 +484,50 @@ fun ExecutiveOperationsHubScreen(
                             },
                             onToggleFeatureFlag = { flag, enabled ->
                                 viewModel.togglePlatformFeatureFlag(flag, enabled)
+                            }
+                        )
+                    }
+                    else -> {
+                        NotificationCenterTab(
+                            snapshot = notificationSnapshot,
+                            onMarkRead = { notifId, read ->
+                                NotificationCenterEngine.markRead(context, tenantProfile.id, notifId, read)
+                                notifStateVersion++
+                            },
+                            onMarkAllRead = { ids ->
+                                NotificationCenterEngine.markAllRead(context, tenantProfile.id, ids)
+                                notifStateVersion++
+                            },
+                            onResetReadMarks = {
+                                NotificationCenterEngine.clearAllReadMarks(context, tenantProfile.id)
+                                notifStateVersion++
+                            },
+                            onToggleCategoryPreference = { cat, enabled ->
+                                NotificationCenterEngine.setCategoryEnabled(context, tenantProfile.id, cat, enabled)
+                                notifStateVersion++
+                            },
+                            onTriggerItemAction = { item ->
+                                when (item.category) {
+                                    NotificationCategory.OVERDUE_INVOICE ->
+                                        onNavigateToDestination?.invoke(NavigationDestination.INVOICES)
+                                    NotificationCategory.REPAIR_DISPATCH -> {
+                                        viewModel.setRepairsStatusFilter("ACTIVE")
+                                        onNavigateToDestination?.invoke(NavigationDestination.ADMIN_ROUTES)
+                                    }
+                                    NotificationCategory.LOW_CHEMICAL ->
+                                        onNavigateToDestination?.invoke(NavigationDestination.CHEMICALS)
+                                    NotificationCategory.SERVICE_QA ->
+                                        selectedTab = 2
+                                    NotificationCategory.AUTOMATION ->
+                                        selectedTab = 3
+                                    NotificationCategory.SYNC_AND_ROUTE -> {
+                                        if (item.id.startsWith("sync_")) {
+                                            viewModel.backupAllDataToCloud(forceFullSync = false)
+                                        } else {
+                                            onNavigateToDestination?.invoke(NavigationDestination.ADMIN_ROUTES)
+                                        }
+                                    }
+                                }
                             }
                         )
                     }

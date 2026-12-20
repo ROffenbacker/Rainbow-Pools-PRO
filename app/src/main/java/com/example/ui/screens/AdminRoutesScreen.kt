@@ -6,9 +6,17 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
 import com.example.service.RouteTrackingService
 import com.example.ui.components.DailyRouteMapCard
 import com.example.ui.components.NotifyTechnicianRouteDialog
@@ -57,6 +65,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EditCalendar
 import androidx.compose.material.icons.filled.GridView
@@ -1500,6 +1509,52 @@ fun AdminRoutesScreen(
                                                 color = Color(0xFFD97706)
                                             )
                                         }
+                                        val totalShiftMins = opt.drivingMinutes + opt.trafficDelayMinutes + opt.serviceMinutes + opt.breakMinutes
+                                        val capacityFraction = (totalShiftMins / 480f).coerceIn(0f, 1.25f)
+                                        val densityLabel = when {
+                                            opt.exceedsWorkingHours || totalShiftMins > 480 -> "Over 8h Limit"
+                                            totalShiftMins >= 360 || plan.assignedStops.size >= 10 -> "High Density"
+                                            else -> "Balanced Load"
+                                        }
+                                        val densityColor = when {
+                                            opt.exceedsWorkingHours || totalShiftMins > 480 -> Color(0xFFDC2626)
+                                            totalShiftMins >= 360 || plan.assignedStops.size >= 10 -> Color(0xFFD97706)
+                                            else -> Color(0xFF059669)
+                                        }
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Shift Capacity • ${totalShiftMins / 60}h ${totalShiftMins % 60}m / 8h (${(capacityFraction * 100f).roundToInt()}%)",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = densityColor.copy(alpha = 0.14f)
+                                            ) {
+                                                Text(
+                                                    text = densityLabel,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = densityColor,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        LinearProgressIndicator(
+                                            progress = { capacityFraction.coerceIn(0f, 1f) },
+                                            color = densityColor,
+                                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(6.dp)
+                                        )
                                     }
                                 }
                             }
@@ -2000,11 +2055,48 @@ fun AdminRoutesScreen(
                             }
                         }
                         val techStopIndex = sameTechStops.indexOfFirst { it.id == customer.id }.coerceAtLeast(0)
+                        var dragOffsetY by remember(customer.id) { mutableFloatStateOf(0f) }
+                        var isDraggingStop by remember(customer.id) { mutableStateOf(false) }
+                        var cardHeightPx by remember(customer.id) { mutableIntStateOf(180) }
+
                         RouteStopAdminCard(
                             customer = customer,
                             stopNumber = if (selectedDispatchTechFilter == "ALL") techStopIndex + 1 else index + 1,
                             isFirst = techStopIndex == 0,
                             isLast = techStopIndex == sameTechStops.size - 1,
+                            isDragging = isDraggingStop,
+                            dragOffsetY = dragOffsetY,
+                            onMeasuredHeightPx = { h -> if (h > 40) cardHeightPx = h },
+                            onDragDelta = { deltaY ->
+                                isDraggingStop = true
+                                dragOffsetY += deltaY
+                            },
+                            onDragEnd = {
+                                val stridePx = (cardHeightPx + 24).coerceAtLeast(90)
+                                val deltaSlots = (dragOffsetY / stridePx.toFloat()).roundToInt()
+                                val targetIdx = (techStopIndex + deltaSlots).coerceIn(0, (sameTechStops.size - 1).coerceAtLeast(0))
+                                if (targetIdx != techStopIndex && sameTechStops.size > 1) {
+                                    val mutable = sameTechStops.toMutableList()
+                                    val moved = mutable.removeAt(techStopIndex)
+                                    mutable.add(targetIdx, moved)
+                                    val resolvedTech = customer.assignedTechnician.ifBlank { null }
+                                    viewModel.reorderCustomerStops(
+                                        dayOfWeek = selectedDay,
+                                        orderedCustomerIds = mutable.map { it.id },
+                                        technicianName = resolvedTech,
+                                        expectedRouteRevision = resolvedTech?.let { t ->
+                                            viewModel.getRouteRevision(selectedDay, t, t)
+                                        }
+                                    )
+                                    routeNeedsTechNotify = true
+                                }
+                                dragOffsetY = 0f
+                                isDraggingStop = false
+                            },
+                            onDragCancel = {
+                                dragOffsetY = 0f
+                                isDraggingStop = false
+                            },
                             onMoveUp = {
                                 if (techStopIndex > 0) {
                                     viewModel.moveCustomerStopOrder(customer.id, selectedDay, moveUp = true)
@@ -3988,6 +4080,12 @@ fun RouteStopAdminCard(
     onMoveDown: () -> Unit,
     onReassignDay: () -> Unit,
     onCardClick: () -> Unit = {},
+    isDragging: Boolean = false,
+    dragOffsetY: Float = 0f,
+    onMeasuredHeightPx: (Int) -> Unit = {},
+    onDragDelta: (Float) -> Unit = {},
+    onDragEnd: () -> Unit = {},
+    onDragCancel: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
@@ -3997,14 +4095,22 @@ fun RouteStopAdminCard(
     }
 
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .zIndex(if (isDragging) 12f else 0f)
+            .onSizeChanged { onMeasuredHeightPx(it.height) }
+            .graphicsLayer {
+                translationY = if (isDragging) dragOffsetY else 0f
+                scaleX = if (isDragging) 1.02f else 1f
+                scaleY = if (isDragging) 1.02f else 1f
+            },
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(
-            width = 2.dp,
-            color = visualTheme.borderColor.copy(alpha = if (isDark) 0.85f else 0.88f)
+            width = if (isDragging) 2.5.dp else 2.dp,
+            color = if (isDragging) MaterialTheme.colorScheme.primary else visualTheme.borderColor.copy(alpha = if (isDark) 0.85f else 0.88f)
         ),
         shape = RoundedCornerShape(16.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 5.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isDragging) 10.dp else 5.dp)
     ) {
         Column(
             modifier = Modifier
@@ -4026,9 +4132,34 @@ fun RouteStopAdminCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Dedicated Drag Handle (48dp minimum touch target)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .pointerInput(customer.id, isFirst, isLast) {
+                            detectVerticalDragGestures(
+                                onDragEnd = onDragEnd,
+                                onDragCancel = onDragCancel,
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    onDragDelta(dragAmount)
+                                }
+                            )
+                        }
+                        .testTag("route_stop_drag_handle_${customer.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DragIndicator,
+                        contentDescription = "Drag to reorder stop",
+                        tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
                 Surface(
                     color = visualTheme.primaryColor,
                     shape = RoundedCornerShape(10.dp),
@@ -4115,20 +4246,15 @@ fun RouteStopAdminCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(4.dp))
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     FilledTonalIconButton(
                         onClick = onMoveUp,
-                        enabled = !isFirst,
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = visualTheme.lightContainer,
-                            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                        ),
-                        modifier = Modifier.size(38.dp)
+                        enabled = !isFirst
                     ) {
                         Icon(
                             imageVector = Icons.Default.ArrowUpward,
@@ -4140,12 +4266,7 @@ fun RouteStopAdminCard(
 
                     FilledTonalIconButton(
                         onClick = onMoveDown,
-                        enabled = !isLast,
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = visualTheme.lightContainer,
-                            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                        ),
-                        modifier = Modifier.size(38.dp)
+                        enabled = !isLast
                     ) {
                         Icon(
                             imageVector = Icons.Default.ArrowDownward,
@@ -4156,11 +4277,7 @@ fun RouteStopAdminCard(
                     }
 
                     FilledTonalIconButton(
-                        onClick = onReassignDay,
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer
-                        ),
-                        modifier = Modifier.size(38.dp)
+                        onClick = onReassignDay
                     ) {
                         Icon(
                             imageVector = Icons.Default.SwapHoriz,

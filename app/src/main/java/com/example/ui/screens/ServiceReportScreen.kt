@@ -135,15 +135,21 @@ import com.example.ui.MainViewModel
 import com.example.ui.NavigationDestination
 import com.example.ui.components.AssignedRepairsQuickBanner
 import com.example.ui.components.ChemistryHistoryChartCard
+import com.example.ui.components.ElevateDataProvenance
+import com.example.ui.components.ElevateProvenanceBadge
 import com.example.ui.components.InteractiveDosageSlider
 import com.example.ui.components.InteractiveSpectrumSlider
 import com.example.ui.components.RepairServiceReportDialog
+import com.example.ui.components.elevateTweenSpec
 import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.LocalReducedMotion
 import com.example.util.ChemLevelStatus
 import com.example.util.ChemicalCalculator
 import com.example.util.ChemicalDosagePlan
 import com.example.util.ReportShareHelper
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.log10
 import kotlin.math.roundToInt
@@ -207,6 +213,8 @@ fun ServiceReportScreen(
     val syncInfo by viewModel.syncInfo.collectAsState()
     val currentTech by viewModel.currentTechnician.collectAsState()
     val visibleWorkOrders by viewModel.visibleWorkOrders.collectAsState()
+    val draftSavedAtMillis by viewModel.activeDraftSavedAtMillis.collectAsState()
+    val draftRestored by viewModel.activeDraftRestored.collectAsState()
 
     var showUnitSettingsDialog by remember { mutableStateOf(false) }
     var showPreviewDialog by remember { mutableStateOf(false) }
@@ -400,20 +408,29 @@ fun ServiceReportScreen(
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 108.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. EXECUTIVE COMMAND CENTER HERO + SESSION TELEMETRY STRIP
+            // 1. EXECUTIVE COMMAND CENTER HERO + SESSION TELEMETRY STRIP + OFFLINE DRAFT TELEMETRY
             item(key = "service_hero") {
-                ServiceCommandCenterHero(
-                    customer = currentCustomer,
-                    isBalanced = dosagePlan.isWaterBalanced,
-                    lsiValue = lsiValue,
-                    dosedCount = dosedChemCount,
-                    completedTasks = completedCount,
-                    totalTasks = checklistItems.size,
-                    hasPhoto = !currentPhotoUri.isNullOrBlank(),
-                    onNavigateClick = {
-                        com.example.util.IntentSafety.safeOpenMapsQuery(context, currentCustomer.address)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ServiceCommandCenterHero(
+                        customer = currentCustomer,
+                        isBalanced = dosagePlan.isWaterBalanced,
+                        lsiValue = lsiValue,
+                        dosedCount = dosedChemCount,
+                        completedTasks = completedCount,
+                        totalTasks = checklistItems.size,
+                        hasPhoto = !currentPhotoUri.isNullOrBlank(),
+                        onNavigateClick = {
+                            com.example.util.IntentSafety.safeOpenMapsQuery(context, currentCustomer.address)
+                        }
+                    )
+                    if (draftSavedAtMillis > 0L) {
+                        OfflineDraftTelemetryBanner(
+                            savedAtMillis = draftSavedAtMillis,
+                            wasRestored = draftRestored,
+                            onDiscardDraft = { viewModel.discardActiveServiceDraft() }
+                        )
                     }
-                )
+                }
             }
 
             // 1-nav. WORKFLOW QUICK-JUMP STEP RAIL (1-tap jump across report steps)
@@ -1650,6 +1667,23 @@ fun ChemistryLabCard(
                 }
             }
 
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ElevateProvenanceBadge(
+                    provenance = ElevateDataProvenance.MEASURED,
+                    labelOverride = "Measured Readings",
+                    modifier = Modifier.testTag("chemistry_lab_measured_badge")
+                )
+                ElevateProvenanceBadge(
+                    provenance = ElevateDataProvenance.CALCULATED,
+                    labelOverride = "Calculated LSI",
+                    modifier = Modifier.testTag("chemistry_lab_lsi_calculated_badge")
+                )
+            }
+
             Spacer(modifier = Modifier.height(10.dp))
 
             // 1. Free Chlorine (FC) — respects synced Company Target
@@ -2316,6 +2350,7 @@ fun ChemicalDosingStation(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Icon(
@@ -2324,14 +2359,18 @@ fun ChemicalDosingStation(
                                     tint = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7),
                                     modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "Smart Dosage Guide",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = if (isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1),
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                ElevateProvenanceBadge(
+                                    provenance = ElevateDataProvenance.CALCULATED,
+                                    modifier = Modifier.testTag("dosage_guide_calculated_badge")
                                 )
                             }
 
@@ -2797,6 +2836,7 @@ fun DosingChemicalItem(
     onApplySuggested: () -> Unit = {}
 ) {
     val isDark = LocalIsDarkTheme.current
+    val reducedMotion = LocalReducedMotion.current
     val haptic = LocalHapticFeedback.current
     val containerColor by animateColorAsState(
         targetValue = if (isDosed) {
@@ -2804,6 +2844,7 @@ fun DosingChemicalItem(
         } else {
             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.28f else 0.34f)
         },
+        animationSpec = elevateTweenSpec(reducedMotion, durationMillis = 180),
         label = "dosingContainer"
     )
     val borderColor by animateColorAsState(
@@ -2812,6 +2853,7 @@ fun DosingChemicalItem(
         } else {
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f)
         },
+        animationSpec = elevateTweenSpec(reducedMotion, durationMillis = 180),
         label = "dosingBorder"
     )
 
@@ -3405,12 +3447,14 @@ fun ChecklistGridTile(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
+    val reducedMotion = LocalReducedMotion.current
     val bg by animateColorAsState(
         targetValue = when {
             checked && isDark -> Color(0xFF064E3B).copy(alpha = 0.50f)
             checked -> Color(0xFFECFDF5)
             else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.32f else 0.48f)
         },
+        animationSpec = elevateTweenSpec(reducedMotion, durationMillis = 180),
         label = "checklistTileBg"
     )
     Box(
@@ -3749,6 +3793,26 @@ fun TechNotesStudioCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "AI Customer Summary Assistant",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                ElevateProvenanceBadge(
+                    provenance = ElevateDataProvenance.AI_SUGGESTED,
+                    modifier = Modifier.testTag("notes_ai_suggested_badge")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
             FilledTonalButton(
                 onClick = {
                     viewModel.draftAiServiceReportNote(customer) { generatedNote ->
@@ -3759,7 +3823,7 @@ fun TechNotesStudioCard(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(42.dp)
+                    .height(48.dp)
                     .testTag("gemini_draft_note_button"),
                 shape = RoundedCornerShape(10.dp)
             ) {
@@ -3771,6 +3835,92 @@ fun TechNotesStudioCard(
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfflineDraftTelemetryBanner(
+    savedAtMillis: Long,
+    wasRestored: Boolean,
+    onDiscardDraft: () -> Unit
+) {
+    val isDark = LocalIsDarkTheme.current
+    val timeText = remember(savedAtMillis) {
+        SimpleDateFormat("h:mm:ss a", Locale.US).format(Date(savedAtMillis))
+    }
+    val containerColor = if (wasRestored) {
+        if (isDark) Color(0xFF064E3B).copy(alpha = 0.48f) else Color(0xFFECFDF5)
+    } else {
+        if (isDark) Color(0xFF0C3B66).copy(alpha = 0.45f) else Color(0xFFF0F9FF)
+    }
+    val borderColor = if (wasRestored) {
+        Color(0xFF10B981).copy(alpha = 0.55f)
+    } else {
+        Color(0xFF0284C7).copy(alpha = 0.35f)
+    }
+    val accentColor = if (wasRestored) {
+        if (isDark) Color(0xFF6EE7B7) else Color(0xFF047857)
+    } else {
+        if (isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("service_draft_telemetry_banner")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = if (wasRestored) Icons.Default.Refresh else Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(16.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (wasRestored) "Resumed interrupted field draft" else "Offline draft auto-saved",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Protected locally • Last checkpoint $timeText",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            TextButton(
+                onClick = onDiscardDraft,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("discard_service_draft_btn")
+            ) {
+                Text(
+                    text = "Reset",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.ExtraBold
                 )
             }
         }

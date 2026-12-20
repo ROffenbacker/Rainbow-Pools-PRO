@@ -36,6 +36,7 @@ import com.example.util.TechnicianDayRoutePlan
 import com.example.util.WorkloadReassignmentSuggestion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,6 +46,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -2919,6 +2922,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         servicePhotoUri.value = uri
     }
 
+    // Offline Service Report Draft Auto-Save Telemetry (Phase 3)
+    private val _activeDraftSavedAtMillis = MutableStateFlow(0L)
+    val activeDraftSavedAtMillis: StateFlow<Long> = _activeDraftSavedAtMillis.asStateFlow()
+
+    private val _activeDraftRestored = MutableStateFlow(false)
+    val activeDraftRestored: StateFlow<Boolean> = _activeDraftRestored.asStateFlow()
+
+    @Volatile
+    private var suppressDraftAutoSave: Boolean = false
+
     // Platform Upgrades Suite state (declared before init so activeTenantId collector never sees null)
     private val _enterpriseSuiteInitialTab = MutableStateFlow(0)
     val enterpriseSuiteInitialTab: StateFlow<Int> = _enterpriseSuiteInitialTab.asStateFlow()
@@ -3061,6 +3074,103 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
+        }
+
+        // Auto-save active Service Report draft to tenant-scoped storage so offline interruptions never lose field work
+        @OptIn(FlowPreview::class)
+        viewModelScope.launch {
+            val snapshotFlow = combine(
+                listOf(
+                    _activeReportCustomer,
+                    activeTenantId,
+                    freeChlorine,
+                    totalChlorine,
+                    phLevel,
+                    alkalinity,
+                    calciumHardness,
+                    cyanuricAcid,
+                    saltPpm,
+                    waterTempF,
+                    waterClarity,
+                    liquidChlorineOz,
+                    muriaticAcidOz,
+                    trichlorTabs,
+                    shockLbs,
+                    bakingSodaLbs,
+                    saltLbs,
+                    algaecideOz,
+                    filterPsi,
+                    flowRateGpm,
+                    activeBodyOfWaterId,
+                    filterBackwashed,
+                    skimmersChecked,
+                    pumpBasketChecked,
+                    surfaceSkimmed,
+                    wallsBrushed,
+                    vacuumChecked,
+                    equipmentInspected,
+                    gateLocked,
+                    techNotes,
+                    photoProofLabel,
+                    servicePhotoUri,
+                    serviceDurationMinutes,
+                    activeServiceVisitStartMillis
+                )
+            ) { args ->
+                val customer = args[0] as? Customer ?: return@combine null
+                val tid = (args[1] as? String).orEmpty()
+                com.example.util.ServiceReportDraft(
+                    customerId = customer.id,
+                    tenantId = tid,
+                    freeChlorine = (args[2] as? Double) ?: 3.0,
+                    totalChlorine = (args[3] as? Double) ?: 3.0,
+                    phLevel = (args[4] as? Double) ?: 7.4,
+                    alkalinity = (args[5] as? Int) ?: 100,
+                    calciumHardness = (args[6] as? Int) ?: 250,
+                    cyanuricAcid = (args[7] as? Int) ?: 40,
+                    saltPpm = (args[8] as? Int) ?: 3000,
+                    waterTempF = (args[9] as? Int) ?: 78,
+                    waterClarity = (args[10] as? String) ?: "Crystal Clear",
+                    liquidChlorineOz = (args[11] as? Double) ?: 0.0,
+                    muriaticAcidOz = (args[12] as? Double) ?: 0.0,
+                    trichlorTabs = (args[13] as? Int) ?: 0,
+                    shockLbs = (args[14] as? Double) ?: 0.0,
+                    bakingSodaLbs = (args[15] as? Double) ?: 0.0,
+                    saltLbs = (args[16] as? Double) ?: 0.0,
+                    algaecideOz = (args[17] as? Double) ?: 0.0,
+                    filterPsi = (args[18] as? Int) ?: 14,
+                    flowRateGpm = (args[19] as? Double) ?: 0.0,
+                    bodyOfWaterId = (args[20] as? String).orEmpty(),
+                    filterBackwashed = (args[21] as? Boolean) ?: false,
+                    skimmersChecked = (args[22] as? Boolean) ?: true,
+                    pumpBasketChecked = (args[23] as? Boolean) ?: true,
+                    surfaceSkimmed = (args[24] as? Boolean) ?: true,
+                    wallsBrushed = (args[25] as? Boolean) ?: true,
+                    vacuumChecked = (args[26] as? Boolean) ?: true,
+                    equipmentInspected = (args[27] as? Boolean) ?: true,
+                    gateLocked = (args[28] as? Boolean) ?: true,
+                    techNotes = (args[29] as? String).orEmpty(),
+                    photoProofLabel = (args[30] as? String).orEmpty(),
+                    servicePhotoUri = args[31] as? String,
+                    serviceDurationMinutes = (args[32] as? Int) ?: 25,
+                    visitStartMillis = (args[33] as? Long) ?: 0L,
+                    savedAtMillis = 0L
+                )
+            }
+            snapshotFlow
+                .distinctUntilChanged()
+                .debounce(350L)
+                .collect { draft ->
+                    if (draft == null || suppressDraftAutoSave) return@collect
+                    val savedAt = System.currentTimeMillis()
+                    withContext(Dispatchers.IO) {
+                        com.example.util.ServiceDraftManager.saveDraft(
+                            context = getApplication(),
+                            draft = draft.copy(savedAtMillis = savedAt)
+                        )
+                    }
+                    _activeDraftSavedAtMillis.value = savedAt
+                }
         }
     }
 
@@ -3293,14 +3403,68 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
+        suppressDraftAutoSave = true
+        val existingDraft = com.example.util.ServiceDraftManager.loadDraft(
+            context = getApplication(),
+            tenantId = activeTenantId.value,
+            customerId = customer.id
+        )
         _activeReportCustomer.value = customer
-        // Reset or initialize values based on pool
+        if (existingDraft != null) {
+            freeChlorine.value = existingDraft.freeChlorine
+            totalChlorine.value = existingDraft.totalChlorine
+            phLevel.value = existingDraft.phLevel
+            alkalinity.value = existingDraft.alkalinity
+            calciumHardness.value = existingDraft.calciumHardness
+            cyanuricAcid.value = existingDraft.cyanuricAcid
+            saltPpm.value = existingDraft.saltPpm
+            waterTempF.value = existingDraft.waterTempF
+            waterClarity.value = existingDraft.waterClarity
+            liquidChlorineOz.value = existingDraft.liquidChlorineOz
+            muriaticAcidOz.value = existingDraft.muriaticAcidOz
+            trichlorTabs.value = existingDraft.trichlorTabs
+            shockLbs.value = existingDraft.shockLbs
+            bakingSodaLbs.value = existingDraft.bakingSodaLbs
+            saltLbs.value = existingDraft.saltLbs
+            algaecideOz.value = existingDraft.algaecideOz
+            filterPsi.value = existingDraft.filterPsi
+            flowRateGpm.value = existingDraft.flowRateGpm
+            activeBodyOfWaterId.value = existingDraft.bodyOfWaterId
+            filterBackwashed.value = existingDraft.filterBackwashed
+            skimmersChecked.value = existingDraft.skimmersChecked
+            pumpBasketChecked.value = existingDraft.pumpBasketChecked
+            surfaceSkimmed.value = existingDraft.surfaceSkimmed
+            wallsBrushed.value = existingDraft.wallsBrushed
+            vacuumChecked.value = existingDraft.vacuumChecked
+            equipmentInspected.value = existingDraft.equipmentInspected
+            gateLocked.value = existingDraft.gateLocked
+            techNotes.value = existingDraft.techNotes
+            photoProofLabel.value = existingDraft.photoProofLabel
+            servicePhotoUri.value = existingDraft.servicePhotoUri
+            serviceDurationMinutes.value = existingDraft.serviceDurationMinutes
+            activeServiceVisitStartMillis.value = existingDraft.visitStartMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
+            _activeDraftRestored.value = true
+            _activeDraftSavedAtMillis.value = existingDraft.savedAtMillis
+        } else {
+            applyDefaultServiceReportInputs(customer)
+            _activeDraftRestored.value = false
+            _activeDraftSavedAtMillis.value = 0L
+        }
+        suppressDraftAutoSave = false
+
+        pushDestination(NavigationDestination.SERVICE)
+    }
+
+    private fun applyDefaultServiceReportInputs(customer: Customer) {
         freeChlorine.value = 3.0
         totalChlorine.value = 3.0
         phLevel.value = 7.4
         alkalinity.value = 100
+        calciumHardness.value = 250
+        cyanuricAcid.value = 40
         saltPpm.value = if (customer.poolType.contains("Salt", ignoreCase = true)) 3100 else 0
         waterTempF.value = 78
+        waterClarity.value = "Crystal Clear"
         techNotes.value = ""
         photoProofLabel.value = "Water clear & gate secured"
         liquidChlorineOz.value = 0.0
@@ -3312,6 +3476,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         algaecideOz.value = 0.0
         filterPsi.value = 14
         filterBackwashed.value = false
+        skimmersChecked.value = true
+        pumpBasketChecked.value = true
+        surfaceSkimmed.value = true
+        wallsBrushed.value = true
+        vacuumChecked.value = true
+        equipmentInspected.value = true
+        gateLocked.value = true
         servicePhotoUri.value = null
         activeServiceVisitStartMillis.value = System.currentTimeMillis()
         val predicted = com.example.util.RouteOptimizer.predictStopServiceDuration(
@@ -3329,8 +3500,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             activeBodyOfWaterId.value = ""
             flowRateGpm.value = 0.0
         }
+    }
 
-        pushDestination(NavigationDestination.SERVICE)
+    fun discardActiveServiceDraft() {
+        val customer = _activeReportCustomer.value ?: return
+        suppressDraftAutoSave = true
+        com.example.util.ServiceDraftManager.clearDraft(
+            context = getApplication(),
+            tenantId = activeTenantId.value,
+            customerId = customer.id
+        )
+        applyDefaultServiceReportInputs(customer)
+        _activeDraftRestored.value = false
+        _activeDraftSavedAtMillis.value = 0L
+        suppressDraftAutoSave = false
+        viewModelScope.launch {
+            _uiEvents.emit(UiMessage("Cleared saved draft for ${customer.name}"))
+        }
     }
 
     fun toggleRouteStopCheckedOff(customer: Customer, dayOfWeek: String = _selectedDay.value) {
@@ -3489,6 +3675,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
 
                 val deduction = repository.submitServiceReport(report, markStopAsComplete = true)
+                com.example.util.ServiceDraftManager.clearDraft(
+                    context = getApplication(),
+                    tenantId = activeTenantId.value,
+                    customerId = customer.id
+                )
+                _activeDraftRestored.value = false
+                _activeDraftSavedAtMillis.value = 0L
                 val deductionNote = deduction.formatToastSummary()
                 runPostServiceReportEnterpriseHooks(report, customer)
 

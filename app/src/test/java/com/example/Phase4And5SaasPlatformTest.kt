@@ -1,6 +1,9 @@
 package com.example
 
 import android.content.Context
+import android.provider.Settings
+import androidx.compose.animation.core.SnapSpec
+import androidx.compose.animation.core.TweenSpec
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.PoolDatabase
@@ -285,5 +288,304 @@ class Phase4And5SaasPlatformTest {
         assertFalse("LAN bearer token must never appear in exported diagnostics", jsonText.contains(secretToken))
         assertFalse("Cert fingerprint must never appear in exported diagnostics", jsonText.contains(secretFingerprint))
         assertFalse("Master PIN must never appear in exported diagnostics", jsonText.contains(secretPin))
+    }
+
+    @Test
+    fun `NotificationCenterEngine consolidates operational alerts with priority sorting read tracking and category mutes`() {
+        val now = 1_767_000_000_000L
+        val tenantId = "tenant_notif_test"
+        com.example.util.NotificationCenterEngine.clearAllReadMarks(context, tenantId)
+        com.example.util.NotificationCategory.entries.forEach {
+            com.example.util.NotificationCenterEngine.setCategoryEnabled(context, tenantId, it, true)
+        }
+
+        val invoices = listOf(
+            com.example.data.model.Invoice(
+                id = "inv_overdue_20d",
+                invoiceNumber = "INV-901",
+                customerId = "cust_1",
+                customerName = "Lagoon Estates",
+                customerEmail = "lagoon@example.com",
+                amount = 240.0,
+                issueDate = now - (30L * 86_400_000L),
+                dueDate = now - (20L * 86_400_000L),
+                status = "OVERDUE"
+            ),
+            com.example.data.model.Invoice(
+                id = "inv_paid_ok",
+                invoiceNumber = "INV-902",
+                customerId = "cust_2",
+                customerName = "Paid Client",
+                customerEmail = "paid@example.com",
+                amount = 180.0,
+                issueDate = now - (10L * 86_400_000L),
+                dueDate = now - (2L * 86_400_000L),
+                status = "PAID"
+            )
+        )
+        val workOrders = listOf(
+            com.example.data.model.WorkOrder(
+                id = "wo_urg_1",
+                customerId = "cust_1",
+                customerName = "Lagoon Estates",
+                category = "Pump / Motor Repair",
+                priority = "Urgent",
+                assignedTechnician = "Rob",
+                status = "OPEN",
+                createdAt = now - 3_600_000L
+            ),
+            com.example.data.model.WorkOrder(
+                id = "wo_done_1",
+                customerId = "cust_3",
+                customerName = "Palm Villa",
+                category = "Filter Clean",
+                priority = "Normal",
+                status = "COMPLETED",
+                estimate = 150.0,
+                lastModified = now - 1_800_000L
+            )
+        )
+        val chemicals = listOf(
+            com.example.data.model.ChemicalEntity(
+                id = "chem_low_1",
+                name = "Liquid Chlorine",
+                category = "Sanitizer",
+                quantity = 2.0,
+                unit = "gal",
+                reorderThreshold = 5.0,
+                location = "Truck #1",
+                lastRestocked = now - 7_200_000L
+            )
+        )
+        val qaReviews = listOf(
+            com.example.data.model.ServiceQaReviewEntity(
+                id = "qa_pending_1",
+                tenantId = tenantId,
+                reportId = "rep_1",
+                customerId = "cust_4",
+                customerName = "Bayfront Pool",
+                technicianName = "Mike",
+                serviceTimestamp = now - 900_000L,
+                severity = com.example.data.model.QaSeverity.WARNING,
+                checklistCompletionPercent = 70,
+                photoVerified = false,
+                reviewStatus = com.example.data.model.QaReviewStatus.PENDING_REVIEW
+            )
+        )
+        val automations = listOf(
+            com.example.data.model.AutomationExecutionEntity(
+                id = "auto_wait_1",
+                tenantId = tenantId,
+                ruleId = "rule_1",
+                ruleName = "Low Chem Reorder",
+                triggerType = "INVENTORY",
+                actionType = "CREATE_PO",
+                targetEntityName = "Liquid Chlorine",
+                idempotencyKey = "idem_1",
+                status = com.example.data.model.AutomationExecutionStatus.AWAITING_APPROVAL,
+                createdAtMillis = now - 600_000L
+            )
+        )
+        val routeNotes = listOf(
+            com.example.data.model.RouteStatusNote(
+                id = "note_open_1",
+                dayOfWeek = "Monday",
+                technicianName = "Rob",
+                statusTag = com.example.util.NotificationHelper.ROUTE_DISPATCH_TAG,
+                message = "Gate code updated to 4412",
+                createdAtMillis = now - 300_000L,
+                isResolved = false
+            ),
+            com.example.data.model.RouteStatusNote(
+                id = "note_resolved_ignored",
+                dayOfWeek = "Monday",
+                message = "Already resolved",
+                isResolved = true
+            )
+        )
+        val syncInfo = com.example.data.repository.SyncInfo(isOnline = false, pendingCount = 2)
+
+        val initial = com.example.util.NotificationCenterEngine.buildConsolidatedFeed(
+            context = context,
+            tenantId = tenantId,
+            invoices = invoices,
+            workOrders = workOrders,
+            chemicals = chemicals,
+            qaReviews = qaReviews,
+            automationExecutions = automations,
+            routeNotes = routeNotes,
+            syncInfo = syncInfo,
+            nowMillis = now
+        )
+
+        // 1 overdue invoice + 2 work orders + 1 low chem + 1 QA + 1 automation + 1 sync + 1 open note = 8
+        assertEquals(8, initial.totalActiveCount)
+        assertEquals(8, initial.unreadCount)
+        assertEquals(2, initial.urgentUnreadCount)
+        // Urgent items sort before High/Normal unread items
+        assertEquals(com.example.util.NotificationPriority.URGENT, initial.items.first().priority)
+
+        // Mark urgent repair read -> moves after unread items, unread counts decrement
+        val urgentWoNotifId = initial.items.first { it.id.contains("wo_urg_1") }.id
+        com.example.util.NotificationCenterEngine.markRead(context, tenantId, urgentWoNotifId, read = true)
+        val afterOneRead = com.example.util.NotificationCenterEngine.buildConsolidatedFeed(
+            context = context,
+            tenantId = tenantId,
+            invoices = invoices,
+            workOrders = workOrders,
+            chemicals = chemicals,
+            qaReviews = qaReviews,
+            automationExecutions = automations,
+            routeNotes = routeNotes,
+            syncInfo = syncInfo,
+            nowMillis = now
+        )
+        assertEquals(8, afterOneRead.totalActiveCount)
+        assertEquals(7, afterOneRead.unreadCount)
+        assertEquals(1, afterOneRead.urgentUnreadCount)
+        assertTrue(afterOneRead.items.last().isRead)
+        assertEquals(urgentWoNotifId, afterOneRead.items.last().id)
+
+        // Disable LOW_CHEMICAL category -> removes low chemical alert while preserving others
+        com.example.util.NotificationCenterEngine.setCategoryEnabled(
+            context,
+            tenantId,
+            com.example.util.NotificationCategory.LOW_CHEMICAL,
+            enabled = false
+        )
+        val afterCategoryMute = com.example.util.NotificationCenterEngine.buildConsolidatedFeed(
+            context = context,
+            tenantId = tenantId,
+            invoices = invoices,
+            workOrders = workOrders,
+            chemicals = chemicals,
+            qaReviews = qaReviews,
+            automationExecutions = automations,
+            routeNotes = routeNotes,
+            syncInfo = syncInfo,
+            nowMillis = now
+        )
+        assertEquals(7, afterCategoryMute.totalActiveCount)
+        assertFalse(afterCategoryMute.items.any { it.category == com.example.util.NotificationCategory.LOW_CHEMICAL })
+
+        // Mark all read & verify unread drops to 0, then reset
+        com.example.util.NotificationCenterEngine.markAllRead(
+            context,
+            tenantId,
+            afterCategoryMute.items.map { it.id }
+        )
+        val allRead = com.example.util.NotificationCenterEngine.buildConsolidatedFeed(
+            context = context,
+            tenantId = tenantId,
+            invoices = invoices,
+            workOrders = workOrders,
+            chemicals = chemicals,
+            qaReviews = qaReviews,
+            automationExecutions = automations,
+            routeNotes = routeNotes,
+            syncInfo = syncInfo,
+            nowMillis = now
+        )
+        assertEquals(0, allRead.unreadCount)
+
+        com.example.util.NotificationCenterEngine.clearAllReadMarks(context, tenantId)
+        val afterReset = com.example.util.NotificationCenterEngine.buildConsolidatedFeed(
+            context = context,
+            tenantId = tenantId,
+            invoices = invoices,
+            workOrders = workOrders,
+            chemicals = chemicals,
+            qaReviews = qaReviews,
+            automationExecutions = automations,
+            routeNotes = routeNotes,
+            syncInfo = syncInfo,
+            nowMillis = now
+        )
+        assertEquals(7, afterReset.unreadCount)
+    }
+
+    @Test
+    fun `ServiceDraftManager isolates drafts per tenant restores fields and expires stale drafts after 24h`() {
+        val now = 1_767_050_000_000L
+        val draftA = com.example.util.ServiceReportDraft(
+            customerId = "cust_alpha",
+            tenantId = "tenant_alpha",
+            freeChlorine = 4.5,
+            phLevel = 7.6,
+            alkalinity = 90,
+            liquidChlorineOz = 64.0,
+            trichlorTabs = 2,
+            gateLocked = false,
+            filterBackwashed = true,
+            techNotes = "Replaced skimmer basket and balanced acid",
+            servicePhotoUri = "file:///data/user/0/test/photo_alpha.jpg",
+            serviceDurationMinutes = 35,
+            savedAtMillis = now
+        )
+        val savedTs = com.example.util.ServiceDraftManager.saveDraft(context, draftA)
+        assertEquals(now, savedTs)
+
+        val restored = com.example.util.ServiceDraftManager.loadDraft(
+            context = context,
+            tenantId = "tenant_alpha",
+            customerId = "cust_alpha",
+            nowMillis = now + 60_000L
+        )
+        assertTrue(restored != null)
+        assertEquals(4.5, restored!!.freeChlorine, 0.001)
+        assertEquals(7.6, restored.phLevel, 0.001)
+        assertEquals(64.0, restored.liquidChlorineOz, 0.001)
+        assertEquals(2, restored.trichlorTabs)
+        assertFalse(restored.gateLocked)
+        assertTrue(restored.filterBackwashed)
+        assertEquals("Replaced skimmer basket and balanced acid", restored.techNotes)
+        assertEquals("file:///data/user/0/test/photo_alpha.jpg", restored.servicePhotoUri)
+        assertEquals(setOf("cust_alpha"), com.example.util.ServiceDraftManager.listDraftCustomerIds(context, "tenant_alpha", now + 60_000L))
+
+        // Different tenant must never see tenant_alpha's draft
+        assertEquals(
+            null,
+            com.example.util.ServiceDraftManager.loadDraft(
+                context = context,
+                tenantId = "tenant_beta",
+                customerId = "cust_alpha",
+                nowMillis = now + 60_000L
+            )
+        )
+
+        // Past 24h TTL -> expires automatically and returns null
+        assertEquals(
+            null,
+            com.example.util.ServiceDraftManager.loadDraft(
+                context = context,
+                tenantId = "tenant_alpha",
+                customerId = "cust_alpha",
+                nowMillis = now + com.example.util.ServiceDraftManager.DRAFT_MAX_AGE_MILLIS + 1L
+            )
+        )
+        assertTrue(
+            com.example.util.ServiceDraftManager.listDraftCustomerIds(
+                context,
+                "tenant_alpha",
+                now + com.example.util.ServiceDraftManager.DRAFT_MAX_AGE_MILLIS + 1L
+            ).isEmpty()
+        )
+    }
+
+    @Test
+    fun `elevateTweenSpec and resolveSystemReducedMotion honor system animator duration scale`() {
+        val snapSpec = com.example.ui.components.elevateTweenSpec<Float>(reducedMotion = true, durationMillis = 200)
+        val tweenSpec = com.example.ui.components.elevateTweenSpec<Float>(reducedMotion = false, durationMillis = 200)
+        assertTrue(snapSpec is SnapSpec)
+        assertTrue(tweenSpec is TweenSpec)
+
+        assertEquals("Measured", com.example.ui.components.ElevateDataProvenance.MEASURED.label)
+        assertEquals("Calculated", com.example.ui.components.ElevateDataProvenance.CALCULATED.label)
+        assertEquals("AI Suggested", com.example.ui.components.ElevateDataProvenance.AI_SUGGESTED.label)
+
+        Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+        assertTrue(com.example.ui.theme.resolveSystemReducedMotion(context))
+        Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        assertFalse(com.example.ui.theme.resolveSystemReducedMotion(context))
     }
 }

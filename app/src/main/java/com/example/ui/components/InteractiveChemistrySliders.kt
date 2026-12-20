@@ -3,7 +3,6 @@ package com.example.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.LocalReducedMotion
 import com.example.util.ChemLevelStatus
 import kotlin.math.abs
 import kotlin.math.round
@@ -71,6 +71,7 @@ fun InteractiveSpectrumSlider(
     sliderTestTag: String? = null
 ) {
     val isDark = LocalIsDarkTheme.current
+    val reducedMotion = LocalReducedMotion.current
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val isDragged by interactionSource.collectIsDraggedAsState()
@@ -98,7 +99,7 @@ fun InteractiveSpectrumSlider(
     val clampedValue = value.coerceIn(minRange, maxRange).toFloat()
     val animatedValue by animateFloatAsState(
         targetValue = clampedValue,
-        animationSpec = tween(durationMillis = 140),
+        animationSpec = elevateTweenSpec(reducedMotion, durationMillis = 140),
         label = "spectrumSliderValue"
     )
     val sliderDisplayValue = if (isActive) clampedValue else animatedValue
@@ -114,13 +115,13 @@ fun InteractiveSpectrumSlider(
             ChemLevelStatus.LOW -> Color(0xFFF59E0B)
             ChemLevelStatus.HIGH -> Color(0xFFEF4444)
         },
-        animationSpec = tween(durationMillis = 160),
+        animationSpec = elevateTweenSpec(reducedMotion, durationMillis = 160),
         label = "spectrumThumbColor"
     )
 
     val thumbDiameter by animateDpAsState(
         targetValue = if (isActive) 24.dp else 18.dp,
-        animationSpec = tween(durationMillis = 110),
+        animationSpec = elevateTweenSpec(reducedMotion, durationMillis = 110),
         label = "spectrumThumbSize"
     )
 
@@ -320,6 +321,7 @@ fun InteractiveDosageSlider(
     sliderTestTag: String? = null
 ) {
     val isDark = LocalIsDarkTheme.current
+    val reducedMotion = LocalReducedMotion.current
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val isDragged by interactionSource.collectIsDraggedAsState()
@@ -336,7 +338,7 @@ fun InteractiveDosageSlider(
     val clampedValue = value.coerceIn(0.0, effectiveMax).toFloat()
     val animatedValue by animateFloatAsState(
         targetValue = clampedValue,
-        animationSpec = tween(durationMillis = 140),
+        animationSpec = elevateTweenSpec(reducedMotion, durationMillis = 140),
         label = "dosageSliderValue"
     )
     val displayValue = if (isActive) clampedValue else animatedValue
@@ -349,7 +351,7 @@ fun InteractiveDosageSlider(
 
     val thumbDiameter by animateDpAsState(
         targetValue = if (isActive) 26.dp else 20.dp,
-        animationSpec = tween(durationMillis = 110),
+        animationSpec = elevateTweenSpec(reducedMotion, durationMillis = 110),
         label = "dosageThumbSize"
     )
 

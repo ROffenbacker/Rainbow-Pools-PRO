@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,10 +30,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -46,8 +52,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +75,7 @@ import com.example.data.model.CompanyChemicalParameters
 import com.example.data.model.Customer
 import com.example.data.model.PoolEquipment
 import com.example.data.model.ServiceReport
+import com.example.ui.theme.LocalReducedMotion
 import com.example.util.CustomerArrivalEstimate
 import com.example.util.CustomerVacationNotice
 import com.example.util.EquipmentProfileEngine
@@ -107,7 +118,8 @@ fun PortalTechnicianEtaCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Surface(
                         shape = CircleShape,
@@ -123,19 +135,33 @@ fun PortalTechnicianEtaCard(
                             )
                         }
                     }
-                    Column {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = "Technician Arrival Estimate",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = "Every ${arrival.serviceDayOfWeek} • Stop #${arrival.stopSequenceNumber} of ${arrival.totalStopsOnRoute}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ElevateProvenanceBadge(
+                                provenance = ElevateDataProvenance.CALCULATED,
+                                modifier = Modifier.testTag("portal_eta_provenance_badge")
+                            )
+                            Text(
+                                text = "${arrival.serviceDayOfWeek} • #${arrival.stopSequenceNumber}/${arrival.totalStopsOnRoute}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
+                Spacer(modifier = Modifier.width(6.dp))
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
@@ -253,6 +279,8 @@ fun PortalLatestSparklingReportCard(
     modifier: Modifier = Modifier
 ) {
     val dateFmt = remember { SimpleDateFormat("MMMM d, yyyy", Locale.US) }
+    val reducedMotion = LocalReducedMotion.current
+    var showPrintSummaryPreview by remember(latestReport?.id) { mutableStateOf(false) }
 
     Card(
         shape = RoundedCornerShape(20.dp),
@@ -351,11 +379,23 @@ fun PortalLatestSparklingReportCard(
                 }
 
                 // Visual Chemistry Range Gauges (inspired by modern pool report dashboards)
-                Text(
-                    text = "Water Chemistry Balance",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.ExtraBold
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Water Chemistry Balance",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    if (latestReport != null) {
+                        ElevateProvenanceBadge(
+                            provenance = ElevateDataProvenance.MEASURED,
+                            modifier = Modifier.testTag("portal_chem_provenance_badge")
+                        )
+                    }
+                }
 
                 if (latestReport == null) {
                     Text(
@@ -429,6 +469,101 @@ fun PortalLatestSparklingReportCard(
                     }
 
                     HorizontalDivider()
+
+                    // Expandable Customer-Safe Branded Print & Email Summary Hierarchy
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(ElevateTokens.HairlineWidth, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                            TextButton(
+                                onClick = { showPrintSummaryPreview = !showPrintSummaryPreview },
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("portal_report_preview_toggle")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Print,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (showPrintSummaryPreview) "Hide PDF / Email Summary Preview" else "Preview PDF & Email Summary",
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    imageVector = if (showPrintSummaryPreview) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            AnimatedVisibility(
+                                visible = showPrintSummaryPreview,
+                                enter = fadeIn(animationSpec = elevateTweenSpec(reducedMotion, 160)),
+                                exit = fadeOut(animationSpec = elevateTweenSpec(reducedMotion, 160))
+                            ) {
+                                val appliedChems = buildList {
+                                    if (latestReport.liquidChlorineOz > 0) add("${companyParams.formatLiquidChlorine(latestReport.liquidChlorineOz)} Liquid Chlorine")
+                                    if (latestReport.muriaticAcidOz > 0) add("${companyParams.formatMuriaticAcid(latestReport.muriaticAcidOz)} Muriatic Acid")
+                                    if (latestReport.trichlorTabsCount > 0) add("${latestReport.trichlorTabsCount} Trichlor Tabs")
+                                    if (latestReport.shockLbs > 0) add("${companyParams.formatShock(latestReport.shockLbs)} Shock")
+                                    if (latestReport.bakingSodaLbs > 0) add("${companyParams.formatBakingSoda(latestReport.bakingSodaLbs)} Alkalinity Plus")
+                                    if (latestReport.saltLbs > 0) add("${companyParams.formatSalt(latestReport.saltLbs)} Pool Salt")
+                                }
+                                val completedChecklistCount = listOf(
+                                    latestReport.skimmerBasketsEmptied,
+                                    latestReport.pumpBasketEmptied,
+                                    latestReport.surfaceSkimmed,
+                                    latestReport.wallsBrushed,
+                                    latestReport.vacuumedOrRoboticChecked,
+                                    latestReport.equipmentInspected,
+                                    latestReport.gateLockedOnDeparture
+                                ).count { it }
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 8.dp)
+                                        .testTag("portal_report_preview_body")
+                                ) {
+                                    Text(
+                                        text = "${branding.companyName.ifBlank { "Rainbow Pools" }} Official Visit Summary • ${dateFmt.format(Date(latestReport.serviceTimestamp))}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "Checklist Completed: $completedChecklistCount / 7 Tasks${if (latestReport.gateLockedOnDeparture) " • Gate Secured ✓" else ""}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = if (appliedChems.isEmpty()) {
+                                            "Treatments Applied: Routine sanitation only (balanced)"
+                                        } else {
+                                            "Treatments Applied: ${appliedChems.joinToString(", ")}"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (latestReport.technicianNotes.isNotBlank()) {
+                                        Text(
+                                            text = "Visit Summary: \"${latestReport.technicianNotes}\"",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     // Download Branded PDF & Share Row
                     Row(

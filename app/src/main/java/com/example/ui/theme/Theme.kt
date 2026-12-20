@@ -1,7 +1,9 @@
 package com.example.ui.theme
 
 import android.app.Activity
+import android.content.Context
 import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -44,6 +46,15 @@ enum class AppThemeMode(
 val LocalIsDarkTheme = compositionLocalOf { false }
 val LocalAppThemeMode = compositionLocalOf { AppThemeMode.AUTO }
 val LocalCompanyBranding = compositionLocalOf { CompanyBranding() }
+val LocalReducedMotion = compositionLocalOf { false }
+
+fun resolveSystemReducedMotion(context: Context): Boolean = runCatching {
+    Settings.Global.getFloat(
+        context.contentResolver,
+        Settings.Global.ANIMATOR_DURATION_SCALE,
+        1f
+    ) == 0f
+}.getOrDefault(false)
 
 internal fun parseBrandingColorOrNull(hex: String?): Color? {
     val cleaned = hex?.trim().orEmpty()
@@ -341,14 +352,16 @@ fun MyApplicationTheme(
     darkTheme: Boolean = resolveDarkTheme(themeMode, isSystemInDarkTheme()),
     dynamicColor: Boolean = false,
     companyBranding: CompanyBranding? = null,
+    reducedMotionOverride: Boolean? = null,
     content: @Composable () -> Unit,
 ) {
     val resolvedBranding = companyBranding ?: CompanyBranding()
+    val context = LocalContext.current
+    val reducedMotion = reducedMotionOverride ?: resolveSystemReducedMotion(context)
     val baseColorScheme =
         when {
             themeMode == AppThemeMode.SUN_GLARE -> SunGlareColorScheme
             dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-                val context = LocalContext.current
                 if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             }
             themeMode == AppThemeMode.EMERALD_OASIS -> EmeraldOasisColorScheme
@@ -390,7 +403,8 @@ fun MyApplicationTheme(
     CompositionLocalProvider(
         LocalIsDarkTheme provides darkTheme,
         LocalAppThemeMode provides themeMode,
-        LocalCompanyBranding provides resolvedBranding
+        LocalCompanyBranding provides resolvedBranding,
+        LocalReducedMotion provides reducedMotion
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

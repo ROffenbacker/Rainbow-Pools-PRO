@@ -2094,4 +2094,31 @@ class DesktopWebAdminSyncTest {
             repo.close()
         }
     }
+
+    @Test
+    fun `web admin includes dispatch density conflict checks table virtualization sorting and unified notification controls`() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val assetHtml = app.assets.open("webadmin/index.html").bufferedReader().use { it.readText() }
+
+        // Dispatch density & conflict checks
+        assertTrue(assetHtml.contains("function computeDispatchLaneDensity("))
+        assertTrue(assetHtml.contains(".dcal-density-badge"))
+        assertTrue(assetHtml.contains(".dcal-cell-cap"))
+        assertTrue(assetHtml.contains("computeAddedDeltaForTarget"))
+
+        // Large-dataset table virtualization & sort controls
+        assertTrue(assetHtml.contains("function attachVirtualListSentinel("))
+        assertTrue(assetHtml.contains("cust-sort-select"))
+        assertTrue(assetHtml.contains("invoice-sort-select"))
+        assertTrue(assetHtml.contains("cust-virtual-sentinel"))
+        assertTrue(assetHtml.contains("inv-virtual-sentinel"))
+        assertTrue(assetHtml.contains("wo-virtual-sentinel"))
+
+        // Unified notification feed read states & category preferences
+        assertTrue(assetHtml.contains("rp_notif_read_v1"))
+        assertTrue(assetHtml.contains("rp_notif_prefs_v1"))
+        assertTrue(assetHtml.contains("__notifMarkAllRead"))
+        assertTrue(assetHtml.contains("__notifToggleCategory"))
+        assertTrue(assetHtml.contains("__notifToggleRead"))
+    }
 }

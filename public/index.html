@@ -282,6 +282,14 @@ tbody tr:hover td { background: rgba(14, 165, 233, 0.055); }
 tbody tr.customer-row-clickable,tbody tr.clickable-record-row {cursor: pointer;}
 tbody tr.customer-row-clickable:focus-visible,tbody tr.clickable-record-row:focus-visible {outline: 2px solid var(--cyan-500);outline-offset: -2px;}
 tbody tr.customer-row-clickable:hover .row-open-cue,tbody tr.clickable-record-row:hover .row-open-cue {opacity: 1;transform: translateX(2px);}
+tr.customer-row-clickable, tr.wo-row-clickable, tr.inv-clickable-row {content-visibility: auto;contain-intrinsic-size: 68px;}
+.customer-card, .wo-card, .inv-pro-card {content-visibility: auto;contain-intrinsic-size: 250px;}
+th.sortable-th {cursor: pointer;user-select: none;transition: color 0.14s ease, background 0.14s ease;}
+th.sortable-th:hover {color: var(--cyan-600);background: rgba(14, 165, 233, 0.06);}
+th.sortable-th.is-sorted {color: var(--cyan-600);}
+html[data-theme="dark"] th.sortable-th:hover, html[data-theme="dark"] th.sortable-th.is-sorted {color: #38bdf8;}
+.sort-arrow {display: inline-block;margin-left: 4px;font-size: 10px;opacity: 0.78;}
+.vlist-sentinel-wrap {display: flex;align-items: center;justify-content: center;gap: 10px;flex-wrap: wrap;padding: 14px 16px;background: var(--card-subtle);border-top: 1px solid var(--card-border);border-radius: 12px;}
 .row-open-cue {display: inline-flex;align-items: center;color: var(--cyan-600);font-weight: 800;font-size: 12px;opacity: 0.45;transition: opacity 0.15s ease, transform 0.15s ease;}
 html[data-theme="dark"] .row-open-cue { color: #38bdf8; }
 .cust-toolbar-bar {display: flex;align-items: center;justify-content: space-between;gap: 8px 12px;flex-wrap: wrap;margin-bottom: 12px;padding: 8px 12px;border-radius: 11px;background: var(--card-subtle);border: 1px solid var(--slate-200);}
@@ -526,6 +534,21 @@ body.dcal-fullscreen-open main.main {isolation: auto !important;}
 .dcal-lane-progress-bar {height: 5px;border-radius: 999px;background: color-mix(in srgb, var(--tech-accent, #0284c7) 18%, rgba(148, 163, 184, 0.24));overflow: hidden;}
 .dcal-lane-progress-fill {height: 100%;border-radius: 999px;background: var(--tech-accent, #0284c7);}
 .dcal-lane-progress-fill.is-complete {background: #10b981;}
+.dcal-density-row {display: flex;align-items: center;justify-content: space-between;gap: 6px;flex-wrap: wrap;margin-top: 2px;}
+.dcal-density-badge {display: inline-flex;align-items: center;gap: 4px;padding: 1.5px 6px;border-radius: 999px;font-size: 9.5px;font-weight: 800;letter-spacing: 0.01em;white-space: nowrap;}
+.dcal-density-badge.is-balanced {background: rgba(16, 185, 129, 0.14);color: #047857;border: 1px solid rgba(16, 185, 129, 0.35);}
+.dcal-density-badge.is-heavy {background: rgba(245, 158, 11, 0.16);color: #b45309;border: 1px solid rgba(245, 158, 11, 0.42);}
+.dcal-density-badge.is-over {background: rgba(239, 68, 68, 0.16);color: #b91c1c;border: 1px solid rgba(239, 68, 68, 0.45);}
+html[data-theme="dark"] .dcal-density-badge.is-balanced {color: #6ee7b7;}
+html[data-theme="dark"] .dcal-density-badge.is-heavy {color: #fcd34d;}
+html[data-theme="dark"] .dcal-density-badge.is-over {color: #fca5a5;}
+.dcal-lane-progress-fill.is-heavy {background: #f59e0b;}
+.dcal-lane-progress-fill.is-over {background: #ef4444;}
+.dcal-cell-cap {font-size: 9.5px;font-weight: 800;padding: 1px 5px;border-radius: 5px;align-self: flex-start;margin-bottom: 1px;}
+.dcal-cell-cap.is-heavy {background: rgba(245, 158, 11, 0.16);color: #b45309;}
+.dcal-cell-cap.is-over {background: rgba(239, 68, 68, 0.18);color: #b91c1c;}
+html[data-theme="dark"] .dcal-cell-cap.is-heavy {color: #fcd34d;}
+html[data-theme="dark"] .dcal-cell-cap.is-over {color: #fca5a5;}
 .dcal-lane-actions {display: flex;align-items: center;gap: 4px;flex-wrap: nowrap;}
 .dcal-lane-btn {border: 1px solid color-mix(in srgb, var(--tech-accent, #0284c7) 24%, var(--slate-300));background: var(--card-bg);color: var(--slate-700);border-radius: 6px;padding: 3px 6px;font-size: 10px;font-weight: 700;cursor: pointer;font-family: inherit;white-space: nowrap;box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);}
 .dcal-lane-btn:hover {border-color: var(--tech-accent, #0284c7);color: var(--tech-accent, #0284c7);background: color-mix(in srgb, var(--tech-accent, #0284c7) 10%, var(--card-bg));}
@@ -620,6 +643,8 @@ html[data-theme="dark"] .dcal-flag.is-urgent { color: #fecaca; }
 .dcal-drag-ghost {position: fixed;top: 0;left: 0;pointer-events: none;z-index: 99999;will-change: transform;transform: translate3d(-9999px, -9999px, 0);opacity: 0.96;filter: drop-shadow(0 12px 22px rgba(2, 6, 23, 0.38));}
 .dcal-drag-ghost .dcal-card,.dcal-drag-ghost .dcal-event {margin: 0 !important;opacity: 1 !important;border-style: solid !important;box-shadow: 0 0 0 2px #38bdf8 !important;}
 .dcal-drag-ghost-badge {margin-top: 4px;display: inline-block;padding: 2px 7px;border-radius: 999px;background: #0284c7;color: #ffffff;font-size: 10px;font-weight: 800;letter-spacing: 0.01em;white-space: nowrap;box-shadow: 0 4px 10px rgba(2, 6, 23, 0.35);}
+.dcal-drag-ghost-badge.is-warn {background: #d97706;}
+.dcal-drag-ghost-badge.is-danger {background: #dc2626;}
 .dcal-drag-ghost.is-multi-drag::before,.dcal-drag-ghost.is-multi-drag::after {content: "";position: absolute;inset: 0;border-radius: 10px;background: var(--card-bg);border: 1.5px solid #38bdf8;pointer-events: none;}
 .dcal-drag-ghost.is-multi-drag::before {transform: translate(5px, 5px);z-index: -1;opacity: 0.85;}
 .dcal-drag-ghost.is-multi-drag::after {transform: translate(10px, 10px);z-index: -2;opacity: 0.6;}
@@ -1632,11 +1657,28 @@ body.sidebar-collapsed .sidebar-collapse-btn svg { transform: rotate(180deg); }}
 .notif-drawer-head {padding: 16px 18px;background: linear-gradient(135deg, #061539 0%, #0369a1 100%);color: #fff;display: flex;align-items: center;justify-content: space-between;gap: 10px;}
 .notif-drawer-body {flex: 1;overflow-y: auto;padding: 14px 16px 24px;display: flex;flex-direction: column;gap: 12px;}
 .notif-section-title {font-size: 11px;font-weight: 800;letter-spacing: 0.7px;text-transform: uppercase;color: var(--slate-500);margin-top: 4px;display: flex;align-items: center;justify-content: space-between;}
-.notif-card {padding: 11px 13px;border-radius: 12px;background: var(--card-subtle);border: 1px solid var(--card-border);border-left: 3.5px solid var(--cyan-500);display: flex;align-items: center;justify-content: space-between;gap: 10px;transition: border-color 0.15s ease, transform 0.15s ease;}
+.notif-drawer-controls {padding: 10px 14px;border-bottom: 1px solid var(--card-border);background: var(--card-subtle);display: flex;flex-direction: column;gap: 8px;}
+.notif-filter-row {display: flex;align-items: center;gap: 5px;flex-wrap: wrap;}
+.notif-pill {border: 1px solid var(--card-border);background: var(--card-bg);color: var(--slate-600);border-radius: 999px;padding: 3px 9px;font-size: 11px;font-weight: 700;cursor: pointer;font-family: inherit;transition: all 0.14s ease;}
+.notif-pill:hover {border-color: #0ea5e9;color: #0284c7;}
+.notif-pill.active {background: #0284c7;border-color: #0284c7;color: #fff;}
+.notif-action-strip {display: flex;align-items: center;justify-content: space-between;gap: 8px;flex-wrap: wrap;}
+.notif-prefs-panel {padding: 10px 12px;border-radius: 10px;background: var(--card-bg);border: 1px solid var(--card-border);display: flex;flex-direction: column;gap: 6px;}
+.notif-pref-row {display: flex;align-items: center;justify-content: space-between;font-size: 12px;font-weight: 600;color: var(--slate-700);cursor: pointer;}
+.notif-card {padding: 11px 13px;border-radius: 12px;background: var(--card-subtle);border: 1px solid var(--card-border);border-left: 3.5px solid var(--cyan-500);display: flex;align-items: center;justify-content: space-between;gap: 10px;transition: border-color 0.15s ease, transform 0.15s ease, opacity 0.15s ease;}
 .notif-card:hover {border-color: rgba(56, 189, 248, 0.55);transform: translateX(-2px);}
+.notif-card.is-read {opacity: 0.62;background: var(--card-bg);}
 .notif-card.sev-danger { border-left-color: #e11d48; }
 .notif-card.sev-warn { border-left-color: #f59e0b; }
 .notif-card.sev-ok { border-left-color: #10b981; }
+.notif-unread-dot {width: 8px;height: 8px;border-radius: 50%;background: #0284c7;flex-shrink: 0;display: inline-block;}
+.notif-priority-tag {font-size: 9.5px;font-weight: 800;padding: 1px 6px;border-radius: 999px;text-transform: uppercase;letter-spacing: 0.04em;}
+.notif-priority-tag.is-urgent {background: rgba(225, 29, 72, 0.15);color: #be123c;}
+.notif-priority-tag.is-high {background: rgba(245, 158, 11, 0.18);color: #b45309;}
+.notif-priority-tag.is-normal {background: rgba(14, 165, 233, 0.14);color: #0369a1;}
+html[data-theme="dark"] .notif-priority-tag.is-urgent {color: #fda4af;}
+html[data-theme="dark"] .notif-priority-tag.is-high {color: #fcd34d;}
+html[data-theme="dark"] .notif-priority-tag.is-normal {color: #7dd3fc;}
 .cmd-palette-backdrop {position: fixed;inset: 0;z-index: 140;background: rgba(3, 9, 22, 0.68);backdrop-filter: blur(8px);display: none;align-items: flex-start;justify-content: center;padding: min(11vh, 96px) 16px 24px;}
 .cmd-palette-backdrop.open { display: flex; }
 .cmd-palette-modal {width: min(640px, 100%);border-radius: 18px;background: var(--card-bg);border: 1px solid rgba(56, 189, 248, 0.35);box-shadow: 0 24px 60px rgba(2, 6, 23, 0.52);overflow: hidden;display: flex;flex-direction: column;max-height: 76vh;}
@@ -2444,6 +2486,14 @@ SMS Alerts
 <option value="ALL">All Accounts (incl. Inactive)</option>
 <option value="INACTIVE">Inactive Only</option>
 </select>
+<select id="cust-sort-select" aria-label="Sort customers">
+<option value="day_stop">Sort: Route Day &amp; Stop</option>
+<option value="name_asc">Sort: Name (A &rarr; Z)</option>
+<option value="name_desc">Sort: Name (Z &rarr; A)</option>
+<option value="rate_desc">Sort: Highest Monthly Rate</option>
+<option value="rate_asc">Sort: Lowest Monthly Rate</option>
+<option value="tech_asc">Sort: Technician</option>
+</select>
 </div>
 <div class="cust-toolbar-bar">
 <div class="cust-toolbar-left">
@@ -2467,12 +2517,12 @@ Select visible
 <thead>
 <tr>
 <th style="width:36px;"><input type="checkbox" id="cust-select-all" title="Select all visible" /></th>
-<th>Stop</th>
-<th>Customer</th>
+<th class="sortable-th" data-cust-sort-col="day_stop" onclick="window.__setCustomerSort('day_stop')">Stop<span class="sort-arrow"></span></th>
+<th class="sortable-th" data-cust-sort-col="name_asc" onclick="window.__setCustomerSort('name_asc')">Customer<span class="sort-arrow"></span></th>
 <th>Address &amp; Access</th>
 <th>Pool Specs</th>
-<th>Route Day &amp; Tech</th>
-<th>Monthly Rate</th>
+<th class="sortable-th" data-cust-sort-col="tech_asc" onclick="window.__setCustomerSort('tech_asc')">Route Day &amp; Tech<span class="sort-arrow"></span></th>
+<th class="sortable-th" data-cust-sort-col="rate_desc" onclick="window.__setCustomerSort('rate_desc')">Monthly Rate<span class="sort-arrow"></span></th>
 <th class="col-actions">Actions</th>
 </tr>
 </thead>
@@ -2987,6 +3037,14 @@ Bulk Email Reports
 <option value="OVERDUE">Overdue Only</option>
 <option value="PAID">Paid Only</option>
 </select>
+<select id="invoice-sort-select" style="width:auto;" aria-label="Sort invoices">
+<option value="newest">Sort: Newest Issued</option>
+<option value="oldest">Sort: Oldest Issued</option>
+<option value="amount_desc">Sort: Highest Amount</option>
+<option value="amount_asc">Sort: Lowest Amount</option>
+<option value="due_soon">Sort: Due Date</option>
+<option value="customer_asc">Sort: Customer (A &rarr; Z)</option>
+</select>
 </div>
 <div class="view-toggle-group" role="group" aria-label="Invoice layout">
 <button type="button" class="btn btn-sm" id="btn-inv-view-cards" title="Executive Cards View">Cards</button>
@@ -2999,12 +3057,12 @@ Bulk Email Reports
 <thead>
 <tr>
 <th class="inv-col-check"><input type="checkbox" id="inv-select-all" title="Select all visible invoices" /></th>
-<th class="inv-col-num">Invoice #</th>
-<th class="inv-col-cust">Customer</th>
+<th class="inv-col-num sortable-th" data-inv-sort-col="invoice_num" onclick="window.__setInvoiceSort('invoice_num')">Invoice #<span class="sort-arrow"></span></th>
+<th class="inv-col-cust sortable-th" data-inv-sort-col="customer_asc" onclick="window.__setInvoiceSort('customer_asc')">Customer<span class="sort-arrow"></span></th>
 <th class="inv-col-desc">Description</th>
-<th class="inv-col-amt">Amount</th>
-<th class="inv-col-status">Status &amp; Due</th>
-<th class="inv-col-issued">Issued</th>
+<th class="inv-col-amt sortable-th" data-inv-sort-col="amount_desc" onclick="window.__setInvoiceSort('amount_desc')">Amount<span class="sort-arrow"></span></th>
+<th class="inv-col-status sortable-th" data-inv-sort-col="due_soon" onclick="window.__setInvoiceSort('due_soon')">Status &amp; Due<span class="sort-arrow"></span></th>
+<th class="inv-col-issued sortable-th" data-inv-sort-col="newest" onclick="window.__setInvoiceSort('newest')">Issued<span class="sort-arrow"></span></th>
 <th class="col-actions">Actions</th>
 </tr>
 </thead>
@@ -4318,6 +4376,13 @@ calendarLastUndo: null,
 calendarWeekOffset: 0,
 calendarCategoryFilter: "ALL",
 calendarSearchQuery: "",
+customersRenderLimit: 75,
+customersSort: "day_stop",
+woRenderLimit: 100,
+invoicesRenderLimit: 150,
+invoicesSort: "newest",
+notifFilter: "ALL",
+notifPrefsOpen: false,
 calendarAutoNotify: true,
 calendarDispatchLog: [],
 calendarSelectedKeys: new Set(),
@@ -10918,6 +10983,63 @@ ${bodyHtml}
       }
     }
 
+    const _vlistObservers = {};
+    function attachVirtualListSentinel(sentinelId, onLoadMore) {
+      try {
+        if (_vlistObservers[sentinelId]) {
+          _vlistObservers[sentinelId].disconnect();
+          delete _vlistObservers[sentinelId];
+        }
+        const sentinelEl = document.getElementById(sentinelId);
+        if (!sentinelEl || typeof window.IntersectionObserver !== "function" || typeof onLoadMore !== "function") return;
+        const obs = new IntersectionObserver((entries) => {
+          if (entries.some(e => e.isIntersecting)) {
+            obs.disconnect();
+            delete _vlistObservers[sentinelId];
+            requestAnimationFrame(() => onLoadMore());
+          }
+        }, { rootMargin: "320px 0px" });
+        obs.observe(sentinelEl);
+        _vlistObservers[sentinelId] = obs;
+      } catch {}
+    }
+
+    function updateSortableHeaderIndicators(tableWrapSelector, attrName, activeSort) {
+      try {
+        document.querySelectorAll(`${tableWrapSelector} th[${attrName}]`).forEach(th => {
+          const col = th.getAttribute(attrName);
+          const arrow = th.querySelector(".sort-arrow");
+          const isAscAlt =
+            (col === "name_asc" && activeSort === "name_desc") ||
+            (col === "rate_desc" && activeSort === "rate_asc") ||
+            (col === "amount_desc" && activeSort === "amount_asc") ||
+            (col === "newest" && activeSort === "oldest");
+          const isMatch = col === activeSort || isAscAlt;
+          th.classList.toggle("is-sorted", isMatch);
+          if (arrow) {
+            if (!isMatch) arrow.textContent = "";
+            else if (activeSort.endsWith("_desc") || activeSort === "newest") arrow.textContent = "▼";
+            else arrow.textContent = "▲";
+          }
+        });
+      } catch {}
+    }
+
+    window.__setCustomerSort = (sortKey) => {
+      const sel = document.getElementById("cust-sort-select");
+      let next = String(sortKey || "day_stop");
+      if (next === "name_asc" && state.customersSort === "name_asc") next = "name_desc";
+      else if (next === "rate_desc" && state.customersSort === "rate_desc") next = "rate_asc";
+      state.customersSort = next;
+      if (sel) sel.value = next;
+      renderCustomers();
+    };
+
+    window.__expandCustomersLimit = step => {
+      state.customersRenderLimit = Math.max(75, (Number(state.customersRenderLimit) || 75) + (Number(step) || 75));
+      renderCustomers();
+    };
+
     function renderCustomers() {
       const isAdmin = isWebAdminSession();
       const q = (document.getElementById("cust-search").value || "").toLowerCase().trim();
@@ -10925,6 +11047,9 @@ ${bodyHtml}
       const dayF = document.getElementById("cust-day-filter").value;
       const typeF = document.getElementById("cust-type-filter").value;
       const stF = document.getElementById("cust-status-filter").value;
+      const sortEl = document.getElementById("cust-sort-select");
+      const sortMode = sortEl ? sortEl.value : (state.customersSort || "day_stop");
+      state.customersSort = sortMode;
 
       const idxCustomers = getGlobalSearchIndex().customers;
       const list = [];
@@ -10942,7 +11067,19 @@ ${bodyHtml}
         if (qTokens.length && !matchesAllSearchTokens(entry.haystack, qTokens)) continue;
         list.push(c);
       }
-      list.sort((a, b) => (a.serviceDayOfWeek || "").localeCompare(b.serviceDayOfWeek || "") || (a.stopOrder || 0) - (b.stopOrder || 0));
+      const dayRank = d => {
+        const idx = DAYS.indexOf(d || "Monday");
+        return idx >= 0 ? idx : 99;
+      };
+      list.sort((a, b) => {
+        if (sortMode === "name_asc") return (a.name || "").localeCompare(b.name || "");
+        if (sortMode === "name_desc") return (b.name || "").localeCompare(a.name || "");
+        if (sortMode === "rate_desc") return (Number(b.monthlyRate) || 0) - (Number(a.monthlyRate) || 0) || (a.name || "").localeCompare(b.name || "");
+        if (sortMode === "rate_asc") return (Number(a.monthlyRate) || 0) - (Number(b.monthlyRate) || 0) || (a.name || "").localeCompare(b.name || "");
+        if (sortMode === "tech_asc") return (a.assignedTechnician || "zzz").localeCompare(b.assignedTechnician || "zzz") || (dayRank(a.serviceDayOfWeek) - dayRank(b.serviceDayOfWeek)) || ((a.stopOrder || 0) - (b.stopOrder || 0));
+        return (dayRank(a.serviceDayOfWeek) - dayRank(b.serviceDayOfWeek)) || ((a.stopOrder || 0) - (b.stopOrder || 0)) || (a.name || "").localeCompare(b.name || "");
+      });
+      updateSortableHeaderIndicators("#customers-table-wrap", "data-cust-sort-col", sortMode);
 
       const visibleIds = list.map(c => c.id);
       const totalVisibleMrr = list.reduce((sum, c) => sum + (c.isActive === false ? 0 : (Number(c.monthlyRate) || 0)), 0);
@@ -10954,7 +11091,7 @@ ${bodyHtml}
       }
       const resetBtn = document.getElementById("btn-cust-reset-filters");
       if (resetBtn) {
-        const hasFilters = Boolean(q || dayF !== "ALL" || typeF !== "ALL" || stF !== "ACTIVE");
+        const hasFilters = Boolean(q || dayF !== "ALL" || typeF !== "ALL" || stF !== "ACTIVE" || sortMode !== "day_stop");
         resetBtn.classList.toggle("hidden", !hasFilters);
       }
 
@@ -10966,12 +11103,26 @@ ${bodyHtml}
       ];
 
       const activeCustMode = state.customerViewMode === "table" ? "table" : "cards";
+      const custFilterKey = `${q}|${dayF}|${typeF}|${stF}|${sortMode}|${activeCustMode}`;
+      if (state._lastCustFilterKey !== custFilterKey) {
+        state._lastCustFilterKey = custFilterKey;
+        state.customersRenderLimit = 75;
+      }
+      const custLimit = Math.max(75, Number(state.customersRenderLimit) || 75);
+      const visibleCustSlice = list.length > custLimit ? list.slice(0, custLimit) : list;
+
       const cardsGrid = document.getElementById("customers-cards-grid");
       const custTbody = document.getElementById("customers-tbody");
       if (activeCustMode === "cards") {
         if (custTbody) custTbody.innerHTML = "";
         if (cardsGrid) {
-          cardsGrid.innerHTML = list.length ? list.map((c, idx) => {
+          const moreCustCardsHtml = list.length > custLimit ? `
+            <div id="cust-virtual-sentinel" class="vlist-sentinel-wrap" style="grid-column:1/-1;">
+              <span class="kpi-sub">Showing <strong>${visibleCustSlice.length}</strong> of <strong>${list.length}</strong> accounts</span>
+              <button type="button" class="btn btn-sm" onclick="window.__expandCustomersLimit(75)">Show 75 More</button>
+              <button type="button" class="btn btn-sm" onclick="window.__expandCustomersLimit(${list.length})">Load All (${list.length})</button>
+            </div>` : "";
+          cardsGrid.innerHTML = visibleCustSlice.length ? (visibleCustSlice.map((c, idx) => {
             const poolBadgeCls = c.poolType === "Saltwater" ? "badge-local" : c.poolType === "Mineral" ? "badge-indigo" : "badge-local";
             const avatarPalette = palettes[idx % palettes.length];
             const gmaps = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(c.address || `${c.latitude},${c.longitude}`)}`;
@@ -11010,12 +11161,20 @@ ${bodyHtml}
                 </div>
               </div>
             </div>`;
-          }).join("") : `<div class="card" style="grid-column:1/-1;text-align:center;color:var(--slate-500);padding:28px;">No matching customer accounts.</div>`;
+          }).join("") + moreCustCardsHtml) : `<div class="card" style="grid-column:1/-1;text-align:center;color:var(--slate-500);padding:28px;">No matching customer accounts.</div>`;
         }
       } else {
         if (cardsGrid) cardsGrid.innerHTML = "";
         if (custTbody) {
-          custTbody.innerHTML = list.length ? list.map((c, idx) => {
+          const moreCustRowsHtml = list.length > custLimit ? `
+            <tr id="cust-virtual-sentinel">
+              <td colspan="8" style="text-align:center;padding:14px 16px;background:var(--card-subtle);">
+                <span class="kpi-sub" style="margin-right:10px;">Showing <strong>${visibleCustSlice.length}</strong> of <strong>${list.length}</strong> accounts</span>
+                <button type="button" class="btn btn-sm" onclick="window.__expandCustomersLimit(75)">Show 75 More</button>
+                <button type="button" class="btn btn-sm" style="margin-left:6px;" onclick="window.__expandCustomersLimit(${list.length})">Load All (${list.length})</button>
+              </td>
+            </tr>` : "";
+          custTbody.innerHTML = visibleCustSlice.length ? (visibleCustSlice.map((c, idx) => {
             const poolBadgeCls = c.poolType === "Saltwater" ? "badge-local" : c.poolType === "Mineral" ? "badge-indigo" : "badge-local";
             const avatarPalette = palettes[idx % palettes.length];
             const health = computeCustomerWaterHealth(c);
@@ -11055,8 +11214,12 @@ ${bodyHtml}
                 </div>
               </td>
             </tr>`;
-          }).join("") : `<tr><td colspan="8" style="text-align:center;color:var(--slate-500);padding:26px;">No matching customer accounts.</td></tr>`;
+          }).join("") + moreCustRowsHtml) : `<tr><td colspan="8" style="text-align:center;color:var(--slate-500);padding:26px;">No matching customer accounts.</td></tr>`;
         }
+      }
+
+      if (list.length > custLimit) {
+        attachVirtualListSentinel("cust-virtual-sentinel", () => window.__expandCustomersLimit(75));
       }
 
       document.querySelectorAll(".cust-row-check").forEach(cb => {
@@ -12238,6 +12401,62 @@ ${bodyHtml}
       return hrs < 1 ? `${mins}m` : `${hrs.toFixed(1)}h`;
     }
 
+    function computeDispatchLaneDensity(techName, dayName, targetIsoDate = "", addedDelta = 0) {
+      const cleanTech = String(techName || "").trim();
+      const normTech = normalizeOperatorKey(cleanTech);
+      if (!normTech || cleanTech === "Unassigned") {
+        const hrsLbl = formatDispatchHours(Math.max(0, addedDelta));
+        return {
+          tier: "unassigned",
+          label: "Unassigned",
+          totalJobs: Math.max(0, addedDelta),
+          hoursLabel: hrsLbl,
+          shiftPct: 0,
+          isInactiveTech: false,
+          conflictReason: ""
+        };
+      }
+      const matchedTech = state.technicians.find(t => normalizeOperatorKey(t?.name || "") === normTech);
+      const isInactiveTech = Boolean(matchedTech && matchedTech.isActive === false);
+      const cleanDay = String(dayName || "").trim();
+      const cleanIso = String(targetIsoDate || "").trim().slice(0, 10);
+      const recurringCount = getVisibleCustomersForSession().filter(c =>
+        c &&
+        c.isActive !== false &&
+        normalizeOperatorKey(c.assignedTechnician || "") === normTech &&
+        (!cleanDay || (c.serviceDayOfWeek || "Monday") === cleanDay)
+      ).length;
+      const woCount = getVisibleWorkOrdersForSession().filter(w => {
+        if (!w) return false;
+        const st = String(w.status || "").trim().toUpperCase();
+        if (st === "BILLED" || st === "ARCHIVED" || st === "CANCELLED") return false;
+        if (normalizeOperatorKey(w.assignedTechnician || "") !== normTech) return false;
+        if (cleanIso) return String(w.scheduledDate || "").trim().slice(0, 10) === cleanIso;
+        return false;
+      }).length;
+      const totalJobs = Math.max(0, recurringCount + woCount + Number(addedDelta || 0));
+      const totalMins = totalJobs * 35;
+      const hours = totalMins / 60;
+      const hoursLabel = formatDispatchHours(totalJobs);
+      const shiftPct = Math.min(100, Math.round((totalMins / 480) * 100));
+      let tier = "balanced";
+      let label = "Balanced";
+      let conflictReason = "";
+      if (isInactiveTech) {
+        tier = "over";
+        label = "Inactive Tech";
+        conflictReason = `${cleanTech} is marked inactive`;
+      } else if (hours > 8.0) {
+        tier = "over";
+        label = `Over 8h (${hoursLabel})`;
+        conflictReason = `Over 8h shift (${hoursLabel} • ${totalJobs} jobs)`;
+      } else if (hours >= 6.0) {
+        tier = "heavy";
+        label = `High Load (${hoursLabel})`;
+      }
+      return { tier, label, totalJobs, hoursLabel, shiftPct, isInactiveTech, conflictReason };
+    }
+
     function dcalItemKey(itemType, itemId) {
       return `${String(itemType || "recurring")}:${String(itemId || "")}`;
     }
@@ -12874,6 +13093,11 @@ ${bodyHtml}
             ? `role="button" tabindex="0" data-dcal-tech-profile="${esc(tech.id)}" title="Open ${esc(tech.name)}'s 360° Profile" onclick="event.stopPropagation(); window.__openTechProfile('${escJsAttr(tech.id)}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();window.__openTechProfile('${escJsAttr(tech.id)}');}"`
             : "";
 
+          const laneDensity = tech.isUnassigned ? null : computeDispatchLaneDensity(tech.name, activeDay.dayName, activeDay.isoDate, 0);
+          const densityBadgeHtml = laneDensity
+            ? `<span class="dcal-density-badge is-${laneDensity.tier}" title="Estimated shift utilization (${laneDensity.hoursLabel} / 8h target)">${esc(laneDensity.label)}</span>`
+            : "";
+
           const techHeaderHtml = `
             <div class="dcal-lane-tech-top ${techProfileAttrs ? "dcal-tech-trigger" : ""}" ${techProfileAttrs}>
               <div class="dcal-avatar" style="background:${tech.color};">${esc(tech.isUnassigned ? "?" : getTechInitials(tech.name))}</div>
@@ -12884,6 +13108,7 @@ ${bodyHtml}
                   <span>${laneTotal} pool${laneTotal === 1 ? "" : "s"} &bull; ${formatDispatchHours(laneTotal)}</span>
                   ${laneUrg > 0 ? `<span style="color:#dc2626;">&bull; &#128680; ${laneUrg}</span>` : ""}
                 </div>
+                ${densityBadgeHtml ? `<div class="dcal-density-row">${densityBadgeHtml}<span style="font-size:9.5px;font-weight:700;color:var(--slate-500);">${laneDensity.shiftPct}% cap</span></div>` : ""}
                 ${liveGpsPillHtml}
               </div>
             </div>
@@ -12893,7 +13118,7 @@ ${bodyHtml}
                 <span>${lanePct}%</span>
               </div>
               <div class="dcal-lane-progress-bar">
-                <div class="dcal-lane-progress-fill ${lanePct === 100 && laneTotal > 0 ? "is-complete" : ""}" style="width:${lanePct}%;"></div>
+                <div class="dcal-lane-progress-fill ${lanePct === 100 && laneTotal > 0 ? "is-complete" : (laneDensity && laneDensity.tier !== "balanced" ? "is-" + laneDensity.tier : "")}" style="width:${lanePct}%;"></div>
               </div>
             </div>
             ${isAdmin ? `
@@ -13067,10 +13292,18 @@ ${bodyHtml}
             `;
           });
 
+          const cellDensity = (!tech.isUnassigned && !isEmpty)
+            ? computeDispatchLaneDensity(tech.name, d.dayName, d.isoDate, 0)
+            : null;
+          const cellCapHtml = (cellDensity && (cellDensity.tier === "heavy" || cellDensity.tier === "over"))
+            ? `<div class="dcal-cell-cap is-${cellDensity.tier}" title="${esc(cellDensity.conflictReason || cellDensity.label)}">${esc(cellDensity.tier === "over" ? "⚠ " + cellDensity.hoursLabel : cellDensity.hoursLabel)}</div>`
+            : "";
+
           html += `
             <div class="dcal-cell ${d.isToday ? "is-today-col" : ""} ${isEmpty ? "is-empty" : ""}"
               data-dcal-tech="${esc(tech.name)}" data-dcal-day="${esc(d.dayName)}" data-dcal-iso="${esc(d.isoDate)}"
               ${cellDropAttrs}>
+              ${cellCapHtml}
               ${isAdmin ? `<button type="button" class="dcal-cell-add" title="Schedule emergency or recurring stop for ${esc(tech.name)} on ${esc(d.shortDay)} ${d.dayNum}" onclick="event.stopPropagation(); window.__dcalQuickAddToCell('${escJsAttr(tech.name)}', '${escJsAttr(d.dayName)}', '${escJsAttr(d.isoDate)}')">+</button>` : ""}
               ${cardsHtml}
             </div>
@@ -13305,7 +13538,7 @@ ${bodyHtml}
         }
       }
 
-      function setHoverTargets(d, nextDropEl, nextReorderEl, nextTarget, badgeLabel) {
+      function setHoverTargets(d, nextDropEl, nextReorderEl, nextTarget, badgeLabel, badgeTone = "") {
         if (d.hoverDropEl !== nextDropEl) {
           if (d.hoverDropEl) d.hoverDropEl.classList.remove("drag-over");
           if (nextDropEl) nextDropEl.classList.add("drag-over");
@@ -13317,8 +13550,11 @@ ${bodyHtml}
           d.hoverReorderEl = nextReorderEl;
         }
         d.dropTarget = nextTarget;
-        if (d.badgeEl && d.lastBadgeLabel !== badgeLabel) {
-          d.lastBadgeLabel = badgeLabel;
+        const badgeSig = `${badgeTone}|${badgeLabel}`;
+        if (d.badgeEl && d.lastBadgeLabel !== badgeSig) {
+          d.lastBadgeLabel = badgeSig;
+          d.badgeEl.classList.toggle("is-warn", badgeTone === "warn");
+          d.badgeEl.classList.toggle("is-danger", badgeTone === "danger");
           if (badgeLabel) {
             d.badgeEl.textContent = badgeLabel;
             d.badgeEl.classList.remove("hidden");
@@ -13326,6 +13562,22 @@ ${bodyHtml}
             d.badgeEl.classList.add("hidden");
           }
         }
+      }
+
+      function computeAddedDeltaForTarget(d, targetTech, targetDay) {
+        const items = (d.multiItems && d.multiItems.length) ? d.multiItems : [{ itemType: d.itemType, itemId: d.itemId }];
+        const targetNorm = normalizeOperatorKey(targetTech === "Unassigned" ? "" : targetTech);
+        if (!targetNorm) return 0;
+        let delta = 0;
+        items.forEach(it => {
+          const el = root.querySelector(`[data-dcal-type='${it.itemType}'][data-dcal-id='${it.itemId}']`);
+          const srcTech = el?.dataset.dcalSrcTech || d.sourceTech || "";
+          const srcDay = el?.dataset.dcalSrcDay || d.sourceDay || "";
+          if (normalizeOperatorKey(srcTech) !== targetNorm || (targetDay && srcDay !== targetDay)) {
+            delta += 1;
+          }
+        });
+        return delta;
       }
 
       function hitTestDropTarget(d) {
@@ -13355,6 +13607,11 @@ ${bodyHtml}
         if (dayTab) {
           const targetDay = dayTab.dataset.dcalDay || "";
           const targetIsoDate = dayTab.dataset.dcalIso || "";
+          const singleTech = multiCount === 1 ? (d.sourceTech || "") : "";
+          const delta = singleTech ? computeAddedDeltaForTarget(d, singleTech, targetDay) : 0;
+          const density = singleTech ? computeDispatchLaneDensity(singleTech, targetDay, targetIsoDate, delta) : null;
+          const warnSuffix = density?.conflictReason ? ` • ⚠ ${density.conflictReason}` : (density?.tier === "heavy" ? ` • ${density.hoursLabel}` : "");
+          const tone = density?.conflictReason ? "danger" : (density?.tier === "heavy" ? "warn" : "");
           setHoverTargets(
             d,
             dayTab,
@@ -13366,7 +13623,8 @@ ${bodyHtml}
               insertBeforeCustId: null,
               allowUnassign: false
             },
-            `Move to ${targetDay}${countSuffix}`
+            `Move to ${targetDay}${countSuffix}${warnSuffix}`,
+            tone
           );
           return;
         }
@@ -13380,6 +13638,10 @@ ${bodyHtml}
           const targetDay = reorderCard.dataset.dcalDay || laneEl?.dataset.dcalDay || d.sourceDay || "Monday";
           const targetIsoDate = reorderCard.dataset.dcalIso || laneEl?.dataset.dcalIso || "";
           const targetName = reorderCard.querySelector(".dcal-card-title, .dcal-event-title")?.textContent?.trim() || "stop";
+          const delta = computeAddedDeltaForTarget(d, targetTech, targetDay);
+          const density = targetTech !== "Unassigned" ? computeDispatchLaneDensity(targetTech, targetDay, targetIsoDate, delta) : null;
+          const warnSuffix = density?.conflictReason ? ` • ⚠ ${density.label}` : (density?.tier === "heavy" ? ` • ${density.hoursLabel}` : "");
+          const tone = density?.conflictReason ? "danger" : (density?.tier === "heavy" ? "warn" : "");
           setHoverTargets(
             d,
             laneEl || null,
@@ -13391,7 +13653,8 @@ ${bodyHtml}
               insertBeforeCustId: reorderCard.dataset.dcalReorderId,
               allowUnassign: targetTech === "Unassigned"
             },
-            `Before ${targetName.slice(0, 16)}${countSuffix}`
+            `Before ${targetName.slice(0, 16)}${countSuffix}${warnSuffix}`,
+            tone
           );
           return;
         }
@@ -13401,9 +13664,13 @@ ${bodyHtml}
           const targetTech = laneEl.dataset.dcalTech || "";
           const targetDay = laneEl.dataset.dcalDay || d.sourceDay || "Monday";
           const targetIsoDate = laneEl.dataset.dcalIso || "";
+          const delta = computeAddedDeltaForTarget(d, targetTech, targetDay);
+          const density = targetTech !== "Unassigned" ? computeDispatchLaneDensity(targetTech, targetDay, targetIsoDate, delta) : null;
+          const warnSuffix = density?.conflictReason ? ` • ⚠ ${density.label}` : (density ? ` • ${density.hoursLabel}` : "");
+          const tone = density?.conflictReason ? "danger" : (density?.tier === "heavy" ? "warn" : "");
           const label = targetTech === "Unassigned"
             ? `Move to Unassigned${countSuffix}`
-            : `${targetTech.split(" ")[0]} • ${targetDay.slice(0, 3)}${countSuffix}`;
+            : `${targetTech.split(" ")[0]} • ${targetDay.slice(0, 3)}${countSuffix}${warnSuffix}`;
           setHoverTargets(
             d,
             laneEl,
@@ -13415,7 +13682,8 @@ ${bodyHtml}
               insertBeforeCustId: null,
               allowUnassign: targetTech === "Unassigned"
             },
-            label
+            label,
+            tone
           );
           return;
         }
@@ -13985,7 +14253,12 @@ ${bodyHtml}
         }
 
         const movedSummary = `${cust.name} scheduled on ${targetDay} (#${cust.stopOrder})`;
-        toast(`Moved ${cust.name} → ${cust.assignedTechnician || "Unassigned"} (${targetDay} #${cust.stopOrder})${state.calendarAutoNotify && cust.assignedTechnician ? " • Notifying tech..." : ""}`);
+        const postDensity = cust.assignedTechnician ? computeDispatchLaneDensity(cust.assignedTechnician, targetDay, targetIsoDate, 0) : null;
+        if (postDensity?.conflictReason) {
+          toast(`Moved ${cust.name} → ${cust.assignedTechnician} (${targetDay} #${cust.stopOrder}) • ⚠ ${postDensity.conflictReason}`, true);
+        } else {
+          toast(`Moved ${cust.name} → ${cust.assignedTechnician || "Unassigned"} (${targetDay} #${cust.stopOrder})${state.calendarAutoNotify && cust.assignedTechnician ? " • Notifying tech..." : ""}`);
+        }
 
         if (state.calendarAutoNotify && cust.assignedTechnician) {
           await autoNotifyTechForDispatch({
@@ -14025,7 +14298,12 @@ ${bodyHtml}
 
         const isUrgent = Boolean(wo.isEmergency) || String(wo.priority || "").toLowerCase() === "urgent";
         const summary = `${wo.category} at ${wo.customerName} scheduled for ${targetDay} (${targetIsoDate})`;
-        toast(`Dispatched ${wo.customerName} (${wo.category}) → ${wo.assignedTechnician || "Unassigned"} on ${targetDay}${state.calendarAutoNotify && wo.assignedTechnician ? " • Notifying tech..." : ""}`);
+        const postDensity = wo.assignedTechnician ? computeDispatchLaneDensity(wo.assignedTechnician, targetDay, targetIsoDate, 0) : null;
+        if (postDensity?.conflictReason) {
+          toast(`Dispatched ${wo.customerName} (${wo.category}) → ${wo.assignedTechnician} (${targetDay}) • ⚠ ${postDensity.conflictReason}`, true);
+        } else {
+          toast(`Dispatched ${wo.customerName} (${wo.category}) → ${wo.assignedTechnician || "Unassigned"} on ${targetDay}${state.calendarAutoNotify && wo.assignedTechnician ? " • Notifying tech..." : ""}`);
+        }
         if (state.calendarAutoNotify && wo.assignedTechnician) {
           await autoNotifyTechForDispatch({
             techName: wo.assignedTechnician,
@@ -14174,7 +14452,14 @@ ${bodyHtml}
       for (const c of cloudCustMap.values()) cloudSaveCustomer(c, true).catch(() => {});
       if (workOrders.length) cloudSaveWorkOrders().catch(() => {});
 
-      toast(`Moved ${totalCount} job${totalCount === 1 ? "" : "s"} → ${destLabel}`);
+      const destCapacityAlert = (!unschedule && cleanTech)
+        ? computeDispatchLaneDensity(cleanTech, targetDay || state.calendarSelectedDay || "Monday", targetIsoDate, 0)
+        : null;
+      if (destCapacityAlert?.conflictReason) {
+        toast(`Moved ${totalCount} job${totalCount === 1 ? "" : "s"} → ${destLabel} • ⚠ ${destCapacityAlert.conflictReason}`, true);
+      } else {
+        toast(`Moved ${totalCount} job${totalCount === 1 ? "" : "s"} → ${destLabel}`);
+      }
       if (!unschedule && state.calendarAutoNotify && notifyMap.size) {
         for (const [techName, info] of notifyMap.entries()) {
           const previewNames = info.names.slice(0, 3).join(", ") + (info.names.length > 3 ? ` +${info.names.length - 3} more` : "");
@@ -17296,6 +17581,17 @@ ${bodyHtml}
 
       const list = sortList(filteredBase.filter(w => workOrderMatchesFilter(w, f)));
       const hasActiveFilters = f !== "ALL" || prioFilter !== "ALL" || techFilter !== "ALL" || Boolean(q);
+      const woFilterKey = `${f}|${prioFilter}|${techFilter}|${sortMode}|${q}|${viewMode}`;
+      if (state._lastWoFilterKey !== woFilterKey) {
+        state._lastWoFilterKey = woFilterKey;
+        state.woRenderLimit = 100;
+      }
+      const woLimit = Math.max(100, Number(state.woRenderLimit) || 100);
+      const visibleWoSlice = list.length > woLimit ? list.slice(0, woLimit) : list;
+      window.__expandWorkOrdersLimit = step => {
+        state.woRenderLimit = Math.max(100, (Number(state.woRenderLimit) || 100) + (Number(step) || 100));
+        renderWorkOrders();
+      };
       const filterSumEl = document.getElementById("wo-filter-summary");
       if (filterSumEl) {
         const shownTotal = list.reduce((s, w) => s + (Number(w.estimate) || 0), 0);
@@ -17311,7 +17607,13 @@ ${bodyHtml}
 
       // 1) DISPATCH CARDS VIEW
       if (cardsGridEl) {
-        const cardsHtml = list.length ? list.map(w => {
+        const moreWoCardsHtml = list.length > woLimit ? `
+          <div id="wo-virtual-sentinel" class="vlist-sentinel-wrap" style="grid-column:1/-1;">
+            <span class="kpi-sub">Showing <strong>${visibleWoSlice.length}</strong> of <strong>${list.length}</strong> work orders</span>
+            <button type="button" class="btn btn-sm" onclick="window.__expandWorkOrdersLimit(100)">Show 100 More</button>
+            <button type="button" class="btn btn-sm" onclick="window.__expandWorkOrdersLimit(${list.length})">Load All (${list.length})</button>
+          </div>` : "";
+        const cardsHtml = visibleWoSlice.length ? (visibleWoSlice.map(w => {
           const rep = ensureWorkOrderReport(w);
           const ready = isWorkOrderReportCompleteReady(w);
           const emailedAt = Number(rep.sentToCustomerAt) || 0;
@@ -17411,7 +17713,7 @@ ${bodyHtml}
               </div>
             </div>
           </div>`;
-        }).join("") : emptyCardHtml;
+        }).join("") + moreWoCardsHtml) : emptyCardHtml;
         setHtmlIfChanged(cardsGridEl, cardsHtml);
       }
 
@@ -17467,7 +17769,15 @@ ${bodyHtml}
       // 3) TABLE VIEW (default compact spreadsheet view with clickable rows)
       const tbodyEl = document.getElementById("wo-tbody");
       if (!tbodyEl) return;
-      const tbodyHtml = list.length ? list.map(w => {
+      const moreWoRowsHtml = list.length > woLimit ? `
+        <tr id="wo-virtual-sentinel">
+          <td colspan="6" style="text-align:center;padding:14px 16px;background:var(--card-subtle);">
+            <span class="kpi-sub" style="margin-right:10px;">Showing <strong>${visibleWoSlice.length}</strong> of <strong>${list.length}</strong> work orders</span>
+            <button type="button" class="btn btn-sm" onclick="window.__expandWorkOrdersLimit(100)">Show 100 More</button>
+            <button type="button" class="btn btn-sm" style="margin-left:6px;" onclick="window.__expandWorkOrdersLimit(${list.length})">Load All (${list.length})</button>
+          </td>
+        </tr>` : "";
+      const tbodyHtml = visibleWoSlice.length ? (visibleWoSlice.map(w => {
         const rep = ensureWorkOrderReport(w);
         const ready = isWorkOrderReportCompleteReady(w);
         const emailedAt = Number(rep.sentToCustomerAt) || 0;
@@ -17549,10 +17859,13 @@ ${bodyHtml}
             </div>
           </td>
         </tr>`;
-      }).join("") : (summary.totalCount > 0 && hasActiveFilters
+      }).join("") + moreWoRowsHtml) : (summary.totalCount > 0 && hasActiveFilters
         ? `<tr><td colspan="6" style="text-align:center;color:var(--slate-500);padding:24px;">No work orders match the active filters (${summary.totalCount} total exist). <button class="btn btn-sm btn-primary" style="margin-left:8px;" onclick="window.__resetWoFilters()">Show All (${summary.totalCount})</button></td></tr>`
         : `<tr><td colspan="6" style="text-align:center;color:var(--slate-500);padding:24px;">${isAdmin ? 'No work orders yet. Click "+ Create Work Order" or "Sync".' : "No repair work orders currently assigned to you."}</td></tr>`);
       setHtmlIfChanged(tbodyEl, tbodyHtml);
+      if (list.length > woLimit && viewMode !== "board") {
+        attachVirtualListSentinel("wo-virtual-sentinel", () => window.__expandWorkOrdersLimit(100));
+      }
     }
 
     // =========================================================================
@@ -19408,6 +19721,18 @@ state.invoicesViewMode = savedInvView === "cards" ? "cards" : "table";
 document.getElementById("btn-inv-view-cards")?.classList.toggle("btn-primary", state.invoicesViewMode === "cards");
 document.getElementById("btn-inv-view-table")?.classList.toggle("btn-primary", state.invoicesViewMode === "table");
 const f = document.getElementById("invoice-status-filter").value;
+const invSortSel = document.getElementById("invoice-sort-select");
+const invSortMode = invSortSel ? invSortSel.value : (state.invoicesSort || "newest");
+state.invoicesSort = invSortMode;
+window.__setInvoiceSort = (sortKey) => {
+  const sel = document.getElementById("invoice-sort-select");
+  let next = String(sortKey || "newest");
+  if (next === "newest" && state.invoicesSort === "newest") next = "oldest";
+  else if (next === "amount_desc" && state.invoicesSort === "amount_desc") next = "amount_asc";
+  state.invoicesSort = next;
+  if (sel) sel.value = next;
+  renderInvoices();
+};
 const searchQ = (document.getElementById("invoice-search")?.value || "").toLowerCase().trim();
 const list = state.invoices.filter(i => {
 if (f === "OVERDUE" && !isInvoiceOverdue(i)) return false;
@@ -19426,10 +19751,19 @@ const hay = `${i.invoiceNumber || ""} ${i.customerName || ""} ${i.customerEmail 
 if (!hay.includes(searchQ)) return false;
 }
 return true;
-}).sort((a, b) => (b.issueDate || 0) - (a.issueDate || 0));
+}).sort((a, b) => {
+if (invSortMode === "oldest") return (a.issueDate || 0) - (b.issueDate || 0);
+if (invSortMode === "amount_desc") return (Number(b.amount) || 0) - (Number(a.amount) || 0);
+if (invSortMode === "amount_asc") return (Number(a.amount) || 0) - (Number(b.amount) || 0);
+if (invSortMode === "due_soon") return (Number(a.dueDate) || 0) - (Number(b.dueDate) || 0);
+if (invSortMode === "customer_asc") return (a.customerName || "").localeCompare(b.customerName || "");
+if (invSortMode === "invoice_num") return String(b.invoiceNumber || "").localeCompare(String(a.invoiceNumber || ""));
+return (b.issueDate || 0) - (a.issueDate || 0);
+});
+updateSortableHeaderIndicators("#invoices-table-wrap", "data-inv-sort-col", invSortMode);
 const validIds = new Set(state.invoices.map(i => i.id));
 state.selectedInvoiceIds.forEach(id => { if (!validIds.has(id)) state.selectedInvoiceIds.delete(id); });
-const invFilterKey = `${f}|${agingBucket}|${searchQ}|${state.invoicesViewMode}`;
+const invFilterKey = `${f}|${agingBucket}|${searchQ}|${invSortMode}|${state.invoicesViewMode}`;
 if (state._lastInvoicesFilterKey !== invFilterKey) {
 state._lastInvoicesFilterKey = invFilterKey;
 state.invoicesRenderLimit = 150;
@@ -19447,7 +19781,7 @@ if (state.invoicesViewMode === "cards") {
 if (invTbody) invTbody.innerHTML = "";
 if (cardsEl) {
 const moreCardsHtml = list.length > invLimit ? `
-<div style="grid-column:1/-1;text-align:center;padding:14px 16px;background:var(--slate-50);border-radius:12px;">
+<div id="inv-virtual-sentinel" style="grid-column:1/-1;text-align:center;padding:14px 16px;background:var(--slate-50);border-radius:12px;">
 <span class="kpi-sub" style="margin-right:10px;">Showing <strong>${visibleInvSlice.length}</strong> of <strong>${list.length}</strong> invoices</span>
 <button type="button" class="btn btn-sm" onclick="window.__expandInvoicesLimit(150)">Show 150 More</button>
 <button type="button" class="btn btn-sm" style="margin-left:6px;" onclick="window.__expandInvoicesLimit(${list.length})">Load All (${list.length})</button>
@@ -19511,7 +19845,7 @@ return `
 if (cardsEl) cardsEl.innerHTML = "";
 if (invTbody) {
 const moreRowsHtml = list.length > invLimit ? `
-<tr>
+<tr id="inv-virtual-sentinel">
 <td colspan="8" style="text-align:center;padding:14px 16px;background:var(--slate-50);">
 <span class="kpi-sub" style="margin-right:10px;">Showing <strong>${visibleInvSlice.length}</strong> of <strong>${list.length}</strong> invoices</span>
 <button type="button" class="btn btn-sm" onclick="window.__expandInvoicesLimit(150)">Show 150 More</button>
@@ -19578,6 +19912,9 @@ return `
             `;
 }).join("") + moreRowsHtml) : `<tr><td colspan="8" style="text-align:center;color:var(--slate-500);padding:24px;">No invoices match this filter.</td></tr>`;
 }
+}
+if (list.length > invLimit) {
+attachVirtualListSentinel("inv-virtual-sentinel", () => window.__expandInvoicesLimit(150));
 }
 document.querySelectorAll(".inv-row-check").forEach(cb => {
 cb.addEventListener("change", () => {
@@ -27468,8 +27805,8 @@ timer = setTimeout(() => fn(...args), waitMs);
 const debouncedCustomers = debounceRender(renderCustomers, 45);
 const debouncedReports = debounceRender(renderReports, 60);
 document.getElementById("cust-search").addEventListener("input", debouncedCustomers);
-["cust-day-filter", "cust-type-filter", "cust-status-filter"].forEach(id => {
-document.getElementById(id).addEventListener("change", renderCustomers);
+["cust-day-filter", "cust-type-filter", "cust-status-filter", "cust-sort-select"].forEach(id => {
+document.getElementById(id)?.addEventListener("change", renderCustomers);
 });
 document.getElementById("btn-cust-view-cards")?.addEventListener("click", () => setCustomerViewMode("cards"));
 document.getElementById("btn-cust-view-table")?.addEventListener("click", () => setCustomerViewMode("table"));
@@ -27478,6 +27815,9 @@ document.getElementById("cust-search").value = "";
 document.getElementById("cust-day-filter").value = "ALL";
 document.getElementById("cust-type-filter").value = "ALL";
 document.getElementById("cust-status-filter").value = "ACTIVE";
+const cSort = document.getElementById("cust-sort-select");
+if (cSort) cSort.value = "day_stop";
+state.customersSort = "day_stop";
 renderCustomers();
 });
 document.getElementById("report-search").addEventListener("input", debouncedReports);
@@ -27487,6 +27827,7 @@ document.getElementById("invoice-status-filter")?.addEventListener("change", () 
 state.invoiceAgingFilter = "ALL";
 renderInvoices();
 });
+document.getElementById("invoice-sort-select")?.addEventListener("change", renderInvoices);
 document.getElementById("btn-inv-view-cards")?.addEventListener("click", () => setInvoiceViewMode("cards"));
 document.getElementById("btn-inv-view-table")?.addEventListener("click", () => setInvoiceViewMode("table"));
 document.getElementById("btn-inv-remind-overdue")?.addEventListener("click", () => {
@@ -28095,6 +28436,37 @@ if (localStorage.getItem(SIDEBAR_COLLAPSE_KEY) === "1") applySidebarCollapsedSta
 document.getElementById("btn-sidebar-collapse")?.addEventListener("click", () => {
 applySidebarCollapsedState(!document.body.classList.contains("sidebar-collapsed"));
 });
+const NOTIF_READ_STORAGE_KEY = "rp_notif_read_v1";
+const NOTIF_PREFS_STORAGE_KEY = "rp_notif_prefs_v1";
+const NOTIF_CATEGORY_META = [
+  { key: "OVERDUE_INVOICE", label: "Overdue Invoices" },
+  { key: "REPAIR_DISPATCH", label: "Urgent & Ready Repairs" },
+  { key: "LOW_CHEMICAL", label: "Low Truck Chemical Stock" },
+  { key: "UNSENT_REPORT", label: "Unsent Service Reports" },
+  { key: "CHEM_ATTENTION", label: "Water Chemistry Alerts" }
+];
+function loadNotifReadSet() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(NOTIF_READ_STORAGE_KEY) || "[]");
+    return new Set(Array.isArray(raw) ? raw.map(String) : []);
+  } catch { return new Set(); }
+}
+function saveNotifReadSet(set) {
+  try {
+    const arr = Array.from(set).slice(-600);
+    localStorage.setItem(NOTIF_READ_STORAGE_KEY, JSON.stringify(arr));
+  } catch {}
+}
+function loadNotifCategoryPrefs() {
+  const defaults = { OVERDUE_INVOICE: true, REPAIR_DISPATCH: true, LOW_CHEMICAL: true, UNSENT_REPORT: true, CHEM_ATTENTION: true };
+  try {
+    const raw = JSON.parse(localStorage.getItem(NOTIF_PREFS_STORAGE_KEY) || "{}");
+    return { ...defaults, ...(raw && typeof raw === "object" ? raw : {}) };
+  } catch { return defaults; }
+}
+function saveNotifCategoryPrefs(prefs) {
+  try { localStorage.setItem(NOTIF_PREFS_STORAGE_KEY, JSON.stringify(prefs)); } catch {}
+}
 function buildActionCenterAlerts() {
 const isAdmin = isWebAdminSession();
 const overdueInvs = isAdmin ? state.invoices.filter(i => i.status !== "PAID" && isInvoiceOverdue(i)) : [];
@@ -28108,15 +28480,126 @@ String(w.priority || "").toLowerCase() === "urgent";
 const lowChems = state.chemicals.filter(ch => Number(ch.quantity) <= Number(ch.reorderThreshold));
 const unsentReps = isAdmin ? state.reports.filter(r => !(Number(r.sentToCustomerTimestamp || 0) > 0)) : [];
 const chemAttnReps = getVisibleReportsForSession().filter(isReportChemistryAttention);
+const readSet = loadNotifReadSet();
+const prefs = loadNotifCategoryPrefs();
+const items = [];
+overdueInvs.forEach(inv => {
+  const id = `inv_${inv.id}`;
+  items.push({
+    id, category: "OVERDUE_INVOICE", priority: "URGENT", sevCls: "sev-danger",
+    title: `${inv.invoiceNumber} • ${inv.customerName}`,
+    subtitle: `${fmtMoney(inv.amount)} • Due ${fmtDate(inv.dueDate)}`,
+    ts: Number(inv.dueDate || inv.issueDate || 0),
+    isRead: readSet.has(id), enabled: prefs.OVERDUE_INVOICE !== false,
+    actionsHtml: `<button type="button" class="btn btn-sm sr-btn-gold" onclick="closeNotifDrawer(); window.__remindInvoice('${escJsAttr(inv.id)}')">Remind</button><button type="button" class="btn btn-sm btn-primary" onclick="window.__markInvoicePaid('${escJsAttr(inv.id)}')">Paid</button>`
+  });
+});
+urgentWos.forEach(wo => {
+  const id = `wo_urg_${wo.id}`;
+  items.push({
+    id, category: "REPAIR_DISPATCH", priority: "URGENT", sevCls: "sev-danger",
+    title: `URGENT: ${wo.category} • ${wo.customerName}`,
+    subtitle: `${wo.assignedTechnician || "Unassigned"} • ${wo.status || "OPEN"}`,
+    ts: Number(wo.lastModified || wo.createdAt || 0),
+    isRead: readSet.has(id), enabled: prefs.REPAIR_DISPATCH !== false,
+    actionsHtml: `<button type="button" class="btn btn-sm" onclick="closeNotifDrawer(); switchTab('workorders'); ${isAdmin ? `window.__editWorkOrder('${escJsAttr(wo.id)}')` : ""}">Open</button>`
+  });
+});
+readyWos.forEach(wo => {
+  const id = `wo_ready_${wo.id}`;
+  items.push({
+    id, category: "REPAIR_DISPATCH", priority: "HIGH", sevCls: "sev-ok",
+    title: `Ready to Bill: ${wo.category}`,
+    subtitle: `${wo.customerName} • ${fmtMoney(wo.estimate)}`,
+    ts: Number(wo.lastModified || wo.createdAt || 0),
+    isRead: readSet.has(id), enabled: prefs.REPAIR_DISPATCH !== false,
+    actionsHtml: `<button type="button" class="btn btn-sm btn-primary" onclick="closeNotifDrawer(); window.__billWorkOrder('${escJsAttr(wo.id)}')">Bill Now</button>`
+  });
+});
+lowChems.forEach(ch => {
+  const id = `chem_${ch.id}`;
+  const isEmpty = Number(ch.quantity) <= 0;
+  items.push({
+    id, category: "LOW_CHEMICAL", priority: isEmpty ? "URGENT" : "HIGH", sevCls: isEmpty ? "sev-danger" : "sev-warn",
+    title: ch.name,
+    subtitle: `${ch.quantity} ${ch.unit} left (min ${ch.reorderThreshold}) • ${ch.location || "Truck"}`,
+    ts: Number(ch.lastUpdated || ch.lastModified || 0),
+    isRead: readSet.has(id), enabled: prefs.LOW_CHEMICAL !== false,
+    actionsHtml: `<button type="button" class="btn btn-sm btn-cyan" onclick="window.__adjustChem('${escJsAttr(ch.id)}', 5)">+5 Restock</button>`
+  });
+});
+chemAttnReps.forEach(r => {
+  const id = `rep_chem_${r.id}`;
+  items.push({
+    id, category: "CHEM_ATTENTION", priority: "HIGH", sevCls: "sev-warn",
+    title: `Water Chemistry: ${r.customerName}`,
+    subtitle: `pH ${r.pH ?? "-"} • FC ${r.freeChlorine ?? "-"}`,
+    ts: Number(r.serviceTimestamp || 0),
+    isRead: readSet.has(id), enabled: prefs.CHEM_ATTENTION !== false,
+    actionsHtml: `<button type="button" class="btn btn-sm" onclick="closeNotifDrawer(); window.__previewReport('${escJsAttr(r.id)}')">Inspect</button>`
+  });
+});
+unsentReps.forEach(r => {
+  const id = `rep_unsent_${r.id}`;
+  items.push({
+    id, category: "UNSENT_REPORT", priority: "NORMAL", sevCls: "",
+    title: `Unsent Report: ${r.customerName}`,
+    subtitle: `${fmtDate(r.serviceTimestamp)} • ${r.technicianName || "Tech"}`,
+    ts: Number(r.serviceTimestamp || 0),
+    isRead: readSet.has(id), enabled: prefs.UNSENT_REPORT !== false,
+    actionsHtml: `<button type="button" class="btn btn-sm sr-btn-gold" onclick="closeNotifDrawer(); window.__previewReport('${escJsAttr(r.id)}')">Send</button>`
+  });
+});
+const prioOrd = { URGENT: 0, HIGH: 1, NORMAL: 2 };
+items.sort((a, b) => (a.isRead === b.isRead ? 0 : (a.isRead ? 1 : -1)) || (prioOrd[a.priority] - prioOrd[b.priority]) || ((b.ts || 0) - (a.ts || 0)));
+const enabledItems = items.filter(it => it.enabled);
+const unreadCount = enabledItems.filter(it => !it.isRead).length;
 const totalCount = overdueInvs.length + readyWos.length + urgentWos.length + lowChems.length + unsentReps.length + chemAttnReps.length;
-return { isAdmin, overdueInvs, readyWos, urgentWos, lowChems, unsentReps, chemAttnReps, totalCount };
+return { isAdmin, overdueInvs, readyWos, urgentWos, lowChems, unsentReps, chemAttnReps, items, enabledItems, unreadCount, totalCount, prefs };
 }
+window.__notifSetFilter = (f) => {
+  state.notifFilter = String(f || "ALL");
+  renderNotifDrawerBody();
+};
+window.__notifTogglePrefsPanel = () => {
+  state.notifPrefsOpen = !state.notifPrefsOpen;
+  renderNotifDrawerBody();
+};
+window.__notifToggleCategory = (catKey, checked) => {
+  const prefs = loadNotifCategoryPrefs();
+  prefs[catKey] = Boolean(checked);
+  saveNotifCategoryPrefs(prefs);
+  updateNotifBellBadge();
+  renderNotifDrawerBody();
+};
+window.__notifToggleRead = (id) => {
+  const readSet = loadNotifReadSet();
+  if (readSet.has(id)) readSet.delete(id);
+  else readSet.add(id);
+  saveNotifReadSet(readSet);
+  updateNotifBellBadge();
+  renderNotifDrawerBody();
+};
+window.__notifMarkAllRead = () => {
+  const a = buildActionCenterAlerts();
+  const readSet = loadNotifReadSet();
+  a.enabledItems.forEach(it => readSet.add(it.id));
+  saveNotifReadSet(readSet);
+  updateNotifBellBadge();
+  renderNotifDrawerBody();
+  toast("All visible notifications marked read.");
+};
+window.__notifClearReadMarks = () => {
+  saveNotifReadSet(new Set());
+  updateNotifBellBadge();
+  renderNotifDrawerBody();
+};
 function updateNotifBellBadge() {
 const badge = document.getElementById("notif-bell-badge");
 if (!badge) return;
-const { totalCount } = buildActionCenterAlerts();
-badge.textContent = totalCount > 99 ? "99+" : String(totalCount);
-badge.classList.toggle("all-clear", totalCount === 0);
+const { unreadCount } = buildActionCenterAlerts();
+badge.textContent = unreadCount > 99 ? "99+" : String(unreadCount);
+badge.classList.toggle("all-clear", unreadCount === 0);
 const drawerBackdrop = document.getElementById("notif-drawer-backdrop");
 if (drawerBackdrop && drawerBackdrop.classList.contains("open")) {
 renderNotifDrawerBody();
@@ -28126,99 +28609,72 @@ function renderNotifDrawerBody() {
 const body = document.getElementById("notif-drawer-body");
 if (!body) return;
 const a = buildActionCenterAlerts();
+const filter = String(state.notifFilter || "ALL");
+const filteredItems = a.enabledItems.filter(it => {
+  if (filter === "UNREAD") return !it.isRead;
+  if (filter === "URGENT" || filter === "HIGH" || filter === "NORMAL") return it.priority === filter;
+  return true;
+});
+const urgentCt = a.enabledItems.filter(it => it.priority === "URGENT").length;
+const highCt = a.enabledItems.filter(it => it.priority === "HIGH").length;
+const normalCt = a.enabledItems.filter(it => it.priority === "NORMAL").length;
 const chunks = [];
-if (a.overdueInvs.length) {
-chunks.push(`<div class="notif-section-title"><span>Overdue Invoices (${a.overdueInvs.length})</span><button type="button" class="btn btn-sm" onclick="closeNotifDrawer(); switchTab('invoices'); window.__setInvoiceAgingFilter('OVERDUE_1_30');">View All</button></div>`);
-a.overdueInvs.slice(0, 6).forEach(inv => {
 chunks.push(`
-<div class="notif-card sev-danger">
-<div style="min-width:0;">
-<div style="font-weight:800;font-size:13px;">${esc(inv.invoiceNumber)} &bull; ${esc(inv.customerName)}</div>
-<div class="kpi-sub">${fmtMoney(inv.amount)} &bull; Due ${fmtDate(inv.dueDate)}</div>
-</div>
-<div class="actions-row" style="flex-shrink:0;">
-<button type="button" class="btn btn-sm sr-btn-gold" onclick="closeNotifDrawer(); window.__remindInvoice('${escJsAttr(inv.id)}')">Remind</button>
-<button type="button" class="btn btn-sm btn-primary" onclick="window.__markInvoicePaid('${escJsAttr(inv.id)}')">Paid</button>
-</div>
-</div>
-          `);
-});
-}
-if (a.urgentWos.length || a.readyWos.length) {
-chunks.push(`<div class="notif-section-title"><span>Repair Dispatch (${a.urgentWos.length + a.readyWos.length})</span><button type="button" class="btn btn-sm" onclick="closeNotifDrawer(); switchTab('workorders');">Open Board</button></div>`);
-a.urgentWos.slice(0, 4).forEach(wo => {
-chunks.push(`
-<div class="notif-card sev-danger">
-<div style="min-width:0;">
-<div style="font-weight:800;font-size:13px;">URGENT: ${esc(wo.category)} &bull; ${esc(wo.customerName)}</div>
-<div class="kpi-sub">${esc(wo.assignedTechnician || "Unassigned")} &bull; ${esc(wo.status)}</div>
-</div>
-<button type="button" class="btn btn-sm" onclick="closeNotifDrawer(); switchTab('workorders'); ${a.isAdmin ? `window.__editWorkOrder('${escJsAttr(wo.id)}')` : ""}">Open</button>
-</div>
-          `);
-});
-a.readyWos.slice(0, 4).forEach(wo => {
-chunks.push(`
-<div class="notif-card sev-ok">
-<div style="min-width:0;">
-<div style="font-weight:800;font-size:13px;">Ready to Bill: ${esc(wo.category)}</div>
-<div class="kpi-sub">${esc(wo.customerName)} &bull; ${fmtMoney(wo.estimate)}</div>
-</div>
-<button type="button" class="btn btn-sm btn-primary" onclick="closeNotifDrawer(); window.__billWorkOrder('${escJsAttr(wo.id)}')">Bill Now</button>
-</div>
-          `);
-});
-}
-if (a.lowChems.length) {
-chunks.push(`<div class="notif-section-title"><span>Low Chemical Truck Stock (${a.lowChems.length})</span><button type="button" class="btn btn-sm" onclick="closeNotifDrawer(); window.__openChemReorderSheet();">Reorder Sheet</button></div>`);
-a.lowChems.slice(0, 5).forEach(ch => {
-chunks.push(`
-<div class="notif-card sev-warn">
-<div style="min-width:0;">
-<div style="font-weight:800;font-size:13px;">${esc(ch.name)}</div>
-<div class="kpi-sub">${ch.quantity} ${esc(ch.unit)} left (min ${ch.reorderThreshold}) &bull; ${esc(ch.location)}</div>
-</div>
-<button type="button" class="btn btn-sm btn-cyan" onclick="window.__adjustChem('${escJsAttr(ch.id)}', 5)">+5 Restock</button>
-</div>
-          `);
-});
-}
-if (a.unsentReps.length) {
-chunks.push(`<div class="notif-section-title"><span>Unsent Weekly Service Reports (${a.unsentReps.length})</span><button type="button" class="btn btn-sm" onclick="closeNotifDrawer(); window.__jumpToReportsFilter('READY');">View All</button></div>`);
-a.unsentReps.slice(0, 4).forEach(r => {
-chunks.push(`
-<div class="notif-card">
-<div style="min-width:0;">
-<div style="font-weight:800;font-size:13px;">${esc(r.customerName)}</div>
-<div class="kpi-sub">${fmtDate(r.serviceTimestamp)} &bull; ${esc(r.technicianName)}</div>
-</div>
-<button type="button" class="btn btn-sm sr-btn-gold" onclick="closeNotifDrawer(); window.__previewReport('${escJsAttr(r.id)}')">Send</button>
-</div>
-          `);
-});
-}
-if (a.chemAttnReps.length) {
-chunks.push(`<div class="notif-section-title"><span>Water Chemistry Attention (${a.chemAttnReps.length})</span><button type="button" class="btn btn-sm" onclick="closeNotifDrawer(); window.__jumpToReportsFilter('CHEM_ALERT');">Inspect</button></div>`);
-a.chemAttnReps.slice(0, 3).forEach(r => {
-chunks.push(`
-<div class="notif-card sev-warn">
-<div style="min-width:0;">
-<div style="font-weight:800;font-size:13px;">${esc(r.customerName)}</div>
-<div class="kpi-sub">pH ${r.pH ?? "-"} &bull; FC ${r.freeChlorine ?? "-"}</div>
-</div>
-<button type="button" class="btn btn-sm" onclick="closeNotifDrawer(); window.__previewReport('${escJsAttr(r.id)}')">Inspect</button>
-</div>
-          `);
-});
-}
-if (!chunks.length) {
-chunks.push(`
-<div style="text-align:center;padding:38px 18px;">
-<div style="font-size:34px;margin-bottom:8px;">&#10024;</div>
-<div style="font-size:16px;font-weight:800;margin-bottom:6px;">All Operations Sparkling Clear</div>
-<div class="kpi-sub">Zero overdue invoices, zero low-stock alerts, and all reports are up to date.</div>
-</div>
-        `);
+  <div class="notif-drawer-controls" style="margin:-14px -16px 2px;">
+    <div class="notif-filter-row" role="group" aria-label="Filter notifications by priority or read state">
+      <button type="button" class="notif-pill ${filter === "ALL" ? "active" : ""}" onclick="window.__notifSetFilter('ALL')">All (${a.enabledItems.length})</button>
+      <button type="button" class="notif-pill ${filter === "UNREAD" ? "active" : ""}" onclick="window.__notifSetFilter('UNREAD')">Unread (${a.unreadCount})</button>
+      <button type="button" class="notif-pill ${filter === "URGENT" ? "active" : ""}" onclick="window.__notifSetFilter('URGENT')">Urgent (${urgentCt})</button>
+      <button type="button" class="notif-pill ${filter === "HIGH" ? "active" : ""}" onclick="window.__notifSetFilter('HIGH')">High (${highCt})</button>
+      <button type="button" class="notif-pill ${filter === "NORMAL" ? "active" : ""}" onclick="window.__notifSetFilter('NORMAL')">Normal (${normalCt})</button>
+    </div>
+    <div class="notif-action-strip">
+      <button type="button" class="btn btn-xs" onclick="window.__notifTogglePrefsPanel()">${state.notifPrefsOpen ? "Hide Categories" : "Categories &amp; Prefs"}</button>
+      <div class="actions-row" style="gap:6px;">
+        <button type="button" class="btn btn-xs" onclick="window.__notifClearReadMarks()">Reset Read</button>
+        <button type="button" class="btn btn-xs btn-primary" onclick="window.__notifMarkAllRead()">Mark All Read</button>
+      </div>
+    </div>
+    ${state.notifPrefsOpen ? `
+      <div class="notif-prefs-panel">
+        ${NOTIF_CATEGORY_META.map(cm => `
+          <label class="notif-pref-row">
+            <span>${esc(cm.label)}</span>
+            <input type="checkbox" ${a.prefs[cm.key] !== false ? "checked" : ""} onchange="window.__notifToggleCategory('${escJsAttr(cm.key)}', this.checked)" />
+          </label>
+        `).join("")}
+      </div>
+    ` : ""}
+  </div>
+`);
+if (filteredItems.length) {
+  filteredItems.slice(0, 60).forEach(it => {
+    const prioCls = it.priority === "URGENT" ? "is-urgent" : it.priority === "HIGH" ? "is-high" : "is-normal";
+    chunks.push(`
+      <div class="notif-card ${it.sevCls} ${it.isRead ? "is-read" : "is-unread"}">
+        <div style="min-width:0;flex:1;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px;">
+            ${!it.isRead ? `<span class="notif-unread-dot" title="Unread"></span>` : ""}
+            <span class="notif-priority-tag ${prioCls}">${esc(it.priority)}</span>
+            <span style="font-weight:800;font-size:13px;overflow:hidden;text-overflow:ellipsis;">${esc(it.title)}</span>
+          </div>
+          <div class="kpi-sub">${esc(it.subtitle)}</div>
+        </div>
+        <div class="actions-row" style="flex-shrink:0;gap:5px;">
+          ${it.actionsHtml}
+          <button type="button" class="btn btn-xs" title="${it.isRead ? "Mark Unread" : "Mark Read"}" onclick="window.__notifToggleRead('${escJsAttr(it.id)}')">${it.isRead ? "Unread" : "&#10003;"}</button>
+        </div>
+      </div>
+    `);
+  });
+} else {
+  chunks.push(`
+    <div style="text-align:center;padding:34px 18px;">
+      <div style="font-size:34px;margin-bottom:8px;">&#10024;</div>
+      <div style="font-size:16px;font-weight:800;margin-bottom:6px;">${filter === "UNREAD" ? "All Caught Up" : "No Matching Alerts"}</div>
+      <div class="kpi-sub">${a.enabledItems.length === 0 ? "Zero active operational alerts or check Categories preferences." : "Try clearing the active filter or switching back to All."}</div>
+    </div>
+  `);
 }
 body.innerHTML = chunks.join("");
 }
