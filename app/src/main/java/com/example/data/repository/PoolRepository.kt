@@ -175,8 +175,57 @@ class PoolRepository(
     @Volatile
     private var lastObservedCloudInvoicesAtMs: Long = 0L
 
+    @Volatile
+    private var lastObservedCloudChemicalsCount: Int? = null
+
+    @Volatile
+    private var lastSuppressedCloudInvoicesCount: Int = 0
+
+    @Volatile
+    private var lastSuppressedCloudChemicalsCount: Int = 0
+
     fun getLastObservedCloudInvoicesTelemetry(): Pair<Int?, Long> =
         lastObservedCloudInvoicesCount to lastObservedCloudInvoicesAtMs
+
+    fun getLastObservedCloudChemicalsCount(): Int? = lastObservedCloudChemicalsCount
+
+    fun getLastSuppressedCloudCounts(): Pair<Int, Int> =
+        lastSuppressedCloudInvoicesCount to lastSuppressedCloudChemicalsCount
+
+    fun getPendingDeletesSummary(limit: Int = 5): List<String> =
+        BackupManager.getPendingCloudDeletes(context)
+            .take(limit.coerceAtLeast(0))
+            .map { (col, id) -> "$col:$id" }
+
+    private fun collectionDocPrefix(collectionName: String): String = when (collectionName.trim()) {
+        "invoices" -> "inv"
+        "chemicals" -> "chem"
+        "customers" -> "cust"
+        "service_reports", "reports" -> "rep"
+        "bodies_of_water" -> "bow"
+        "pool_equipment" -> "eq"
+        "technicians" -> "tech"
+        "route_stops" -> "stop"
+        "water_chemistry_readings" -> "chem"
+        else -> "doc"
+    }
+
+    suspend fun clearLocalTombstonesAndResync(
+        collections: Set<String> = emptySet(),
+        forcePushMissing: Boolean = false
+    ): Pair<Int, Boolean> {
+        val cleared = BackupManager.clearCollectionTombstones(context, collections)
+        if (collections.isEmpty() || "invoices" in collections) {
+            lastSuppressedCloudInvoicesCount = 0
+        }
+        if (collections.isEmpty() || "chemicals" in collections) {
+            lastSuppressedCloudChemicalsCount = 0
+        }
+        updatePendingSyncCount()
+        val synced = syncPendingDataNow(forcePushMissing = forcePushMissing)
+        updatePendingSyncCount()
+        return cleared to synced
+    }
 
     private suspend fun fetchCollectionAuthoritative(
         ref: com.google.firebase.firestore.CollectionReference
@@ -6093,11 +6142,15 @@ class PoolRepository(
                 val pendingDeletes = BackupManager.getPendingCloudDeletes(context)
                 for ((colName, rawId) in pendingDeletes) {
                     runSyncItem("pending_deletes", rawId, OperationType.DELETE) {
-                        val safeId = safeFirestoreId(rawId, "doc")
+                        val safeId = safeFirestoreId(rawId, collectionDocPrefix(colName))
                         val colRef = operationalCollectionRef(uid, colName)
                         colRef.document(safeId).delete().awaitResult()
                         if (safeId != rawId && rawId.isNotBlank()) {
                             colRef.document(rawId).delete().awaitResult()
+                        }
+                        val fallbackDocId = safeFirestoreId(rawId, "doc")
+                        if (fallbackDocId != safeId && fallbackDocId != rawId) {
+                            runCatching { colRef.document(fallbackDocId).delete().awaitResult() }
                         }
                         mirrorCollectionRefIfDualWrite(uid, colName)?.let { mirror ->
                             runCatching { mirror.document(safeId).delete().awaitResult() }
@@ -6758,6 +6811,7 @@ class PoolRepository(
                 val remoteById = mutableMapOf<String, Invoice>()
                 val remoteIds = mutableSetOf<String>()
                 var anyPushFailure = false
+                var suppressedInvCount = 0
                 for (doc in remoteInvSnap.documents) {
                     val inv = parseInvoiceDoc(doc)
                     remoteIds.add(inv.id)
@@ -6765,7 +6819,10 @@ class PoolRepository(
                     remoteById[inv.id] = inv
                     remoteById[doc.id] = inv
                     val delTs = BackupManager.getDeletedTimestamp(context, "invoices", inv.id)
-                    if (SyncTimestampPolicy.isDeletedByTombstone(delTs, inv.lastModified)) continue
+                    if (SyncTimestampPolicy.isDeletedByTombstone(delTs, inv.lastModified)) {
+                        suppressedInvCount++
+                        continue
+                    }
                     val existing = invoiceDao.getInvoiceById(inv.id)
                     if (!shouldApplyRemoteInvoice(existing, inv, fromCache = fromCache)) {
                         continue
@@ -6838,6 +6895,7 @@ class PoolRepository(
                     }
                     lastObservedCloudInvoicesCount = remoteInvSnap.size()
                     lastObservedCloudInvoicesAtMs = System.currentTimeMillis()
+                    lastSuppressedCloudInvoicesCount = suppressedInvCount
                 }
                 deduplicateDuplicateInvoices(awaitCloud = true)
             }
@@ -6845,16 +6903,23 @@ class PoolRepository(
             runSyncStep("chemicals", OperationType.WRITE) {
                 val remoteChemSnap = fetchCollectionAuthoritative(operationalCollectionRef(uid, "chemicals"))
                 val fromCache = remoteChemSnap.metadata.isFromCache
+                if (!fromCache) {
+                    lastObservedCloudChemicalsCount = remoteChemSnap.size()
+                }
                 val prevConfirmed = BackupManager.getConfirmedCloudIds(context, uid, "chemicals")
                 val remoteChemMap = remoteChemSnap.documents.associateBy { it.getString("id") ?: it.id }
                 val remoteIds = mutableSetOf<String>()
                 var anyPushFailure = false
+                var suppressedChemCount = 0
                 for (doc in remoteChemSnap.documents) {
                     val id = doc.getString("id") ?: doc.id
                     remoteIds.add(id)
                     remoteIds.add(doc.id)
                     val remoteModified = maxOf(doc.getLong("lastRestocked") ?: 0L, doc.getLong("lastModified") ?: 0L)
-                    if (SyncTimestampPolicy.isDeletedByTombstone(BackupManager.getDeletedTimestamp(context, "chemicals", id), remoteModified)) continue
+                    if (SyncTimestampPolicy.isDeletedByTombstone(BackupManager.getDeletedTimestamp(context, "chemicals", id), remoteModified)) {
+                        suppressedChemCount++
+                        continue
+                    }
                     val existing = chemicalDao.getChemicalById(id)
                     val isDirty = BackupManager.isEntityCloudDirty(context, "chemicals", id)
                     if (!SyncTimestampPolicy.shouldAdoptIncoming(
@@ -6927,6 +6992,7 @@ class PoolRepository(
                     }
                 }
                 if (!fromCache) {
+                    lastSuppressedCloudChemicalsCount = suppressedChemCount
                     if (!anyPushFailure) {
                         BackupManager.replaceCloudConfirmedIds(context, uid, "chemicals", remoteIds)
                     } else if (remoteIds.isNotEmpty()) {
@@ -8130,6 +8196,7 @@ class PoolRepository(
                         val remoteById = mutableMapOf<String, Invoice>()
                         val existingById = invoiceDao.getAllInvoicesDirect().associateBy { it.id }
                         val toUpsert = mutableListOf<Invoice>()
+                        var suppressedInvListenerCount = 0
                         for (doc in snap.documents) {
                             val inv = parseInvoiceDoc(doc)
                             remoteIds.add(inv.id)
@@ -8137,7 +8204,10 @@ class PoolRepository(
                             remoteById[inv.id] = inv
                             remoteById[doc.id] = inv
                             val delTs = BackupManager.getDeletedTimestamp(context, "invoices", inv.id)
-                            if (SyncTimestampPolicy.isDeletedByTombstone(delTs, inv.lastModified)) continue
+                            if (SyncTimestampPolicy.isDeletedByTombstone(delTs, inv.lastModified)) {
+                                suppressedInvListenerCount++
+                                continue
+                            }
                             val existing = existingById[inv.id]
                             if (!shouldApplyRemoteInvoice(existing, inv, fromCache = fromCache)) continue
                             toUpsert += inv.copy(
@@ -8153,6 +8223,7 @@ class PoolRepository(
                         if (isAuthoritativeSnapshot) {
                             lastObservedCloudInvoicesCount = snap.size()
                             lastObservedCloudInvoicesAtMs = System.currentTimeMillis()
+                            lastSuppressedCloudInvoicesCount = suppressedInvListenerCount
                             val remoteWasEmpty = remoteIds.isEmpty()
                             val pushOps = mutableListOf<com.example.util.DatabaseScalingHelper.FirestoreBatchOp>()
                             val pushTargets = mutableListOf<Invoice>()
@@ -8586,6 +8657,7 @@ class PoolRepository(
                         val remoteIds = mutableSetOf<String>()
                         val remoteTsById = mutableMapOf<String, Long>()
                         var anyPushFailure = false
+                        var suppressedChemListenerCount = 0
                         for (doc in snap.documents) {
                             val id = doc.getString("id") ?: doc.id
                             remoteIds.add(id)
@@ -8593,6 +8665,13 @@ class PoolRepository(
                             val remoteMod = maxOf(doc.getLong("lastRestocked") ?: 0L, doc.getLong("lastModified") ?: 0L)
                             remoteTsById[id] = remoteMod
                             remoteTsById[doc.id] = remoteMod
+                            if (SyncTimestampPolicy.isDeletedByTombstone(BackupManager.getDeletedTimestamp(context, "chemicals", id), remoteMod)) {
+                                suppressedChemListenerCount++
+                            }
+                        }
+                        if (isAuthoritativeSnapshot) {
+                            lastObservedCloudChemicalsCount = snap.size()
+                            lastSuppressedCloudChemicalsCount = suppressedChemListenerCount
                         }
                         for (change in snap.documentChanges) {
                             val doc = change.document

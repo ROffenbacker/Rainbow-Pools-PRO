@@ -284,6 +284,55 @@ object BackupManager {
             .getLong(tombstoneKey(canonicalCol, cleanId), 0L)
     }
 
+    fun countTombstones(context: Context, collection: String): Int {
+        val canonicalCol = if (collection == "reports") "service_reports" else collection.trim()
+        val prefix = "del_${canonicalCol}_"
+        val prefs = context.getSharedPreferences(TOMBSTONE_PREFS, Context.MODE_PRIVATE)
+        return prefs.all.entries.count { (k, v) -> k.startsWith(prefix) && v is Long && v > 0L }
+    }
+
+    fun clearCollectionTombstones(context: Context, collections: Set<String> = emptySet()): Int {
+        val canonicalTargets = collections
+            .map { col -> if (col == "reports") "service_reports" else col.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        val clearAll = canonicalTargets.isEmpty()
+        val prefs = context.getSharedPreferences(TOMBSTONE_PREFS, Context.MODE_PRIVATE)
+        val editor = prefs.edit()
+        var removed = 0
+        for ((k, v) in prefs.all) {
+            if (!k.startsWith("del_") || v !is Long || v <= 0L) continue
+            val matches = if (clearAll) {
+                true
+            } else {
+                canonicalTargets.any { col -> k.startsWith("del_${col}_") }
+            }
+            if (matches) {
+                editor.remove(k)
+                removed++
+            }
+        }
+        val existingPending = prefs.getStringSet(KEY_PENDING_CLOUD_DELETES, emptySet()) ?: emptySet()
+        val keptPending = if (clearAll) {
+            removed = maxOf(removed, existingPending.size)
+            mutableSetOf()
+        } else {
+            existingPending.filterTo(mutableSetOf()) { entry ->
+                val col = entry.substringBefore('|', "")
+                if (col in canonicalTargets) {
+                    removed++
+                    false
+                } else {
+                    true
+                }
+            }
+        }
+        editor.putStringSet(KEY_PENDING_CLOUD_DELETES, keptPending)
+        editor.putLong(KEY_SERVER_REVISION, maxOf(System.currentTimeMillis(), prefs.getLong(KEY_SERVER_REVISION, 0L) + 1L))
+        editor.commit()
+        return removed
+    }
+
     fun getRecentDeletedIds(context: Context, collection: String, limit: Int = 200): List<String> {
         val canonicalCol = if (collection == "reports") "service_reports" else collection.trim()
         val prefix = "del_${canonicalCol}_"

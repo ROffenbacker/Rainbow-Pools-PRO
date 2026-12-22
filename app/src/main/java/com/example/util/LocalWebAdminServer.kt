@@ -1088,6 +1088,10 @@ class LocalWebAdminServer(
                     val syncSnapshot = repository.syncInfo.value
                     val autoCloudSyncEnabled = companyPrefs.getBoolean("auto_cloud_sync_on_change", true)
                     val (cloudInvCount, cloudInvAt) = repository.getLastObservedCloudInvoicesTelemetry()
+                    val cloudChemCount = repository.getLastObservedCloudChemicalsCount()
+                    val (suppressedInv, suppressedChem) = repository.getLastSuppressedCloudCounts()
+                    val pendingDeletesPreview = if (callerIsAdmin) repository.getPendingDeletesSummary(5) else emptyList()
+                    val pendingDeletesCount = if (callerIsAdmin) BackupManager.getPendingCloudDeletes(context).size else 0
                     val entityCounts = if (callerIsAdmin) {
                         runCatching {
                             runBlocking {
@@ -1102,10 +1106,15 @@ class LocalWebAdminServer(
                                     "bodiesOfWaterCount" to database.bodyOfWaterDao().getAllBodiesDirect().size,
                                     "poolEquipmentCount" to database.poolEquipmentDao().getAllEquipmentDirect().size,
                                     "chemicalsCount" to database.chemicalDao().getAllChemicalsList().size,
+                                    "lastCloudChemicalsCount" to (cloudChemCount ?: -1),
                                     "invoicesCount" to activeInvoices,
                                     "cloudConfirmedInvoicesCount" to repository.countConfirmedLocalInvoices(fbUser?.uid),
                                     "lastCloudInvoicesCount" to (cloudInvCount ?: -1),
                                     "lastCloudInvoicesAt" to cloudInvAt,
+                                    "suppressedInvoicesCount" to suppressedInv,
+                                    "suppressedChemicalsCount" to suppressedChem,
+                                    "phonePendingDeletesCount" to pendingDeletesCount,
+                                    "phonePendingDeletesPreview" to org.json.JSONArray(pendingDeletesPreview),
                                     "reportsCount" to database.serviceReportDao().getAllReportsDirect().size,
                                     "techsCount" to database.technicianDao().getAllTechniciansDirect().size,
                                     "routeStopsCount" to database.routeStopDao().getAllStopsDirect().size
@@ -1479,6 +1488,15 @@ class LocalWebAdminServer(
                         if (reqBytes.isNotEmpty()) JSONObject(String(reqBytes, StandardCharsets.UTF_8)) else JSONObject()
                     }.getOrDefault(JSONObject())
                     val forcePushMissing = reqJson.optBoolean("forcePushMissing", false)
+                    val clearTombstones = callerIsAdmin && reqJson.optBoolean("clearTombstones", false)
+                    val requestedCollections = buildSet {
+                        val arr = reqJson.optJSONArray("collections")
+                        if (arr != null) {
+                            for (i in 0 until arr.length()) {
+                                arr.optString(i, "").trim().takeIf { it.isNotEmpty() }?.let { add(it) }
+                            }
+                        }
+                    }
                     val fbUser = runCatching {
                         if (com.google.firebase.FirebaseApp.getApps(context).isNotEmpty()) {
                             com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
@@ -1496,11 +1514,21 @@ class LocalWebAdminServer(
                             isTls
                         )
                     } else {
+                        var clearedTombstonesCount = 0
                         val (woOk, syncOk) = synchronized(syncLock) {
                             val result = runCatching {
                                 runBlocking {
                                     val wo = repository.syncWorkOrdersWithCloudAndLocal()
-                                    val main = repository.syncPendingDataNow(forcePushMissing = forcePushMissing)
+                                    val main = if (clearTombstones) {
+                                        val (cleared, ok) = repository.clearLocalTombstonesAndResync(
+                                            collections = requestedCollections,
+                                            forcePushMissing = forcePushMissing
+                                        )
+                                        clearedTombstonesCount = cleared
+                                        ok
+                                    } else {
+                                        repository.syncPendingDataNow(forcePushMissing = forcePushMissing)
+                                    }
                                     wo to main
                                 }
                             }.getOrElse { false to false }
@@ -1511,6 +1539,10 @@ class LocalWebAdminServer(
                         val syncedFully = syncOk && snap.pendingCount == 0
                         val confirmedTs = snap.lastSyncTimestamp
                         val (cloudInvCount, cloudInvAt) = repository.getLastObservedCloudInvoicesTelemetry()
+                        val cloudChemCount = repository.getLastObservedCloudChemicalsCount()
+                        val (suppressedInv, suppressedChem) = repository.getLastSuppressedCloudCounts()
+                        val pendingDeletesPreview = if (callerIsAdmin) repository.getPendingDeletesSummary(5) else emptyList()
+                        val pendingDeletesCount = if (callerIsAdmin) BackupManager.getPendingCloudDeletes(context).size else 0
                         val entityCounts = if (callerIsAdmin) {
                             runCatching {
                                 runBlocking {
@@ -1525,10 +1557,16 @@ class LocalWebAdminServer(
                                         "bodiesOfWaterCount" to database.bodyOfWaterDao().getAllBodiesDirect().size,
                                         "poolEquipmentCount" to database.poolEquipmentDao().getAllEquipmentDirect().size,
                                         "chemicalsCount" to database.chemicalDao().getAllChemicalsList().size,
+                                        "lastCloudChemicalsCount" to (cloudChemCount ?: -1),
                                         "invoicesCount" to activeInvoices,
                                         "cloudConfirmedInvoicesCount" to repository.countConfirmedLocalInvoices(fbUser.uid),
                                         "lastCloudInvoicesCount" to (cloudInvCount ?: -1),
                                         "lastCloudInvoicesAt" to cloudInvAt,
+                                        "suppressedInvoicesCount" to suppressedInv,
+                                        "suppressedChemicalsCount" to suppressedChem,
+                                        "phonePendingDeletesCount" to pendingDeletesCount,
+                                        "phonePendingDeletesPreview" to org.json.JSONArray(pendingDeletesPreview),
+                                        "clearedTombstonesCount" to clearedTombstonesCount,
                                         "reportsCount" to database.serviceReportDao().getAllReportsDirect().size,
                                         "techsCount" to database.technicianDao().getAllTechniciansDirect().size,
                                         "routeStopsCount" to database.routeStopDao().getAllStopsDirect().size,
@@ -1541,7 +1579,11 @@ class LocalWebAdminServer(
                         _state.value = _state.value.copy(
                             lastSyncTimestamp = if (syncedFully && confirmedTs > 0L) confirmedTs else _state.value.lastSyncTimestamp,
                             lastSyncMessage = if (syncedFully) {
-                                "Synced phone & desktop data with Firebase Cloud (${fbUser.email ?: "signed in"})."
+                                if (clearedTombstonesCount > 0) {
+                                    "Cleared $clearedTombstonesCount stale delete filter(s) and synced with Firebase Cloud."
+                                } else {
+                                    "Synced phone & desktop data with Firebase Cloud (${fbUser.email ?: "signed in"})."
+                                }
                             } else {
                                 snap.message.ifBlank { "Cloud sync partial warning — check connection or pending items." }
                             }

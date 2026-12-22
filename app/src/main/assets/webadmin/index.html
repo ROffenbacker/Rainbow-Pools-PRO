@@ -105,6 +105,14 @@ html[data-theme="dark"] .offline-idb-banner {background: linear-gradient(90deg, 
 .offline-idb-actions {display: flex;align-items: center;gap: 8px;flex-wrap: wrap;max-width: 100%;flex-shrink: 0;}
 .offline-idb-icon-box {width: 28px;height: 28px;border-radius: 8px;background: rgba(217, 119, 6, 0.16);border: 1px solid rgba(217, 119, 6, 0.35);color: #b45309;display: flex;align-items: center;justify-content: center;flex-shrink: 0;}
 html[data-theme="dark"] .offline-idb-icon-box {background: rgba(251, 191, 36, 0.18);border-color: rgba(251, 191, 36, 0.45);color: #fde68a;}
+.sync-parity-banner {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:12px;background:#fffbeb;border:1px solid #f59e0b;color:#78350f;font-size:12.5px;box-shadow:0 2px 10px rgba(245,158,11,0.12);}
+.sync-parity-banner-title {font-weight:800;color:#92400e;}
+.sync-parity-banner-meta {margin-top:3px;color:#451a03;font-size:11.5px;line-height:1.45;}
+.sync-parity-banner-meta strong {color:#1c1917;}
+html[data-theme="dark"] .sync-parity-banner {background:rgba(245,158,11,0.14);border-color:rgba(251,191,36,0.45);color:#fef3c7;box-shadow:none;}
+html[data-theme="dark"] .sync-parity-banner-title {color:#fbbf24;}
+html[data-theme="dark"] .sync-parity-banner-meta {color:#e2e8f0;}
+html[data-theme="dark"] .sync-parity-banner-meta strong {color:#ffffff;}
 .offline-idb-title {font-size: 12px;font-weight: 800;letter-spacing: 0.01em;display: flex;align-items: center;gap: 6px;flex-wrap: wrap;}
 .offline-idb-sub {font-size: 11px;opacity: 0.9;margin-top: 2px;line-height: 1.35;}
 @media (max-width: 780px) {.offline-idb-banner {padding: 8px 10px;gap: 6px;}
@@ -5254,7 +5262,42 @@ ${bodyHtml}
       state.recentlyDeleted = {};
       saveDeletedQueue();
       saveDeletedTimestamps();
+      let clearedPhoneCount = 0;
+      let phoneResyncOk = false;
       if (state.localServer) {
+        if (state.phoneCloud?.signedIn && isWebAdminSession()) {
+          try {
+            const res = await fetch("./api/cloud/sync-now", {
+              method: "POST",
+              headers: localApiHeaders({ "Content-Type": "application/json" }),
+              body: JSON.stringify({ clearTombstones: true, forcePushMissing: false })
+            });
+            const data = await res.json().catch(() => null);
+            if (res.ok && data && data.ok) {
+              clearedPhoneCount = Number(data.clearedTombstonesCount || 0);
+              phoneResyncOk = Boolean(data.synced);
+              state.phoneCloud = {
+                ...(state.phoneCloud || {}),
+                pendingCount: Number(data.phonePendingSyncCount || 0),
+                isSyncing: Boolean(data.phoneIsSyncing),
+                message: String(data.phoneCloudMessage || ""),
+                confirmedInvoicesCount: (typeof data.cloudConfirmedInvoicesCount === "number")
+                  ? data.cloudConfirmedInvoicesCount
+                  : (state.phoneCloud?.confirmedInvoicesCount ?? null),
+                lastCloudInvoicesCount: (typeof data.lastCloudInvoicesCount === "number" && data.lastCloudInvoicesCount >= 0)
+                  ? data.lastCloudInvoicesCount
+                  : (state.phoneCloud?.lastCloudInvoicesCount ?? null),
+                lastCloudChemicalsCount: (typeof data.lastCloudChemicalsCount === "number" && data.lastCloudChemicalsCount >= 0)
+                  ? data.lastCloudChemicalsCount
+                  : (state.phoneCloud?.lastCloudChemicalsCount ?? null),
+                suppressedInvoicesCount: Number(data.suppressedInvoicesCount || 0),
+                suppressedChemicalsCount: Number(data.suppressedChemicalsCount || 0),
+                pendingDeletesCount: Number(data.phonePendingDeletesCount || 0),
+                pendingDeletesPreview: Array.isArray(data.phonePendingDeletesPreview) ? data.phonePendingDeletesPreview : []
+              };
+            }
+          } catch {}
+        }
         await pullFromPhoneServer(false).catch(() => {});
       }
       if (state.user && db) {
@@ -5262,7 +5305,11 @@ ${bodyHtml}
         await syncWorkOrdersFromCloud(false).catch(() => {});
       }
       renderAll();
-      toast("Cleared local delete filters & refreshed live cloud records.");
+      toast(
+        clearedPhoneCount > 0
+          ? `Cleared ${clearedPhoneCount} phone delete filter(s) & restored live Firestore records.`
+          : (phoneResyncOk ? "Cleared delete filters & verified live cloud parity." : "Cleared local delete filters & refreshed live cloud records.")
+      );
     }
 
     function readTokenFromUrlFragment() {
@@ -5321,6 +5368,12 @@ ${bodyHtml}
         const nextCloudInv = (typeof info.lastCloudInvoicesCount === "number" && info.lastCloudInvoicesCount >= 0)
           ? info.lastCloudInvoicesCount
           : null;
+        const nextCloudChem = (typeof info.lastCloudChemicalsCount === "number" && info.lastCloudChemicalsCount >= 0)
+          ? info.lastCloudChemicalsCount
+          : null;
+        const prevCloudChem = state.phoneCloud?.lastCloudChemicalsCount ?? null;
+        const prevSuppInv = Number(state.phoneCloud?.suppressedInvoicesCount || 0);
+        const nextSuppInv = Number(info.suppressedInvoicesCount || 0);
         state.phoneCloud = {
           signedIn: Boolean(info.phoneCloudSignedIn),
           email: String(info.phoneCloudEmail || ""),
@@ -5333,13 +5386,18 @@ ${bodyHtml}
           autoSyncEnabled: info.autoCloudSyncEnabled !== false,
           confirmedInvoicesCount: nextConfirmedInv,
           lastCloudInvoicesCount: nextCloudInv,
-          lastCloudInvoicesAt: Number(info.lastCloudInvoicesAt || 0)
+          lastCloudInvoicesAt: Number(info.lastCloudInvoicesAt || 0),
+          lastCloudChemicalsCount: nextCloudChem,
+          suppressedInvoicesCount: nextSuppInv,
+          suppressedChemicalsCount: Number(info.suppressedChemicalsCount || 0),
+          pendingDeletesCount: Number(info.phonePendingDeletesCount || 0),
+          pendingDeletesPreview: Array.isArray(info.phonePendingDeletesPreview) ? info.phonePendingDeletesPreview : []
         };
         if (phoneSyncTs > (Number(state.lastCloudSyncAt) || 0)) {
           state.lastCloudSyncAt = phoneSyncTs;
         }
         if (state.activeTab === "dashboard" && typeof renderDashboard === "function" &&
-            (prevConfirmedInv !== nextConfirmedInv || prevCloudInv !== nextCloudInv)) {
+            (prevConfirmedInv !== nextConfirmedInv || prevCloudInv !== nextCloudInv || prevCloudChem !== nextCloudChem || prevSuppInv !== nextSuppInv)) {
           renderDashboard();
         }
       }
@@ -10376,12 +10434,15 @@ ${bodyHtml}
               "default"
             );
           } else if (!state.user && phoneCloudActive && (phonePendingCloud > 0 || phoneCloudWarn)) {
+            const pendPreview = Array.isArray(state.phoneCloud?.pendingDeletesPreview) && state.phoneCloud.pendingDeletesPreview.length
+              ? ` • Pending deletes: ${state.phoneCloud.pendingDeletesPreview.join(", ")}`
+              : "";
             setSyncBadge(
               "badge badge-warn",
               phonePendingCloud > 0
                 ? `Phone Synced • ${phonePendingCloud} Cloud Pending (Tap)`
                 : "Phone Synced • Cloud Warning (Tap)",
-              phoneCloudMsg || "Some phone records still need to finish uploading to Firestore — click to retry sync",
+              (phoneCloudMsg || "Some phone records still need to finish uploading to Firestore — click to retry sync") + pendPreview,
               "pointer"
             );
           } else {
@@ -10733,7 +10794,8 @@ ${bodyHtml}
       const dashParityEl = document.getElementById("dashboard-sync-parity-alert");
       if (dashParityEl) {
         const invMeta = state.cloudCollectionMeta?.invoices || null;
-        const hiddenInvByDel = Number(invMeta?.hiddenByDeleteCount || 0);
+        const hiddenInvByDel = Number(invMeta?.hiddenByDeleteCount || 0) + Number(state.phoneCloud?.suppressedInvoicesCount || 0);
+        const hiddenChemByDel = Number(state.cloudCollectionMeta?.chemicals?.hiddenByDeleteCount || 0) + Number(state.phoneCloud?.suppressedChemicalsCount || 0);
         const cloudServerInvCount = (invMeta && invMeta.fromServer && Number.isFinite(invMeta.count))
           ? Number(invMeta.count)
           : null;
@@ -10743,37 +10805,47 @@ ${bodyHtml}
         const phoneObservedCloudInvCount = (typeof state.phoneCloud?.lastCloudInvoicesCount === "number" && state.phoneCloud.lastCloudInvoicesCount >= 0)
           ? state.phoneCloud.lastCloudInvoicesCount
           : null;
+        const phoneObservedCloudChemCount = (typeof state.phoneCloud?.lastCloudChemicalsCount === "number" && state.phoneCloud.lastCloudChemicalsCount >= 0)
+          ? state.phoneCloud.lastCloudChemicalsCount
+          : null;
         const effectivePhoneCloudInv = phoneObservedCloudInvCount ?? phoneConfirmedInvCount;
         const browserInvCount = state.invoices.length;
+        const browserChemCount = state.chemicals.length;
         const hasCloudServerMismatch = cloudServerInvCount !== null && cloudServerInvCount !== browserInvCount;
         const hasPhoneRelayMismatch = Boolean(state.localServer && state.phoneCloud?.signedIn && (
           (phoneObservedCloudInvCount !== null && phoneObservedCloudInvCount !== browserInvCount) ||
           (phoneConfirmedInvCount !== null && phoneConfirmedInvCount !== browserInvCount)
         ));
-        if (hiddenInvByDel > 0 || hasCloudServerMismatch || hasPhoneRelayMismatch) {
+        const hasPhoneChemMismatch = Boolean(state.localServer && state.phoneCloud?.signedIn &&
+          phoneObservedCloudChemCount !== null && phoneObservedCloudChemCount !== browserChemCount);
+        const pendingDeletesPreview = Array.isArray(state.phoneCloud?.pendingDeletesPreview) ? state.phoneCloud.pendingDeletesPreview : [];
+        if (hiddenInvByDel > 0 || hiddenChemByDel > 0 || hasCloudServerMismatch || hasPhoneRelayMismatch || hasPhoneChemMismatch) {
           const cloudCountLabel = cloudServerInvCount !== null
             ? String(cloudServerInvCount)
             : (effectivePhoneCloudInv !== null ? String(effectivePhoneCloudInv) : "—");
           const phoneConfirmedLabel = phoneConfirmedInvCount !== null ? String(phoneConfirmedInvCount) : "—";
-          const reasonText = hiddenInvByDel > 0
-            ? `${hiddenInvByDel} cloud invoice(s) are currently suppressed by a local browser delete filter.`
-            : (hasPhoneRelayMismatch
-              ? `Phone invoice count (${browserInvCount}) differs from Firestore Cloud (${cloudCountLabel}).`
-              : `Browser invoice count (${browserInvCount}) differs from Cloud Server (${cloudCountLabel}).`);
+          const parts = [];
+          if (hiddenInvByDel > 0) parts.push(`${hiddenInvByDel} cloud invoice(s) hidden by delete filter`);
+          else if (hasPhoneRelayMismatch) parts.push(`Phone invoices (${browserInvCount}) differ from Firestore Cloud (${cloudCountLabel})`);
+          else if (hasCloudServerMismatch) parts.push(`Browser invoices (${browserInvCount}) differ from Cloud Server (${cloudCountLabel})`);
+          if (hasPhoneChemMismatch) parts.push(`Phone chemicals (${browserChemCount}) differ from Firestore Cloud (${phoneObservedCloudChemCount})`);
+          const reasonText = parts.join(" • ") || "Local and cloud record counts differ.";
           dashParityEl.classList.remove("hidden");
           setHtmlIfChanged(dashParityEl, `
-            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;border-radius:12px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.42);font-size:12.5px;">
+            <div class="sync-parity-banner">
               <div>
-                <div style="font-weight:800;color:#fbbf24;">&#9888; Invoice Sync Parity Notice — ${esc(reasonText)}</div>
-                <div style="margin-top:3px;color:var(--slate-300);font-size:11.5px;">
-                  This Browser: <strong>${browserInvCount}</strong> &bull;
+                <div class="sync-parity-banner-title">&#9888; Sync Parity Notice — ${esc(reasonText)}</div>
+                <div class="sync-parity-banner-meta">
+                  Invoices — Phone/Browser: <strong>${browserInvCount}</strong> &bull;
                   Cloud Server: <strong>${esc(cloudCountLabel)}</strong> &bull;
                   Hidden by Delete Filter: <strong>${hiddenInvByDel}</strong> &bull;
                   Phone Confirmed: <strong>${esc(phoneConfirmedLabel)}</strong>
+                  ${phoneObservedCloudChemCount !== null ? `<br/>Chemicals — Phone/Browser: <strong>${browserChemCount}</strong> &bull; Cloud Server: <strong>${phoneObservedCloudChemCount}</strong> &bull; Hidden by Delete Filter: <strong>${hiddenChemByDel}</strong>` : ""}
+                  ${pendingDeletesPreview.length ? `<br/>Queued Phone Deletes: <strong>${esc(pendingDeletesPreview.join(", "))}</strong>` : ""}
                 </div>
               </div>
               <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-                <button type="button" class="btn btn-xs btn-primary" onclick="clearStaleLocalDeleteFiltersAndResync()">Clear Delete Filters &amp; Refresh Cloud</button>
+                <button type="button" class="btn btn-xs btn-primary" onclick="clearStaleLocalDeleteFiltersAndResync()">Restore Cloud Records &amp; Resync</button>
                 ${state.localServer ? `<button type="button" class="btn btn-xs btn-cyan" onclick="triggerPhoneCloudSyncNow(true)">Sync Phone &harr; Cloud Now</button>` : ""}
               </div>
             </div>
@@ -27736,7 +27808,14 @@ confirmedInvoicesCount: (typeof data.cloudConfirmedInvoicesCount === "number")
 lastCloudInvoicesCount: (typeof data.lastCloudInvoicesCount === "number" && data.lastCloudInvoicesCount >= 0)
   ? data.lastCloudInvoicesCount
   : (state.phoneCloud?.lastCloudInvoicesCount ?? null),
-lastCloudInvoicesAt: Number(data.lastCloudInvoicesAt || state.phoneCloud?.lastCloudInvoicesAt || 0)
+lastCloudInvoicesAt: Number(data.lastCloudInvoicesAt || state.phoneCloud?.lastCloudInvoicesAt || 0),
+lastCloudChemicalsCount: (typeof data.lastCloudChemicalsCount === "number" && data.lastCloudChemicalsCount >= 0)
+  ? data.lastCloudChemicalsCount
+  : (state.phoneCloud?.lastCloudChemicalsCount ?? null),
+suppressedInvoicesCount: Number(data.suppressedInvoicesCount || 0),
+suppressedChemicalsCount: Number(data.suppressedChemicalsCount || 0),
+pendingDeletesCount: Number(data.phonePendingDeletesCount || 0),
+pendingDeletesPreview: Array.isArray(data.phonePendingDeletesPreview) ? data.phonePendingDeletesPreview : []
 };
 if (syncedTs > 0 && !hasWarning) {
 state.lastCloudSyncAt = Math.max(Number(state.lastCloudSyncAt) || 0, syncedTs);
