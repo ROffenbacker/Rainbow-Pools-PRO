@@ -258,7 +258,10 @@ fun StormManagementTab(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     allDays.forEach { day ->
                         val selected = day in targetDays
                         FilterChip(
@@ -429,7 +432,10 @@ fun StormManagementTab(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
                                     aff.riskTags.forEach { tag ->
                                         Surface(
                                             shape = RoundedCornerShape(6.dp),
@@ -461,7 +467,10 @@ fun StormManagementTab(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold
                     )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         allDays.forEach { day ->
                             FilterChip(
                                 selected = rescheduleToDay == day,
@@ -502,7 +511,10 @@ fun StormManagementTab(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Emergency Customer Broadcast", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold)
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     listOf("PRE_STORM" to "Prep Advisory", "SUSPENDED" to "Route Shift", "RECOVERY" to "Recovery ETA").forEach { (key, lbl) ->
                         FilterChip(
                             selected = advisoryTemplate == key,

@@ -19,3 +19,6 @@ local.properties
 .env
 debug.keystore
 *-debug.log
+netlify-dist/
+functions/node_modules/
+functions/lib/

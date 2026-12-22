@@ -44,7 +44,7 @@ import kotlinx.coroutines.launch
         AutomationExecutionAttemptEntity::class
     ],
     version = 16,
-    exportSchema = false
+    exportSchema = true
 )
 @TypeConverters(Converters::class)
 abstract class PoolDatabase : RoomDatabase() {

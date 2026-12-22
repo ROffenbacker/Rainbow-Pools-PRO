@@ -18,8 +18,8 @@ android {
     applicationId = "com.aistudio.poolcrm.vqrkz"
     minSdk = 24
     targetSdk = 36
-    versionCode = 165
-    versionName = "165.0"
+    versionCode = 174
+    versionName = "174.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     val envProps = Properties().apply {
@@ -111,6 +111,19 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("TWILIO_ACCOUNT_SID")
+  ignoreList.add("TWILIO_AUTH_TOKEN")
+  ignoreList.add("TWILIO_FROM_NUMBER")
+  ignoreList.add("ALLOWED_ADMIN_EMAILS")
+  ignoreList.add("SMTP_USER")
+  ignoreList.add("SMTP_PASS")
+  ignoreList.add("SMTP_HOST")
+  ignoreList.add("SMTP_PORT")
+  ignoreList.add("SMTP_FROM_NAME")
+}
+
+ksp {
+  arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }

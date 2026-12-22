@@ -236,7 +236,10 @@ fun AiGatewayAndFlagsTabContent(
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Bold
                         )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             availableModels.forEach { modelId ->
                                 FilterChip(
                                     selected = route?.primaryModel == modelId,

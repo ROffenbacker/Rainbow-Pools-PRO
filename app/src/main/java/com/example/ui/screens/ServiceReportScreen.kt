@@ -814,7 +814,6 @@ fun ServiceReportScreen(
                     onPreviewReport = { showPreviewDialog = true },
                     onSaveAndSend = {
                         viewModel.saveServiceReport { report ->
-                            viewModel.markReportSent(report.id)
                             viewModel.dispatchServiceReportEmail(
                                 context = context,
                                 report = report,
@@ -877,11 +876,10 @@ fun ServiceReportScreen(
                     )
                 }
 
-                // Primary Finish & Send Button (Fill available width)
+                // Primary Finish & Send Button (Fill available width, >=48dp outdoor target)
                 Button(
                     onClick = {
                         viewModel.saveServiceReport { report ->
-                            viewModel.markReportSent(report.id)
                             viewModel.dispatchServiceReportEmail(
                                 context = context,
                                 report = report,
@@ -899,7 +897,7 @@ fun ServiceReportScreen(
                     ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(46.dp)
+                        .heightIn(min = 50.dp)
                         .testTag("thumb_zone_finish_btn")
                 ) {
                     if (isSavingReport) {
@@ -2406,8 +2404,8 @@ fun ChemicalDosingStation(
                         }
 
                         FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             recommendedChips.forEach { (chipLabel, dotColor) ->
                                 Surface(
@@ -2576,8 +2574,8 @@ fun ChemicalDosingStation(
                         }
 
                         FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             activeDoses.forEach { (pillText, pillAccent) ->
                                 Surface(
@@ -3744,8 +3742,8 @@ fun TechNotesStudioCard(
 
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 listOf(
                     "Water crystal clear",
@@ -4588,8 +4586,8 @@ fun ChemicalUnitSettingsDialog(
                     Spacer(modifier = Modifier.height(6.dp))
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         FilterChip(
                             selected = chlorineUnit.equals("gal", ignoreCase = true) && acidUnit.equals("gal", ignoreCase = true),
@@ -4628,8 +4626,8 @@ fun ChemicalUnitSettingsDialog(
                     Spacer(modifier = Modifier.height(4.dp))
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf("gal" to "Gallons (gal)", "qt" to "Quarts (qt)", "oz" to "Ounces (oz)").forEach { (u, label) ->
                             FilterChip(
@@ -4643,8 +4641,8 @@ fun ChemicalUnitSettingsDialog(
                         Spacer(modifier = Modifier.height(6.dp))
                         Text("Chlorine Step Increment (+/-):", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             listOf(0.25 to "0.25 gal", 0.5 to "0.5 gal", 1.0 to "1.0 gal").forEach { (step, label) ->
                                 FilterChip(
@@ -4666,8 +4664,8 @@ fun ChemicalUnitSettingsDialog(
                     Spacer(modifier = Modifier.height(4.dp))
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf("gal" to "Gallons (gal)", "qt" to "Quarts (qt)", "oz" to "Ounces (oz)").forEach { (u, label) ->
                             FilterChip(
@@ -4688,8 +4686,8 @@ fun ChemicalUnitSettingsDialog(
                     Spacer(modifier = Modifier.height(4.dp))
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf("bags" to "40-lb Bags", "lbs" to "Pounds (lbs)").forEach { (u, label) ->
                             FilterChip(
@@ -4714,8 +4712,8 @@ fun ChemicalUnitSettingsDialog(
                     Spacer(modifier = Modifier.height(6.dp))
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf(2.5, 3.0, 4.0, 5.0, 6.0).forEach { targetVal ->
                             FilterChip(

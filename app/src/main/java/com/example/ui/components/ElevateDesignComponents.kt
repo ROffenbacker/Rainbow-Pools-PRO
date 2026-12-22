@@ -55,6 +55,8 @@ object ElevateTokens {
     val CardRadius: Dp = 16.dp
     val TileRadius: Dp = 12.dp
     val PillRadius: Dp = 999.dp
+    val ChipGap: Dp = 8.dp
+    val ChipRowGap: Dp = 8.dp
     val HairlineWidth: Dp = 0.8.dp
     val CardBorderWidth: Dp = 1.dp
 }
@@ -167,8 +169,8 @@ fun ElevateStatusBadge(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
         ) {
             if (icon != null) {
                 Icon(

@@ -347,7 +347,10 @@ export const scheduledTenantAutomationScan = onSchedule("every 1 hours", async (
       .get();
     if (rulesSnap.empty) continue;
 
-    const rules = rulesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }));
+    const rules: Array<Record<string, unknown> & { id: string }> = rulesSnap.docs.map((d) => ({
+      ...(d.data() as Record<string, unknown>),
+      id: d.id,
+    }));
     const [equipmentSnap, invoicesSnap] = await Promise.all([
       db.collection(`tenants/${tenantId}/pool_equipment`).get(),
       db.collection(`tenants/${tenantId}/invoices`).get(),
@@ -625,7 +628,9 @@ async function buildTenantBackupSummary(tenantId: string, triggeredBy: string) {
     tenantId,
     triggeredBy,
     createdAtMillis: nowMillis,
-    status: "VERIFIED",
+    status: "METADATA_SUMMARY_ONLY",
+    backupKind: "COUNT_TELEMETRY_ONLY",
+    isRestorableSnapshot: false,
     counts: {
       customers: customers.data().count,
       serviceReports: reports.data().count,
@@ -643,6 +648,7 @@ async function buildTenantBackupSummary(tenantId: string, triggeredBy: string) {
     {
       lastCloudBackupAtMillis: nowMillis,
       lastCloudBackupId: snapshotId,
+      lastCloudBackupKind: "COUNT_TELEMETRY_ONLY",
       lastCloudBackupCounts: summary.counts,
       updatedAtMillis: nowMillis,
     },
@@ -652,7 +658,8 @@ async function buildTenantBackupSummary(tenantId: string, triggeredBy: string) {
 }
 
 /**
- * Trusted Cloud Nightly Backup — runs daily at 02:00 America/New_York independently of Android.
+ * Trusted Cloud Nightly Count Telemetry — runs daily at 02:00 America/New_York independently of Android.
+ * Note: records collection counts only, not a full restorable DR snapshot.
  */
 export const scheduledNightlyCloudBackup = onSchedule(
   { schedule: "every day 02:00", timeZone: "America/New_York" },
@@ -700,12 +707,16 @@ export const dispatchCloudNotification = onCall(async (request) => {
   let providerReference = "";
 
   if (channel === "SMS") {
+    const cleanedPhone = recipient.replace(/[^\d+]/g, "");
+    if (!/^\+?[1-9]\d{9,14}$/.test(cleanedPhone)) {
+      throw new HttpsError("invalid-argument", "SMS recipient must be a valid phone number.");
+    }
     const sid = (process.env.TWILIO_ACCOUNT_SID ?? "").trim();
     const token = (process.env.TWILIO_AUTH_TOKEN ?? "").trim();
     const fromNumber = (process.env.TWILIO_FROM_NUMBER ?? "").trim();
     if (sid && token && fromNumber) {
       const authHeader = Buffer.from(`${sid}:${token}`).toString("base64");
-      const form = new URLSearchParams({ To: recipient, From: fromNumber, Body: body });
+      const form = new URLSearchParams({ To: cleanedPhone, From: fromNumber, Body: body });
       const resp = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`, {
         method: "POST",
         headers: {
@@ -719,10 +730,13 @@ export const dispatchCloudNotification = onCall(async (request) => {
         throw new HttpsError("internal", `Twilio SMS relay rejected request (${resp.status}): ${errText.slice(0, 180)}`);
       }
       const json = (await resp.json()) as { sid?: string };
-      deliveryStatus = "DELIVERED_CLOUD_SMS";
+      deliveryStatus = "ACCEPTED_BY_PROVIDER_SMS";
       providerReference = String(json.sid ?? "");
     }
   } else if (channel === "EMAIL") {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+      throw new HttpsError("invalid-argument", "EMAIL recipient must be a valid email address.");
+    }
     const webhookUrl = (process.env.CLOUD_EMAIL_RELAY_URL ?? "").trim();
     const relaySecret = (process.env.CLOUD_EMAIL_RELAY_TOKEN ?? "").trim();
     if (webhookUrl && webhookUrl.startsWith("https://")) {
@@ -737,7 +751,7 @@ export const dispatchCloudNotification = onCall(async (request) => {
       if (!resp.ok) {
         throw new HttpsError("internal", `Cloud email relay returned HTTP ${resp.status}.`);
       }
-      deliveryStatus = "DELIVERED_CLOUD_EMAIL";
+      deliveryStatus = "ACCEPTED_BY_PROVIDER_EMAIL";
     }
   } else {
     deliveryStatus = "LOGGED_CLOUD_DISPATCH";

@@ -80,6 +80,8 @@ import androidx.compose.material.icons.outlined.Paid
 import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -986,19 +988,21 @@ fun MainTopAppBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    IconButton(
-                        onClick = onEstimatingClick,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .minimumInteractiveComponentSize()
-                            .testTag("top_action_estimating_page")
-                    ) {
-                        Icon(
-                            imageVector = if (destination == NavigationDestination.INTELLIGENT_ESTIMATING) Icons.Filled.Calculate else Icons.Outlined.Calculate,
-                            contentDescription = "Intelligent Estimating",
-                            tint = if (destination == NavigationDestination.INTELLIGENT_ESTIMATING) Color(0xFF6EE7B7) else Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
+                    if (hasAdminAccess) {
+                        IconButton(
+                            onClick = onEstimatingClick,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .minimumInteractiveComponentSize()
+                                .testTag("top_action_estimating_page")
+                        ) {
+                            Icon(
+                                imageVector = if (destination == NavigationDestination.INTELLIGENT_ESTIMATING) Icons.Filled.Calculate else Icons.Outlined.Calculate,
+                                contentDescription = "Intelligent Estimating",
+                                tint = if (destination == NavigationDestination.INTELLIGENT_ESTIMATING) Color(0xFF6EE7B7) else Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
 
                     IconButton(
@@ -1875,12 +1879,12 @@ fun MainBottomNavBar(
                     modifier = Modifier.weight(1f).testTag("nav_item_service")
                 )
                 CompactBottomNavItem(
-                    selected = destination == NavigationDestination.INTELLIGENT_ESTIMATING,
-                    onClick = { onNavigate(NavigationDestination.INTELLIGENT_ESTIMATING) },
-                    icon = if (destination == NavigationDestination.INTELLIGENT_ESTIMATING) Icons.Filled.Calculate else Icons.Outlined.Calculate,
-                    contentDescription = "Create Estimate",
-                    label = "Estimate",
-                    modifier = Modifier.weight(1f).testTag("nav_item_estimating")
+                    selected = destination == NavigationDestination.TECH_EXTRAS,
+                    onClick = { onNavigate(NavigationDestination.TECH_EXTRAS) },
+                    icon = if (destination == NavigationDestination.TECH_EXTRAS) Icons.Filled.GridView else Icons.Outlined.GridView,
+                    contentDescription = "More & Tech Extras",
+                    label = "More",
+                    modifier = Modifier.weight(1f).testTag("nav_item_extras")
                 )
             }
         }
@@ -1992,18 +1996,30 @@ fun MainSideNavigationRail(
             modifier = Modifier.testTag("nav_rail_service")
         )
         NavigationRailItem(
-            selected = destination == NavigationDestination.INTELLIGENT_ESTIMATING,
-            onClick = { onNavigate(NavigationDestination.INTELLIGENT_ESTIMATING) },
+            selected = destination == NavigationDestination.TECH_EXTRAS,
+            onClick = { onNavigate(NavigationDestination.TECH_EXTRAS) },
             icon = {
                 Icon(
-                    imageVector = if (destination == NavigationDestination.INTELLIGENT_ESTIMATING) Icons.Filled.Calculate else Icons.Outlined.Calculate,
-                    contentDescription = "Intelligent Estimating"
+                    imageVector = if (destination == NavigationDestination.TECH_EXTRAS) Icons.Filled.GridView else Icons.Outlined.GridView,
+                    contentDescription = "More & Tech Extras"
                 )
             },
-            label = { Text("Estimate") },
-            modifier = Modifier.testTag("nav_rail_estimating")
+            label = { Text("More") },
+            modifier = Modifier.testTag("nav_rail_extras")
         )
         if (hasAdminAccess) {
+            NavigationRailItem(
+                selected = destination == NavigationDestination.INTELLIGENT_ESTIMATING,
+                onClick = { onNavigate(NavigationDestination.INTELLIGENT_ESTIMATING) },
+                icon = {
+                    Icon(
+                        imageVector = if (destination == NavigationDestination.INTELLIGENT_ESTIMATING) Icons.Filled.Calculate else Icons.Outlined.Calculate,
+                        contentDescription = "Intelligent Estimating"
+                    )
+                },
+                label = { Text("Estimate") },
+                modifier = Modifier.testTag("nav_rail_estimating")
+            )
             NavigationRailItem(
                 selected = destination == NavigationDestination.TECH_DASHBOARD,
                 onClick = { onNavigate(NavigationDestination.TECH_DASHBOARD) },
@@ -2383,9 +2399,24 @@ private fun ScreenContent(
                 )
             }
             NavigationDestination.INTELLIGENT_ESTIMATING -> {
-                com.example.ui.screens.IntelligentEstimatingScreen(
+                if (hasAdminAccess) {
+                    com.example.ui.screens.IntelligentEstimatingScreen(
+                        viewModel = viewModel,
+                        hasAdminAccess = true,
+                        onNavigateBack = { viewModel.navigateBack() }
+                    )
+                } else {
+                    AdminRestrictedFallbackCard(
+                        featureTitle = "Intelligent Estimating",
+                        onBackToRoute = { viewModel.navigateBack() }
+                    )
+                }
+            }
+            NavigationDestination.TECH_EXTRAS -> {
+                com.example.ui.screens.TechExtrasScreen(
                     viewModel = viewModel,
-                    hasAdminAccess = hasAdminAccess,
+                    onNavigateTo = { dest -> viewModel.navigateTo(dest) },
+                    onOpenWaterChemistry = { viewModel.openWaterChemistryForCustomer() },
                     onNavigateBack = { viewModel.navigateBack() }
                 )
             }

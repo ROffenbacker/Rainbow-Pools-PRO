@@ -744,6 +744,7 @@ class LocalWebAdminServer(
                 rawPath == "/api/photo" ||
                 rawPath.startsWith("/photos/") ||
                 rawPath.startsWith("/api/chat/") ||
+                rawPath.startsWith("/api/admin/") ||
                 (method == "DELETE")
             if (isProtectedApi && !isAuthorizedForProtectedApi(remoteAddr, providedToken, tokenValid)) {
                 sendJson(
@@ -772,6 +773,7 @@ class LocalWebAdminServer(
                 rawPath == "/api/settings" ||
                 rawPath == "/api/export" ||
                 rawPath == "/api/technicians" ||
+                rawPath.startsWith("/api/admin/") ||
                 (method == "DELETE")
             if (isAdminOnlyApi && !callerIsAdmin) {
                 Log.w(TAG, "Blocked Field Technician (${fieldSession?.technicianName ?: "unknown"}) from Admin-only endpoint $method $rawPath")
@@ -3133,6 +3135,37 @@ class LocalWebAdminServer(
 
                 method == "DELETE" -> {
                     sendJson(output, 200, JSONObject().put("ok", true).put("message", "Deleted"), allowedCorsOrigin, isTls)
+                }
+
+                rawPath.startsWith("/api/admin/") -> {
+                    val bodyText = if (method == "POST" && contentLength > 0) {
+                        String(readExactBytes(input, contentLength), StandardCharsets.UTF_8)
+                    } else ""
+                    val resp = LocalWebAdminEnterpriseHandler.handle(
+                        context = context,
+                        database = database,
+                        repository = repository,
+                        serverState = _state.value,
+                        method = method,
+                        rawPath = rawPath,
+                        bodyText = bodyText,
+                        invalidateSnapshotCache = { apiSnapshotCache.clear() },
+                        rotateLanSecurityToken = { rotateSecurityToken() }
+                    )
+                    if (resp != null) {
+                        sendResponse(
+                            output = output,
+                            status = resp.status,
+                            reason = if (resp.status == 200) "OK" else "Error",
+                            contentType = resp.contentType,
+                            body = resp.body.toByteArray(StandardCharsets.UTF_8),
+                            allowedOrigin = allowedCorsOrigin,
+                            extraHeaders = resp.extraHeaders,
+                            isTls = isTls
+                        )
+                    } else {
+                        sendJson(output, 404, JSONObject().put("ok", false).put("error", "Admin endpoint not found"), allowedCorsOrigin, isTls)
+                    }
                 }
 
                 else -> {

@@ -282,4 +282,134 @@ class OfflineFieldSyncTest {
         DailyDispatchCacheManager.clearFailedOfflineEmail(context, "rep_missing_1", tenantA)
         assertTrue(DailyDispatchCacheManager.getFailedEmailDispatches(context, tenantA).isEmpty())
     }
+
+    @Test
+    fun reconcilePendingRouteReorders_preservesConflictedOpForReviewAndAllowsRetryOrDismiss(): Unit = runBlocking {
+        val op = com.example.data.repository.QueuedDispatchOperation(
+            operationId = "op_conflict_1",
+            tenantId = "tenant_alpha",
+            dayOfWeek = "Tuesday",
+            serviceDate = "2026-12-22",
+            technicianId = "tech_1",
+            technicianName = "Alex Tech",
+            expectedRevision = 2L,
+            newRevision = 3L,
+            orderedCustomerIds = listOf("c2", "c1"),
+            queuedAtMillis = 1000L
+        )
+        repo.enqueueOfflineDispatchOperation(op)
+
+        // 1. Stale cloud revision must preserve conflicted operation instead of silently dropping it
+        val reconciledOnConflict = repo.reconcilePendingRouteReordersWithCloud { _, _ ->
+            throw com.example.data.repository.StaleCloudRouteException(
+                remoteRevision = 5L,
+                remoteUpdatedAtMillis = 5000L
+            )
+        }
+        assertEquals(0, reconciledOnConflict)
+        assertEquals(com.example.data.repository.DispatchSyncState.CONFLICT_DETECTED, repo.dispatchSyncState.value)
+
+        val alphaConflicts = repo.getDispatchConflicts("tenant_alpha")
+        assertEquals(1, alphaConflicts.size)
+        assertEquals(5L, alphaConflicts.first().remoteRevision)
+        assertEquals(listOf("c2", "c1"), alphaConflicts.first().operation.orderedCustomerIds)
+        assertTrue(repo.getDispatchConflicts("tenant_beta").isEmpty())
+
+        // 2. Retrying against latest cloud revision rebases expectedRevision to 5 and clears the conflict
+        var observedExpected = -1L
+        var observedNew = -1L
+        val retried = repo.retryDispatchConflictWithLatestRevision("op_conflict_1") { rebased, _ ->
+            observedExpected = rebased.expectedRevision
+            observedNew = rebased.newRevision
+            6L
+        }
+        assertEquals(1, retried)
+        assertEquals(5L, observedExpected)
+        assertTrue(observedNew >= 6L)
+        assertTrue(repo.getDispatchConflicts("tenant_alpha").isEmpty())
+        assertEquals(com.example.data.repository.DispatchSyncState.CLOUD_CONFIRMED, repo.dispatchSyncState.value)
+
+        // 3. Dismissing a conflict clears it cleanly without touching unrelated tenants
+        repo.enqueueOfflineDispatchOperation(op.copy(operationId = "op_conflict_2"))
+        repo.reconcilePendingRouteReordersWithCloud { _, _ ->
+            throw com.example.data.repository.StaleCloudRouteException(remoteRevision = 8L, remoteUpdatedAtMillis = 8000L)
+        }
+        assertEquals(1, repo.getDispatchConflicts("tenant_alpha").size)
+        repo.dismissDispatchConflict("op_conflict_2")
+        assertTrue(repo.getDispatchConflicts("tenant_alpha").isEmpty())
+    }
+
+    @Test
+    fun reconcilePendingRouteReorders_deduplicatesIdsAndIsolatesTenants(): Unit = runBlocking {
+        db.customerDao().insertCustomer(
+            Customer(
+                id = "c1",
+                tenantId = "tenant_alpha",
+                name = "Alpha One",
+                phone = "813-555-0201",
+                email = "a1@example.com",
+                address = "1 Alpha Way",
+                latitude = 27.9401,
+                longitude = -82.4593,
+                serviceDayOfWeek = "Wednesday",
+                stopOrder = 1,
+                isActive = true
+            )
+        )
+        db.customerDao().insertCustomer(
+            Customer(
+                id = "c2",
+                tenantId = "tenant_alpha",
+                name = "Alpha Two",
+                phone = "813-555-0202",
+                email = "a2@example.com",
+                address = "2 Alpha Way",
+                latitude = 27.9402,
+                longitude = -82.4594,
+                serviceDayOfWeek = "Wednesday",
+                stopOrder = 2,
+                isActive = true
+            )
+        )
+        db.customerDao().insertCustomer(
+            Customer(
+                id = "c_other_tenant",
+                tenantId = "tenant_beta",
+                name = "Beta One",
+                phone = "813-555-0203",
+                email = "b1@example.com",
+                address = "3 Beta Way",
+                latitude = 27.9403,
+                longitude = -82.4595,
+                serviceDayOfWeek = "Wednesday",
+                stopOrder = 1,
+                isActive = true
+            )
+        )
+
+        val op = com.example.data.repository.QueuedDispatchOperation(
+            operationId = "op_dedup_1",
+            tenantId = "tenant_alpha",
+            dayOfWeek = "Wednesday",
+            serviceDate = "2026-12-23",
+            technicianId = "tech_1",
+            technicianName = "Alex Tech",
+            expectedRevision = 1L,
+            newRevision = 2L,
+            orderedCustomerIds = listOf("c2", "c1", "c2", "c_other_tenant", "c_missing"),
+            queuedAtMillis = 2000L
+        )
+        repo.enqueueOfflineDispatchOperation(op)
+
+        var committedIds: List<String> = emptyList()
+        val reconciled = repo.reconcilePendingRouteReordersWithCloud { _, orderedCustomers ->
+            committedIds = orderedCustomers.map { it.id }
+            2L
+        }
+
+        assertEquals(1, reconciled)
+        assertEquals(listOf("c2", "c1"), committedIds)
+        assertTrue(repo.getQueuedDispatchOperations().isEmpty())
+    }
 }
+

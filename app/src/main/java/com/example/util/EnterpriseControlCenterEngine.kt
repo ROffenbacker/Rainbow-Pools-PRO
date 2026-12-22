@@ -83,7 +83,9 @@ data class BackupAndDrTelemetry(
     val localRevision: Long,
     val lastBackupMessage: String,
     val rpoStatusLabel: String,
-    val drReadinessSeverity: HealthSeverity
+    val drReadinessSeverity: HealthSeverity,
+    val failedOfflineEmailsCount: Int = 0,
+    val dispatchConflictsCount: Int = 0
 )
 
 data class AutomationHealthTelemetry(
@@ -215,8 +217,8 @@ object EnterpriseControlCenterEngine {
         ),
         LocalServerDependencyItem(
             localEndpoint = "POST /api/cloud/sync-now & Auto-Backup",
-            capability = "Disaster Recovery Snapshots & Point-in-Time Backups",
-            cloudReplacement = "Cloud Functions scheduledNightlyCloudBackup + createCloudBackupSnapshot + Android Room Durable Sync Queue",
+            capability = "Local SHA-256 Recovery Vault & Cloud Count Telemetry",
+            cloudReplacement = "Cloud Functions scheduledNightlyCloudBackup (count telemetry only — restorable snapshots stored locally in 5-slot SHA-256 Vault)",
             disposition = CloudMigrationDisposition.CLOUD_FUNCTION_BACKED,
             worksWhenAndroidOffline = true
         ),
@@ -417,16 +419,35 @@ object EnterpriseControlCenterEngine {
         val backupTs = if (backupExists) autoBackupFile.lastModified() else 0L
         val latestBackupOrSync = maxOf(backupTs, syncInfo.lastSyncTimestamp)
         val ageHours = if (latestBackupOrSync > 0L) ((nowMillis - latestBackupOrSync) / 3_600_000L).coerceAtLeast(0L) else Long.MAX_VALUE
+        val activeTid = activeTenantProfile.id.ifBlank { com.example.data.model.TenantConstants.FOUNDING_TENANT_ID }
+        val failedEmailsCount = runCatching {
+            DailyDispatchCacheManager.getFailedEmailDispatches(context, activeTid).size
+        }.getOrDefault(0)
+        val dispatchConflictsCount = runCatching {
+            val raw = context.getSharedPreferences("company_settings", Context.MODE_PRIVATE)
+                .getString("dispatch_route_conflicts_v1", "[]") ?: "[]"
+            val arr = JSONArray(raw)
+            var count = 0
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val tid = obj.optString("tenantId", com.example.data.model.TenantConstants.FOUNDING_TENANT_ID)
+                    .ifBlank { com.example.data.model.TenantConstants.FOUNDING_TENANT_ID }
+                if (tid == activeTid) count++
+            }
+            count
+        }.getOrDefault(0)
+
         val drSeverity = when {
             latestBackupOrSync == 0L -> HealthSeverity.CRITICAL
-            !firebaseSignedIn || ageHours > 48L -> HealthSeverity.WARNING
+            !firebaseSignedIn || ageHours > 48L || failedEmailsCount > 0 || dispatchConflictsCount > 0 -> HealthSeverity.WARNING
             else -> HealthSeverity.HEALTHY
         }
         val rpoLabel = when {
-            latestBackupOrSync == 0L -> "No verified backup snapshot yet"
-            ageHours < 1L -> "RPO < 1 hour (Fresh local + cloud protection)"
-            ageHours <= 24L -> "RPO ~${ageHours}h (Within 24-hour disaster recovery window)"
-            else -> "Last backup ${ageHours}h ago — run Cloud Backup now"
+            latestBackupOrSync == 0L -> "No verified local snapshot yet"
+            failedEmailsCount > 0 || dispatchConflictsCount > 0 -> "Action needed: $failedEmailsCount failed email(s), $dispatchConflictsCount route conflict(s)"
+            ageHours < 1L -> "RPO < 1 hour (Fresh local SHA-256 + cloud sync)"
+            ageHours <= 24L -> "RPO ~${ageHours}h (Within 24-hour local snapshot window)"
+            else -> "Last backup ${ageHours}h ago — run Verified Backup now"
         }
         val backupDr = BackupAndDrTelemetry(
             localAutoBackupExists = backupExists,
@@ -441,7 +462,9 @@ object EnterpriseControlCenterEngine {
             localRevision = BackupManager.getRevision(context),
             lastBackupMessage = lastBackupMessage.ifBlank { syncInfo.message },
             rpoStatusLabel = rpoLabel,
-            drReadinessSeverity = drSeverity
+            drReadinessSeverity = drSeverity,
+            failedOfflineEmailsCount = failedEmailsCount,
+            dispatchConflictsCount = dispatchConflictsCount
         )
 
         // 4. Real Automation Execution History telemetry
@@ -581,12 +604,15 @@ object EnterpriseControlCenterEngine {
                 .put("pendingPhotosCount", snapshot.syncInfo.pendingPhotosCount)
                 .put("pendingStopsCount", snapshot.syncInfo.pendingStopsCount)
                 .put("pendingEmailsCount", snapshot.syncInfo.pendingEmailsCount)
+                .put("failedOfflineEmailsCount", snapshot.backupDr.failedOfflineEmailsCount)
+                .put("dispatchConflictsCount", snapshot.backupDr.dispatchConflictsCount)
                 .put("cachedDispatchStopsCount", snapshot.syncInfo.cachedDispatchStopsCount)
                 .put("lastSyncTimestamp", snapshot.syncInfo.lastSyncTimestamp)
                 .put("localAutoBackupExists", snapshot.backupDr.localAutoBackupExists)
                 .put("localAutoBackupSizeKb", snapshot.backupDr.localAutoBackupSizeKb)
                 .put("localAutoBackupTimestamp", snapshot.backupDr.localAutoBackupTimestamp)
                 .put("localRevision", snapshot.backupDr.localRevision)
+                .put("cloudScheduleKind", "COUNT_TELEMETRY_ONLY")
                 .put("drReadinessSeverity", snapshot.backupDr.drReadinessSeverity.name)
         )
 

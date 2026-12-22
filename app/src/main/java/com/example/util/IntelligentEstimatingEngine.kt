@@ -330,7 +330,9 @@ object IntelligentEstimatingEngine {
 
     fun roundCents(value: Double): Double {
         if (!value.isFinite()) return 0.0
-        return round(value * 100.0) / 100.0
+        return java.math.BigDecimal.valueOf(value)
+            .setScale(2, java.math.RoundingMode.HALF_UP)
+            .toDouble()
     }
 
     /**

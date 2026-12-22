@@ -717,6 +717,11 @@ object BusinessIntelligenceEngine {
         return "$sign$${String.format(Locale.US, "%,.2f", kotlin.math.abs(amount))}"
     }
 
-    private fun roundCents(v: Double): Double = kotlin.math.round(v * 100.0) / 100.0
+    private fun roundCents(v: Double): Double {
+        if (!v.isFinite()) return 0.0
+        return java.math.BigDecimal.valueOf(v)
+            .setScale(2, java.math.RoundingMode.HALF_UP)
+            .toDouble()
+    }
     private fun roundTenths(v: Double): Double = kotlin.math.round(v * 10.0) / 10.0
 }

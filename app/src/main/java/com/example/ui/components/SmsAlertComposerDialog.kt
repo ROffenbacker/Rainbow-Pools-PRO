@@ -74,7 +74,8 @@ enum class SmsTargetMode {
  *
  * - Uses Google Messages (zero-permission `smsto:` intent) as the free default via the
  *   user's phone plan, including a guided 1-by-1 personalized queue & multi-recipient group draft.
- * - Optionally supports direct carrier SMS via Twilio when TWILIO_* secrets are configured.
+ * - Automated carrier SMS runs server-side via Firebase Cloud Function `dispatchCloudNotification`
+ *   (no private Twilio credentials are bundled in the Android APK).
  */
 @Composable
 fun SmsAlertComposerDialog(

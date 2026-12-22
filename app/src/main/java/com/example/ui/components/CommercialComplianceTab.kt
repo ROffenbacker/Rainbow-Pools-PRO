@@ -171,7 +171,10 @@ fun CommercialComplianceTab(
                     }
                 }
 
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     FilterChip(
                         selected = section == "INSPECTIONS",
                         onClick = { section = "INSPECTIONS" },
@@ -207,7 +210,10 @@ fun CommercialComplianceTab(
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Log Commercial Health Inspection", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             commercialCustomers.take(8).forEach { cust ->
                                 FilterChip(
                                     selected = selectedCustomerId == cust.id,

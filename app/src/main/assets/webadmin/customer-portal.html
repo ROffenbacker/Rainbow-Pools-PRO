@@ -1,0 +1,1131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Customer Portal — Rainbow Pools Cloud</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --primary: #0284c7;
+      --primary-dark: #0369a1;
+      --success: #059669;
+      --warning: #d97706;
+      --danger: #dc2626;
+      --radius: 16px;
+      --shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1120;
+        --surface: #111827;
+        --surface-alt: #1e293b;
+        --border: #334155;
+        --text: #f8fafc;
+        --muted: #94a3b8;
+        --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: linear-gradient(135deg, #0369a1, var(--primary));
+      color: #ffffff;
+      padding: 24px 20px;
+    }
+    .header-inner {
+      max-width: 980px;
+      margin: 0 auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+    .brand-title {
+      font-size: 1.35rem;
+      font-weight: 800;
+      margin: 0;
+    }
+    .brand-sub {
+      font-size: 0.88rem;
+      opacity: 0.9;
+      margin-top: 2px;
+    }
+    .cloud-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+      font-size: 0.8rem;
+      font-weight: 600;
+      backdrop-filter: blur(8px);
+    }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #34d399;
+      display: inline-block;
+    }
+    main {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 20px;
+      display: grid;
+      gap: 18px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: var(--shadow);
+    }
+    .card h2 {
+      margin: 0 0 6px;
+      font-size: 1.1rem;
+    }
+    .muted {
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .kpi {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    .kpi-label {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .kpi-value {
+      font-size: 1.25rem;
+      font-weight: 800;
+      margin-top: 4px;
+    }
+    .list {
+      display: grid;
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .item {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      display: grid;
+      gap: 8px;
+    }
+    .row-between {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      background: rgba(2, 132, 199, 0.14);
+      color: var(--primary);
+    }
+    .badge.success { background: rgba(5, 150, 105, 0.15); color: var(--success); }
+    .badge.warning { background: rgba(217, 119, 6, 0.16); color: var(--warning); }
+    .badge.danger { background: rgba(220, 38, 38, 0.15); color: var(--danger); }
+    .chem-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .chem-chip {
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+    button, .btn-link {
+      appearance: none;
+      border: none;
+      border-radius: 10px;
+      padding: 11px 16px;
+      font-size: 0.92rem;
+      font-weight: 700;
+      cursor: pointer;
+      background: var(--primary);
+      color: #ffffff;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+    }
+    button:hover, .btn-link:hover { background: var(--primary-dark); }
+    button.secondary {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    input[type="text"] {
+      width: 100%;
+      padding: 11px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .sig-wrap {
+      border: 1.5px dashed var(--border);
+      border-radius: 12px;
+      background: #ffffff;
+      overflow: hidden;
+      touch-action: none;
+    }
+    canvas.sig-canvas {
+      display: block;
+      width: 100%;
+      height: 160px;
+      cursor: crosshair;
+    }
+    .hidden { display: none !important; }
+    .alert {
+      padding: 14px 16px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      font-size: 0.92rem;
+    }
+    .alert.error {
+      border-color: rgba(220, 38, 38, 0.35);
+      background: rgba(220, 38, 38, 0.08);
+      color: var(--danger);
+    }
+    .alert.success {
+      border-color: rgba(5, 150, 105, 0.35);
+      background: rgba(5, 150, 105, 0.09);
+      color: var(--success);
+    }
+    footer {
+      text-align: center;
+      padding: 24px 16px 36px;
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+  </style>
+</head>
+<body>
+  <header id="portal-header">
+    <div class="header-inner">
+      <div>
+        <h1 id="company-name" class="brand-title">Rainbow Pools Customer Portal</h1>
+        <div id="company-contact" class="brand-sub">24/7 Cloud Service History, Invoices &amp; Digital Estimate Approvals</div>
+      </div>
+      <div class="cloud-pill">
+        <span class="dot"></span>
+        <span>Cloud-Independent 24/7</span>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div id="status-banner" class="alert hidden"></div>
+
+    <div id="proposal-direct-flow" class="hidden" style="display: grid; gap: 18px;"></div>
+
+    <section id="access-card" class="card">
+      <h2>Open Your Secure Customer Portal</h2>
+      <div class="muted">
+        Use the secure portal link provided by your pool service company, or enter your Workspace ID and Portal Access Token below.
+      </div>
+      <div class="form-grid">
+        <div>
+          <label for="input-tenant" class="muted">Workspace ID</label>
+          <input id="input-tenant" type="text" maxlength="64" placeholder="e.g. tenant_rainbow_pools" />
+        </div>
+        <div>
+          <label for="input-token" class="muted">Portal Access Token</label>
+          <input id="input-token" type="text" maxlength="128" placeholder="64-character secure link token" />
+        </div>
+      </div>
+      <div style="margin-top: 14px; display: flex; gap: 10px; flex-wrap: wrap;">
+        <button id="btn-load-portal" type="button">Load Portal</button>
+      </div>
+    </section>
+
+    <div id="portal-content" class="hidden" style="display: grid; gap: 18px;">
+      <section class="card">
+        <div class="row-between">
+          <div>
+            <h2 id="customer-name">Pool Client</h2>
+            <div id="customer-address" class="muted"></div>
+          </div>
+          <button id="btn-refresh" type="button" class="secondary">Refresh</button>
+        </div>
+        <div class="kpi-grid">
+          <div class="kpi">
+            <div class="kpi-label">Service Day</div>
+            <div id="kpi-day" class="kpi-value">—</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Pool Profile</div>
+            <div id="kpi-pool" class="kpi-value">—</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Open Estimates</div>
+            <div id="kpi-estimates" class="kpi-value">0</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Open Invoices</div>
+            <div id="kpi-invoices" class="kpi-value">0</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Repair Estimates &amp; Digital Approvals</h2>
+        <div class="muted">Review repair proposals and sign directly from any phone or browser — even while technicians are offline in the field.</div>
+        <div id="estimates-list" class="list"></div>
+      </section>
+
+      <section class="card">
+        <h2>Recent Service Reports &amp; Water Chemistry</h2>
+        <div class="muted">Verified visit logs synced directly from the cloud database.</div>
+        <div id="reports-list" class="list"></div>
+      </section>
+
+      <section class="card">
+        <h2>Invoices &amp; Online Payments</h2>
+        <div class="muted">Current billing statements and verified payment links.</div>
+        <div id="invoices-list" class="list"></div>
+      </section>
+
+      <section class="card">
+        <h2>Installed Pool Equipment &amp; Warranties</h2>
+        <div class="muted">Equipment inventory tracked at your property.</div>
+        <div id="equipment-list" class="list"></div>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    Powered by Cloud-Independent Pool Service Infrastructure • Token-Verified &amp; Encrypted in Transit
+  </footer>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+    import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyA02xCPtMg-Wp1fCp3QidDFeoDoGDKE8uk",
+      authDomain: "gen-lang-client-0208933751.firebaseapp.com",
+      projectId: "gen-lang-client-0208933751",
+      storageBucket: "gen-lang-client-0208933751.firebasestorage.app",
+      messagingSenderId: "642451143254",
+      appId: "1:642451143254:web:rainbowpools"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const functions = getFunctions(app);
+    const fetchPortalSnapshot = httpsCallable(functions, "getCustomerPortalSnapshot");
+    const submitPortalApproval = httpsCallable(functions, "submitCustomerPortalEstimateApproval");
+
+    const $ = (id) => document.getElementById(id);
+    let activeTenantId = "";
+    let activeToken = "";
+
+    function setBanner(message, type) {
+      const el = $("status-banner");
+      if (!message) {
+        el.className = "alert hidden";
+        el.textContent = "";
+        return;
+      }
+      el.className = `alert ${type || ""}`;
+      el.textContent = message;
+    }
+
+    function clearEl(el) {
+      while (el.firstChild) el.removeChild(el.firstChild);
+    }
+
+    function createEl(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined && text !== null) node.textContent = String(text);
+      return node;
+    }
+
+    function formatCurrency(val) {
+      const n = Number(val || 0);
+      return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number.isFinite(n) ? n : 0);
+    }
+
+    function formatDate(ms) {
+      const n = Number(ms || 0);
+      if (!n || n <= 0) return "Date pending";
+      return new Date(n).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+    }
+
+    function isSafeHttpsUrl(raw) {
+      if (!raw || typeof raw !== "string") return false;
+      try {
+        const parsed = new URL(raw);
+        return parsed.protocol === "https:";
+      } catch {
+        return false;
+      }
+    }
+
+    function isValidHexColor(raw) {
+      return typeof raw === "string" && /^#[0-9a-fA-F]{6}$/.test(raw.trim());
+    }
+
+    function attachSignaturePad(canvas) {
+      const ctx = canvas.getContext("2d");
+      let drawing = false;
+      const strokes = [];
+      let currentStroke = [];
+
+      function resize() {
+        const rect = canvas.getBoundingClientRect();
+        const ratio = Math.max(window.devicePixelRatio || 1, 1);
+        canvas.width = Math.max(300, Math.floor(rect.width * ratio));
+        canvas.height = Math.floor(160 * ratio);
+        ctx.scale(ratio, ratio);
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = "round";
+        ctx.strokeStyle = "#0f172a";
+      }
+      resize();
+
+      function pointFromEvent(ev) {
+        const rect = canvas.getBoundingClientRect();
+        return {
+          x: Math.round((ev.clientX - rect.left) * 10) / 10,
+          y: Math.round((ev.clientY - rect.top) * 10) / 10
+        };
+      }
+
+      canvas.addEventListener("pointerdown", (ev) => {
+        drawing = true;
+        canvas.setPointerCapture(ev.pointerId);
+        const pt = pointFromEvent(ev);
+        currentStroke = [pt];
+        ctx.beginPath();
+        ctx.moveTo(pt.x, pt.y);
+      });
+
+      canvas.addEventListener("pointermove", (ev) => {
+        if (!drawing) return;
+        const pt = pointFromEvent(ev);
+        currentStroke.push(pt);
+        ctx.lineTo(pt.x, pt.y);
+        ctx.stroke();
+      });
+
+      function endStroke() {
+        if (!drawing) return;
+        drawing = false;
+        if (currentStroke.length > 0) strokes.push(currentStroke);
+        currentStroke = [];
+      }
+
+      canvas.addEventListener("pointerup", endStroke);
+      canvas.addEventListener("pointercancel", endStroke);
+
+      return {
+        clear() {
+          strokes.length = 0;
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+        },
+        hasSignature() {
+          return strokes.length > 0;
+        },
+        serialize() {
+          return JSON.stringify(strokes).slice(0, 22000);
+        }
+      };
+    }
+
+    function renderEstimates(estimates) {
+      const container = $("estimates-list");
+      clearEl(container);
+      if (!estimates || estimates.length === 0) {
+        container.appendChild(createEl("div", "muted", "No repair estimates on file."));
+        return;
+      }
+
+      for (const est of estimates) {
+        const item = createEl("div", "item");
+        const top = createEl("div", "row-between");
+        const title = createEl("strong", "", `${est.category || "Repair"} — ${formatCurrency(est.estimate)}`);
+        const approved = String(est.approvalStatus || "").toUpperCase() === "APPROVED";
+        const badge = createEl(
+          "span",
+          `badge ${approved ? "success" : "warning"}`,
+          approved ? "APPROVED" : "AWAITING APPROVAL"
+        );
+        top.appendChild(title);
+        top.appendChild(badge);
+        item.appendChild(top);
+
+        if (est.equipmentSummary) {
+          item.appendChild(createEl("div", "muted", `Scope: ${est.equipmentSummary}`));
+        }
+        const metaParts = [];
+        if (est.installationLaborHours > 0) metaParts.push(`Labor: ${est.installationLaborHours} hrs`);
+        if (est.scheduledDate) metaParts.push(`Target Schedule: ${est.scheduledDate}`);
+        if (est.equipmentReserved) metaParts.push("Parts Reserved");
+        if (metaParts.length > 0) {
+          item.appendChild(createEl("div", "muted", metaParts.join(" • ")));
+        }
+
+        if (approved) {
+          item.appendChild(
+            createEl(
+              "div",
+              "alert success",
+              `Digitally signed by ${est.signedByName || "Customer"} on ${formatDate(est.signedAtMillis)}.`
+            )
+          );
+        } else {
+          const signBox = createEl("div", "", "");
+          signBox.style.display = "grid";
+          signBox.style.gap = "10px";
+          signBox.style.marginTop = "6px";
+
+          const nameInput = document.createElement("input");
+          nameInput.type = "text";
+          nameInput.maxLength = 120;
+          nameInput.placeholder = "Type your full legal name to approve";
+
+          const sigWrap = createEl("div", "sig-wrap");
+          const canvas = createEl("canvas", "sig-canvas");
+          sigWrap.appendChild(canvas);
+
+          const actions = createEl("div", "row-between");
+          const clearBtn = createEl("button", "secondary", "Clear Signature");
+          clearBtn.type = "button";
+          const approveBtn = createEl("button", "", `Approve & Sign (${formatCurrency(est.estimate)})`);
+          approveBtn.type = "button";
+
+          actions.appendChild(clearBtn);
+          actions.appendChild(approveBtn);
+
+          signBox.appendChild(nameInput);
+          signBox.appendChild(sigWrap);
+          signBox.appendChild(actions);
+          item.appendChild(signBox);
+
+          // Attach canvas pad on next frame after DOM mount
+          requestAnimationFrame(() => {
+            const pad = attachSignaturePad(canvas);
+            clearBtn.addEventListener("click", () => pad.clear());
+            approveBtn.addEventListener("click", async () => {
+              const signerName = nameInput.value.trim();
+              if (signerName.length < 2) {
+                setBanner("Please enter your full name before signing the estimate.", "error");
+                return;
+              }
+              if (!pad.hasSignature()) {
+                setBanner("Please draw your signature in the signature box before submitting.", "error");
+                return;
+              }
+              approveBtn.disabled = true;
+              approveBtn.textContent = "Recording Approval...";
+              setBanner("", "");
+              try {
+                const res = await submitPortalApproval({
+                  tenantId: activeTenantId,
+                  token: activeToken,
+                  workOrderId: est.id,
+                  signerName,
+                  signatureStrokeData: pad.serialize()
+                });
+                const digest = res.data?.signatureDigest || "";
+                setBanner(`Estimate approved and recorded in the cloud (Verification Digest: ${digest}).`, "success");
+                await loadPortal(activeTenantId, activeToken);
+              } catch (err) {
+                setBanner(err?.message || "Unable to submit estimate approval.", "error");
+                approveBtn.disabled = false;
+                approveBtn.textContent = `Approve & Sign (${formatCurrency(est.estimate)})`;
+              }
+            });
+          });
+        }
+
+        container.appendChild(item);
+      }
+    }
+
+    function renderReports(reports) {
+      const container = $("reports-list");
+      clearEl(container);
+      if (!reports || reports.length === 0) {
+        container.appendChild(createEl("div", "muted", "No service reports recorded yet."));
+        return;
+      }
+      for (const rep of reports) {
+        const item = createEl("div", "item");
+        const top = createEl("div", "row-between");
+        top.appendChild(createEl("strong", "", `${formatDate(rep.serviceTimestamp)} • ${rep.technicianName || "Technician"}`));
+        top.appendChild(createEl("span", "badge success", rep.waterClarity || "Crystal Clear"));
+        item.appendChild(top);
+
+        const chemRow = createEl("div", "chem-row");
+        chemRow.appendChild(createEl("span", "chem-chip", `Free Cl: ${Number(rep.freeChlorine || 0).toFixed(1)} ppm`));
+        chemRow.appendChild(createEl("span", "chem-chip", `pH: ${Number(rep.pH || 0).toFixed(1)}`));
+        chemRow.appendChild(createEl("span", "chem-chip", `Alkalinity: ${Number(rep.totalAlkalinity || 0)} ppm`));
+        item.appendChild(chemRow);
+
+        if (rep.customerSummary) {
+          item.appendChild(createEl("div", "muted", rep.customerSummary));
+        }
+        container.appendChild(item);
+      }
+    }
+
+    function renderInvoices(invoices) {
+      const container = $("invoices-list");
+      clearEl(container);
+      if (!invoices || invoices.length === 0) {
+        container.appendChild(createEl("div", "muted", "No invoices on file."));
+        return;
+      }
+      for (const inv of invoices) {
+        const item = createEl("div", "item");
+        const top = createEl("div", "row-between");
+        const st = String(inv.status || "PENDING").toUpperCase();
+        top.appendChild(createEl("strong", "", `Invoice #${inv.invoiceNumber} — ${formatCurrency(inv.amount)}`));
+        top.appendChild(
+          createEl(
+            "span",
+            `badge ${st === "PAID" ? "success" : st === "OVERDUE" ? "danger" : "warning"}`,
+            st
+          )
+        );
+        item.appendChild(top);
+        item.appendChild(createEl("div", "muted", `${inv.description || "Pool Service"} • Due ${formatDate(inv.dueDate)}`));
+
+        if (st !== "PAID" && isSafeHttpsUrl(inv.stripeCheckoutUrl)) {
+          const link = createEl("a", "btn-link", "Pay Securely Online");
+          link.href = inv.stripeCheckoutUrl;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          item.appendChild(link);
+        }
+        container.appendChild(item);
+      }
+    }
+
+    function renderEquipment(equipment) {
+      const container = $("equipment-list");
+      clearEl(container);
+      if (!equipment || equipment.length === 0) {
+        container.appendChild(createEl("div", "muted", "No installed equipment logged yet."));
+        return;
+      }
+      const now = Date.now();
+      for (const eq of equipment) {
+        const item = createEl("div", "item");
+        const top = createEl("div", "row-between");
+        top.appendChild(createEl("strong", "", `${eq.category} — ${[eq.manufacturer, eq.modelNumber].filter(Boolean).join(" ") || "Equipment"}`));
+        const hasWarranty = Number(eq.warrantyExpirationMillis || 0) > now;
+        top.appendChild(
+          createEl(
+            "span",
+            `badge ${hasWarranty ? "success" : ""}`,
+            hasWarranty ? `Warranty thru ${formatDate(eq.warrantyExpirationMillis)}` : "Tracked"
+          )
+        );
+        item.appendChild(top);
+        container.appendChild(item);
+      }
+    }
+
+    async function loadPortal(tenantId, token) {
+      const tId = String(tenantId || "").trim();
+      const rawTok = String(token || "").trim();
+      if (!tId || !rawTok) {
+        setBanner("Enter both Workspace ID and your secure Portal Access Token.", "error");
+        return;
+      }
+      setBanner("Connecting to cloud portal...", "");
+      try {
+        const result = await fetchPortalSnapshot({ tenantId: tId, token: rawTok });
+        const data = result.data;
+        activeTenantId = tId;
+        activeToken = rawTok;
+
+        if (isValidHexColor(data?.company?.primaryColorHex)) {
+          document.documentElement.style.setProperty("--primary", data.company.primaryColorHex);
+        }
+        $("company-name").textContent = `${data?.company?.name || "Rainbow Pools"} — Customer Portal`;
+        const contactParts = [data?.company?.phone, data?.company?.email].filter(Boolean);
+        $("company-contact").textContent = contactParts.length > 0
+          ? contactParts.join(" • ")
+          : "24/7 Cloud Service History, Invoices & Digital Approvals";
+
+        $("customer-name").textContent = data?.customer?.name || "Pool Client";
+        $("customer-address").textContent = data?.customer?.address || "";
+        $("kpi-day").textContent = data?.customer?.serviceDayOfWeek || "Scheduled";
+        const gallons = Number(data?.customer?.poolGallons || 0);
+        const poolType = data?.customer?.poolType || "Pool";
+        $("kpi-pool").textContent = gallons > 0 ? `${poolType} • ${gallons.toLocaleString()} gal` : poolType;
+
+        const estimates = Array.isArray(data?.estimates) ? data.estimates : [];
+        const invoices = Array.isArray(data?.invoices) ? data.invoices : [];
+        const openEst = estimates.filter((e) => String(e.approvalStatus || "").toUpperCase() !== "APPROVED").length;
+        const openInv = invoices.filter((i) => String(i.status || "").toUpperCase() !== "PAID").length;
+        $("kpi-estimates").textContent = String(openEst);
+        $("kpi-invoices").textContent = String(openInv);
+
+        renderEstimates(estimates);
+        renderReports(Array.isArray(data?.serviceReports) ? data.serviceReports : []);
+        renderInvoices(invoices);
+        renderEquipment(Array.isArray(data?.equipment) ? data.equipment : []);
+
+        $("access-card").classList.add("hidden");
+        $("portal-content").classList.remove("hidden");
+        setBanner("", "");
+      } catch (err) {
+        $("portal-content").classList.add("hidden");
+        $("access-card").classList.remove("hidden");
+        setBanner(err?.message || "Portal link is invalid, expired, or unreachable.", "error");
+      }
+    }
+
+    function decodeProposalParam(raw) {
+      if (!raw || typeof raw !== "string") return null;
+      try {
+        let b64 = raw.replace(/-/g, "+").replace(/_/g, "/");
+        while (b64.length % 4 !== 0) b64 += "=";
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const jsonStr = new TextDecoder().decode(bytes);
+        const obj = JSON.parse(jsonStr);
+        if (!obj || typeof obj !== "object" || !obj.p) return null;
+        return obj;
+      } catch {
+        return null;
+      }
+    }
+
+    async function sha256ShortHex(input) {
+      try {
+        const data = new TextEncoder().encode(input);
+        const buf = await crypto.subtle.digest("SHA-256", data);
+        return Array.from(new Uint8Array(buf))
+          .map((b) => b.toString(16).padStart(2, "0"))
+          .join("")
+          .slice(0, 24)
+          .toUpperCase();
+      } catch {
+        return ("SIG" + Date.now().toString(36)).toUpperCase();
+      }
+    }
+
+    function renderStandaloneProposalFlow(prop) {
+      const container = $("proposal-direct-flow");
+      clearEl(container);
+      $("access-card").classList.add("hidden");
+      $("portal-content").classList.add("hidden");
+      container.classList.remove("hidden");
+
+      const companyName = String(prop.co || "Rainbow Pools Unlimited LLC").trim();
+      const companyPhone = String(prop.ph || "(813) 701-4485").trim();
+      const companyEmail = String(prop.em || "Robert.Offenbacker@gmail.com").trim();
+      const proposalNo = String(prop.p || "PROPOSAL").trim();
+      const totalAmt = Number(prop.t) || 0;
+      const depositPct = Math.min(100, Math.max(10, Number(prop.dp) || 50));
+      const depositAmt = Number(prop.da) || Math.round(totalAmt * (depositPct / 100) * 100) / 100;
+      const balanceAmt = Number(prop.ba) >= 0 ? Number(prop.ba) : Math.max(0, totalAmt - depositAmt);
+      const validUntil = String(prop.v || "").trim();
+      const warranty = String(prop.wt || "1-year installation workmanship warranty; manufacturer warranty applies to new OEM equipment.").trim();
+      const stripePayUrl = isSafeHttpsUrl(prop.pay) ? String(prop.pay).trim() : "";
+
+      if (isValidHexColor(prop.pr)) {
+        document.documentElement.style.setProperty("--primary", prop.pr);
+      }
+      document.title = `Sign, Approve & Pay ${proposalNo} — ${companyName}`;
+      $("company-name").textContent = `${companyName} — Proposal Approval`;
+      $("company-contact").textContent = [companyPhone, companyEmail].filter(Boolean).join(" • ");
+
+      const storageKey = `rp_signed_proposal_${proposalNo}`;
+      let savedApproval = null;
+      try {
+        const rawSaved = localStorage.getItem(storageKey);
+        if (rawSaved) savedApproval = JSON.parse(rawSaved);
+      } catch {}
+
+      // 1) Summary Card
+      const summaryCard = createEl("section", "card");
+      const headRow = createEl("div", "row-between");
+      const headLeft = createEl("div");
+      headLeft.appendChild(createEl("h2", "", `${prop.cat || "Pool Equipment Repair"} — ${proposalNo}`));
+      headLeft.appendChild(
+        createEl(
+          "div",
+          "muted",
+          `Prepared for ${prop.cn || "Valued Customer"}${prop.ca ? " • " + prop.ca : ""}`
+        )
+      );
+      const statusBadge = createEl(
+        "span",
+        `badge ${savedApproval ? "success" : "warning"}`,
+        savedApproval ? "SIGNED & APPROVED" : "AWAITING SIGNATURE"
+      );
+      headRow.appendChild(headLeft);
+      headRow.appendChild(statusBadge);
+      summaryCard.appendChild(headRow);
+
+      if (prop.eq) {
+        const eqNote = createEl("div", "muted", `Equipment: ${prop.eq}`);
+        eqNote.style.marginTop = "8px";
+        summaryCard.appendChild(eqNote);
+      }
+
+      const kpiGrid = createEl("div", "kpi-grid");
+      const addKpi = (label, value, color) => {
+        const k = createEl("div", "kpi");
+        k.appendChild(createEl("div", "kpi-label", label));
+        const v = createEl("div", "kpi-value", value);
+        if (color) v.style.color = color;
+        k.appendChild(v);
+        kpiGrid.appendChild(k);
+      };
+      addKpi("Total Proposal", formatCurrency(totalAmt), "");
+      addKpi(`Deposit Due Now (${depositPct}%)`, formatCurrency(depositAmt), "var(--success)");
+      addKpi("Balance on Completion", formatCurrency(balanceAmt), "");
+      if (validUntil) addKpi("Valid Through", validUntil, "");
+      summaryCard.appendChild(kpiGrid);
+
+      if (Array.isArray(prop.li) && prop.li.length > 0) {
+        const scopeTitle = createEl("div", "kpi-label", "Included Parts & Scope");
+        scopeTitle.style.marginTop = "16px";
+        summaryCard.appendChild(scopeTitle);
+        const scopeList = createEl("div", "list");
+        for (const li of prop.li) {
+          const row = createEl("div", "item");
+          const rb = createEl("div", "row-between");
+          rb.appendChild(createEl("strong", "", String(li.n || "Equipment / Part")));
+          rb.appendChild(createEl("span", "badge", `Qty ${Number(li.q) || 1} • Included`));
+          row.appendChild(rb);
+          scopeList.appendChild(row);
+        }
+        summaryCard.appendChild(scopeList);
+      }
+
+      const warrantyNote = createEl("div", "muted", `Warranty: ${warranty}`);
+      warrantyNote.style.marginTop = "14px";
+      summaryCard.appendChild(warrantyNote);
+      container.appendChild(summaryCard);
+
+      // 2) Step 1 — Digital Signature & Approval Card
+      const signCard = createEl("section", "card");
+      signCard.appendChild(createEl("h2", "", "Step 1: Sign & Approve Proposal"));
+
+      // 3) Step 2 — Deposit Payment Card
+      const payCard = createEl("section", "card");
+      payCard.appendChild(createEl("h2", "", `Step 2: Pay Deposit (${formatCurrency(depositAmt)})`));
+      payCard.appendChild(
+        createEl(
+          "div",
+          "muted",
+          "Submit your deposit to reserve equipment parts and lock in your installation schedule."
+        )
+      );
+
+      const renderPaymentOptions = (approvalInfo) => {
+        while (payCard.children.length > 2) payCard.removeChild(payCard.lastChild);
+        const payList = createEl("div", "list");
+
+        if (stripePayUrl) {
+          const stripeItem = createEl("div", "item");
+          stripeItem.appendChild(createEl("strong", "", "Pay Online by Card or Apple Pay"));
+          stripeItem.appendChild(createEl("div", "muted", "Instant encrypted Stripe Checkout receipt."));
+          const payLink = createEl("a", "btn-link", `Pay ${formatCurrency(depositAmt)} Securely Online →`);
+          payLink.href = stripePayUrl;
+          payLink.target = "_blank";
+          payLink.rel = "noopener noreferrer";
+          payLink.style.background = "var(--success)";
+          stripeItem.appendChild(payLink);
+          payList.appendChild(stripeItem);
+        }
+
+        const zelleItem = createEl("div", "item");
+        zelleItem.appendChild(createEl("strong", "", "Preferred Fee-Free Zelle Payment"));
+        zelleItem.appendChild(
+          createEl(
+            "div",
+            "muted",
+            `Send ${formatCurrency(depositAmt)} via Zelle to ${companyPhone} or ${companyEmail}. Include memo: "${proposalNo} Deposit".`
+          )
+        );
+        const copyRow = createEl("div", "chem-row");
+        const makeCopyBtn = (label, value) => {
+          const btn = createEl("button", "secondary", label);
+          btn.type = "button";
+          btn.style.minHeight = "38px";
+          btn.style.padding = "7px 12px";
+          btn.style.fontSize = "0.84rem";
+          btn.addEventListener("click", async () => {
+            try {
+              await navigator.clipboard.writeText(value);
+              const prev = btn.textContent;
+              btn.textContent = "Copied ✓";
+              setTimeout(() => { btn.textContent = prev; }, 1800);
+            } catch {
+              setBanner(`Copy value: ${value}`, "success");
+            }
+          });
+          return btn;
+        };
+        if (companyPhone) copyRow.appendChild(makeCopyBtn(`Copy Phone: ${companyPhone}`, companyPhone));
+        if (companyEmail) copyRow.appendChild(makeCopyBtn(`Copy Email: ${companyEmail}`, companyEmail));
+        copyRow.appendChild(makeCopyBtn(`Copy Memo: ${proposalNo}`, `${proposalNo} Deposit — ${formatCurrency(depositAmt)}`));
+        zelleItem.appendChild(copyRow);
+        payList.appendChild(zelleItem);
+
+        const actionRow = createEl("div", "row-between");
+        actionRow.style.marginTop = "10px";
+        const printBtn = createEl("button", "secondary", "Print / Save Signed Copy");
+        printBtn.type = "button";
+        printBtn.addEventListener("click", () => window.print());
+        actionRow.appendChild(printBtn);
+
+        if (approvalInfo && companyEmail) {
+          const mailSubject = encodeURIComponent(`Signed & Approved: ${proposalNo} (${approvalInfo.signerName})`);
+          const mailBody = encodeURIComponent(
+            `I have digitally signed and approved Proposal ${proposalNo} for ${formatCurrency(totalAmt)} (Deposit: ${formatCurrency(depositAmt)}).\n\nSigned by: ${approvalInfo.signerName}\nVerification Digest: ${approvalInfo.digest}\nDate: ${approvalInfo.signedAtIso}`
+          );
+          const mailBtn = createEl("a", "btn-link", "Email Confirmation Copy");
+          mailBtn.href = `mailto:${companyEmail}?subject=${mailSubject}&body=${mailBody}`;
+          actionRow.appendChild(mailBtn);
+        }
+
+        payCard.appendChild(payList);
+        payCard.appendChild(actionRow);
+      };
+
+      const renderSignedConfirmation = (approvalInfo) => {
+        while (signCard.children.length > 1) signCard.removeChild(signCard.lastChild);
+        statusBadge.className = "badge success";
+        statusBadge.textContent = "SIGNED & APPROVED";
+        const okBox = createEl(
+          "div",
+          "alert success",
+          `✓ Digitally signed by ${approvalInfo.signerName} on ${new Date(approvalInfo.signedAtIso).toLocaleString("en-US")}. Verification Digest: ${approvalInfo.digest}`
+        );
+        okBox.style.marginTop = "10px";
+        signCard.appendChild(okBox);
+        if (approvalInfo.signatureDataUrl && approvalInfo.signatureDataUrl.startsWith("data:image/png;base64,")) {
+          const sigImg = document.createElement("img");
+          sigImg.src = approvalInfo.signatureDataUrl;
+          sigImg.alt = "Signed customer signature";
+          sigImg.style.maxHeight = "96px";
+          sigImg.style.maxWidth = "100%";
+          sigImg.style.marginTop = "10px";
+          sigImg.style.background = "#ffffff";
+          sigImg.style.borderRadius = "8px";
+          sigImg.style.border = "1px solid var(--border)";
+          sigImg.style.padding = "6px";
+          signCard.appendChild(sigImg);
+        }
+        renderPaymentOptions(approvalInfo);
+      };
+
+      if (savedApproval) {
+        renderSignedConfirmation(savedApproval);
+      } else {
+        signCard.appendChild(
+          createEl(
+            "div",
+            "muted",
+            `By typing your full legal name and signing below, you authorize ${companyName} to proceed with Proposal ${proposalNo} (${formatCurrency(totalAmt)}) under the listed payment and warranty terms.`
+          )
+        );
+        const formWrap = createEl("div");
+        formWrap.style.display = "grid";
+        formWrap.style.gap = "12px";
+        formWrap.style.marginTop = "12px";
+
+        const nameInput = document.createElement("input");
+        nameInput.type = "text";
+        nameInput.maxLength = 120;
+        nameInput.placeholder = "Type your full legal name";
+        if (prop.cn) nameInput.value = String(prop.cn);
+
+        const emailInput = document.createElement("input");
+        emailInput.type = "text";
+        emailInput.maxLength = 160;
+        emailInput.placeholder = "Your email address (for receipt & scheduling updates)";
+
+        const sigLabel = createEl("div", "muted", "Draw your signature below (finger or mouse):");
+        const sigWrap = createEl("div", "sig-wrap");
+        const canvas = createEl("canvas", "sig-canvas");
+        sigWrap.appendChild(canvas);
+
+        const btnRow = createEl("div", "row-between");
+        const clearBtn = createEl("button", "secondary", "Clear Signature");
+        clearBtn.type = "button";
+        const submitBtn = createEl("button", "", `Sign, Approve & Continue to Pay (${formatCurrency(depositAmt)})`);
+        submitBtn.type = "button";
+        submitBtn.style.background = "var(--success)";
+
+        btnRow.appendChild(clearBtn);
+        btnRow.appendChild(submitBtn);
+
+        formWrap.appendChild(nameInput);
+        formWrap.appendChild(emailInput);
+        formWrap.appendChild(sigLabel);
+        formWrap.appendChild(sigWrap);
+        formWrap.appendChild(btnRow);
+        signCard.appendChild(formWrap);
+
+        renderPaymentOptions(null);
+
+        requestAnimationFrame(() => {
+          const pad = attachSignaturePad(canvas);
+          clearBtn.addEventListener("click", () => pad.clear());
+          submitBtn.addEventListener("click", async () => {
+            const signerName = nameInput.value.trim();
+            const customerEmail = emailInput.value.trim();
+            if (signerName.length < 2) {
+              setBanner("Please enter your full legal name before signing.", "error");
+              return;
+            }
+            if (!pad.hasSignature()) {
+              setBanner("Please draw your signature in the white box before submitting.", "error");
+              return;
+            }
+            submitBtn.disabled = true;
+            submitBtn.textContent = "Recording Approval...";
+            setBanner("", "");
+
+            const signedAtIso = new Date().toISOString();
+            const signatureDataUrl = canvas.toDataURL("image/png");
+            let digest = await sha256ShortHex(`${proposalNo}|${prop.w || ""}|${signerName}|${signedAtIso}`);
+            let notifiedCompany = false;
+
+            let serverData = null;
+            try {
+              const resp = await fetch("/.netlify/functions/approve-proposal", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  proposalNumber: proposalNo,
+                  workOrderId: String(prop.w || ""),
+                  customerName: String(prop.cn || signerName),
+                  customerEmail,
+                  signerName,
+                  category: String(prop.cat || ""),
+                  totalAmount: totalAmt,
+                  depositAmount: depositAmt,
+                  paymentMethod: stripePayUrl ? "Online / Zelle" : "Zelle / Cash App",
+                  signatureDataUrl
+                })
+              });
+              serverData = await resp.json().catch(() => null);
+              if (!resp.ok || !serverData || serverData.ok !== true) {
+                const errMsg = (serverData && serverData.error) || "Could not verify your approval with the server. Please try again or call the office.";
+                setBanner(errMsg, "error");
+                return;
+              }
+            } catch {
+              setBanner("Network error: proposal approval was NOT submitted yet. Your signature is still on screen — please retry when connected.", "error");
+              return;
+            }
+
+            if (serverData.signatureDigest) digest = serverData.signatureDigest;
+            notifiedCompany = Boolean(serverData.notifiedCompany);
+
+            const approvalRecord = {
+              proposalNo,
+              signerName,
+              customerEmail,
+              signedAtIso: serverData.verifiedAt || signedAtIso,
+              digest,
+              signatureDataUrl,
+              notifiedCompany
+            };
+            try { localStorage.setItem(storageKey, JSON.stringify(approvalRecord)); } catch {}
+            renderSignedConfirmation(approvalRecord);
+            setBanner(
+              notifiedCompany
+                ? `Proposal ${proposalNo} signed & verified! ${companyName} has been notified automatically — complete your deposit below.`
+                : `Proposal ${proposalNo} recorded (Digest: ${digest}). Office notification is pending confirmation.`,
+              notifiedCompany ? "success" : "warn"
+            );
+            payCard.scrollIntoView({ behavior: "smooth", block: "start" });
+          });
+        });
+      }
+
+      container.appendChild(signCard);
+      container.appendChild(payCard);
+    }
+
+    $("btn-load-portal").addEventListener("click", () => {
+      loadPortal($("input-tenant").value, $("input-token").value);
+    });
+    $("btn-refresh").addEventListener("click", () => {
+      if (activeTenantId && activeToken) loadPortal(activeTenantId, activeToken);
+    });
+
+    const params = new URLSearchParams(window.location.search);
+    const paramProposal = params.get("proposal") || "";
+    const decodedProposal = decodeProposalParam(paramProposal);
+    if (decodedProposal) {
+      renderStandaloneProposalFlow(decodedProposal);
+    } else {
+      const paramTenant = params.get("tenant") || "";
+      const paramToken = params.get("token") || "";
+      if (paramTenant) $("input-tenant").value = paramTenant;
+      if (paramToken) $("input-token").value = paramToken;
+      if (paramTenant && paramToken) {
+        loadPortal(paramTenant, paramToken);
+      }
+    }
+  </script>
+</body>
+</html>

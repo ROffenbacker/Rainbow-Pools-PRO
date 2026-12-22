@@ -18,6 +18,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -68,12 +70,15 @@ fun DocumentManagementTab(
     hasAdminAccess: Boolean,
     onCreateDocument: (DigitalDocumentRecord) -> Unit,
     onSignDocument: (String, String, String) -> Unit,
+    onResetSignature: (String) -> Unit = {},
+    onShareForCustomer: (DigitalDocumentRecord) -> Unit = {},
     onPrintDocument: (DigitalDocumentRecord) -> Unit,
     onPrintServiceReport: (ServiceReport) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedCategory by remember { mutableStateOf<DigitalDocumentCategory?>(null) }
     var signingDoc by remember { mutableStateOf<DigitalDocumentRecord?>(null) }
+    var resetConfirmDoc by remember { mutableStateOf<DigitalDocumentRecord?>(null) }
     var viewingDoc by remember { mutableStateOf<DigitalDocumentRecord?>(null) }
     var showNewDocDialog by remember { mutableStateOf(false) }
 
@@ -119,14 +124,17 @@ fun DocumentManagementTab(
                     Button(
                         onClick = { showNewDocDialog = true },
                         shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.heightIn(min = 42.dp).testTag("docs_new_btn")
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("docs_new_btn")
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text("New Doc", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(ElevateTokens.ChipGap),
+                    verticalArrangement = Arrangement.spacedBy(ElevateTokens.ChipRowGap)
+                ) {
                     FilterChip(
                         selected = selectedCategory == null,
                         onClick = { selectedCategory = null },
@@ -167,21 +175,29 @@ fun DocumentManagementTab(
                                 )
                             }
                             if (doc.isSigned) {
-                                Surface(shape = RoundedCornerShape(8.dp), color = DocGreen.copy(alpha = 0.14f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)) {
+                                Surface(shape = RoundedCornerShape(999.dp), color = DocGreen.copy(alpha = 0.14f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    ) {
                                         Icon(Icons.Default.Verified, contentDescription = null, tint = DocGreen, modifier = Modifier.size(13.dp))
-                                        Spacer(modifier = Modifier.width(3.dp))
                                         Text("Signed", color = DocGreen, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                                     }
                                 }
                             } else if (doc.requiresSignature) {
-                                Surface(shape = RoundedCornerShape(8.dp), color = DocAmber.copy(alpha = 0.14f)) {
+                                val badgeLabel = when (doc.category) {
+                                    DigitalDocumentCategory.SERVICE_AGREEMENT -> "Customer Signature"
+                                    DigitalDocumentCategory.EMPLOYEE_DOCUMENT -> "Employee Signature"
+                                    else -> "Needs Signature"
+                                }
+                                Surface(shape = RoundedCornerShape(999.dp), color = DocAmber.copy(alpha = 0.14f)) {
                                     Text(
-                                        text = "Needs Signature",
+                                        text = badgeLabel,
                                         color = DocAmber,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                        fontSize = 10.5.sp,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                     )
                                 }
                             }
@@ -189,39 +205,78 @@ fun DocumentManagementTab(
                         if (doc.summary.isNotBlank()) {
                             Text(doc.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        if (doc.requiresSignature && !doc.isSigned && doc.category == DigitalDocumentCategory.SERVICE_AGREEMENT) {
+                            Text(
+                                text = "For customer review & signature — send to the client, or hand this device to the customer in person.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         if (doc.isSigned) {
                             Text(
-                                text = "E-Signed by ${doc.signedByName} on ${dateFmt.format(Date(doc.signedAtMillis))} • Digest ${doc.signatureDigest}",
+                                text = "Signed by ${doc.signedByName} on ${dateFmt.format(Date(doc.signedAtMillis))} • Digest ${doc.signatureDigest}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = DocGreen,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(ElevateTokens.ChipGap),
+                            verticalArrangement = Arrangement.spacedBy(ElevateTokens.ChipRowGap),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             OutlinedButton(
                                 onClick = { viewingDoc = doc },
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(1f).heightIn(min = 42.dp)
+                                modifier = Modifier.heightIn(min = 48.dp)
                             ) { Text("Read", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
-                            if (doc.requiresSignature && !doc.isSigned) {
+                            if (doc.category == DigitalDocumentCategory.SERVICE_AGREEMENT && !doc.isSigned) {
                                 Button(
-                                    onClick = { signingDoc = doc },
-                                    colors = ButtonDefaults.buttonColors(containerColor = DocGreen),
+                                    onClick = { onShareForCustomer(doc) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = DocBlue),
                                     shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.weight(1.2f).heightIn(min = 42.dp).testTag("doc_sign_btn_${doc.id}")
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("doc_send_customer_btn_${doc.id}")
                                 ) {
-                                    Icon(Icons.Default.Draw, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("E-Sign", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Send to Customer", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            if (doc.requiresSignature && !doc.isSigned) {
+                                val signBtnLabel = when (doc.category) {
+                                    DigitalDocumentCategory.SERVICE_AGREEMENT -> "Customer Sign"
+                                    DigitalDocumentCategory.EMPLOYEE_DOCUMENT -> "Employee Sign"
+                                    else -> "Collect Signature"
+                                }
+                                OutlinedButton(
+                                    onClick = { signingDoc = doc },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, DocGreen.copy(alpha = 0.65f)),
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("doc_sign_btn_${doc.id}")
+                                ) {
+                                    Icon(Icons.Default.Draw, contentDescription = null, tint = DocGreen, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(signBtnLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = DocGreen)
+                                }
+                            }
+                            if (doc.isSigned && hasAdminAccess) {
+                                OutlinedButton(
+                                    onClick = { resetConfirmDoc = doc },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("doc_reset_sig_btn_${doc.id}")
+                                ) {
+                                    Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Reset Signature", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                             OutlinedButton(
                                 onClick = { onPrintDocument(doc) },
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(1f).heightIn(min = 42.dp)
+                                modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text("PDF", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
@@ -300,10 +355,10 @@ fun DocumentManagementTab(
                                 OutlinedButton(
                                     onClick = { onPrintServiceReport(rep) },
                                     shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.heightIn(min = 40.dp)
+                                    modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
                                     Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text("Branded PDF", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
@@ -336,20 +391,51 @@ fun DocumentManagementTab(
         )
     }
 
-    // Electronic Signature Dialog (Reusing DigitalSignaturePad)
+    // Electronic Signature Dialog (In-Person Customer / Employee Handoff)
     signingDoc?.let { doc ->
         var signerName by remember(doc.id) { mutableStateOf("") }
         var strokes by remember(doc.id) { mutableStateOf("") }
+        val isCustomerAgreement = doc.category == DigitalDocumentCategory.SERVICE_AGREEMENT
+        val isEmployeeDoc = doc.category == DigitalDocumentCategory.EMPLOYEE_DOCUMENT
+        val dialogTitle = when {
+            isCustomerAgreement -> "In-Person Customer Signature"
+            isEmployeeDoc -> "Employee Acknowledgment Signature"
+            else -> "Collect Signature: ${doc.title}"
+        }
+        val handoffNote = when {
+            isCustomerAgreement -> "Hand this device to the customer to review and sign. Office/admin staff should not sign service agreements on the customer's behalf."
+            isEmployeeDoc -> "Hand this device to the employee to review and acknowledge."
+            else -> "Ask the authorized signer to enter their full legal name and sign below."
+        }
+        val signerFieldLabel = when {
+            isCustomerAgreement -> "Customer Full Legal Name"
+            isEmployeeDoc -> "Employee Full Legal Name"
+            else -> "Signer Full Legal Name"
+        }
         AlertDialog(
             onDismissRequest = { signingDoc = null },
-            title = { Text("Sign: ${doc.title}", fontWeight = FontWeight.ExtraBold) },
+            title = { Text(dialogTitle, fontWeight = FontWeight.ExtraBold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = DocAmber.copy(alpha = 0.14f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = handoffNote,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DocAmber,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                    Text(doc.title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     Text(doc.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(
                         value = signerName,
                         onValueChange = { signerName = it },
-                        label = { Text("Signer Full Legal Name") },
+                        label = { Text(signerFieldLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("doc_signer_name_input")
                     )
@@ -368,11 +454,43 @@ fun DocumentManagementTab(
                     },
                     enabled = signerName.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(containerColor = DocGreen),
-                    modifier = Modifier.testTag("doc_confirm_sign_btn")
-                ) { Text("Verify & Lock Signature", fontWeight = FontWeight.Bold) }
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("doc_confirm_sign_btn")
+                ) { Text("Verify & Save Signature", fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                TextButton(onClick = { signingDoc = null }) { Text("Cancel") }
+                TextButton(
+                    onClick = { signingDoc = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Cancel") }
+            }
+        )
+    }
+
+    // Confirm Signature Reset Dialog (Undo test / erroneous signature)
+    resetConfirmDoc?.let { doc ->
+        AlertDialog(
+            onDismissRequest = { resetConfirmDoc = null },
+            title = { Text("Reset Signature?", fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Text(
+                    text = "This clears the signature from \"${doc.title}\" (currently signed by ${doc.signedByName}) so you can send it to the customer to sign.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onResetSignature(doc.id)
+                        resetConfirmDoc = null
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("doc_confirm_reset_sig_btn")
+                ) { Text("Clear Signature", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { resetConfirmDoc = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Keep") }
             }
         )
     }
@@ -389,7 +507,10 @@ fun DocumentManagementTab(
             title = { Text("Add Digital Document", fontWeight = FontWeight.ExtraBold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(ElevateTokens.ChipGap),
+                        verticalArrangement = Arrangement.spacedBy(ElevateTokens.ChipRowGap)
+                    ) {
                         listOf(
                             DigitalDocumentCategory.SERVICE_AGREEMENT,
                             DigitalDocumentCategory.WARRANTY,

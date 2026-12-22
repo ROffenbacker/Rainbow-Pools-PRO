@@ -116,12 +116,152 @@
   - **SYNC-01 (`DailyDispatchCacheManager.kt`, `OfflineSyncWorker.kt`, `OfflineFieldSyncTest.kt`)**: Added tenant-partitioned `FailedEmailDispatch` queue (`markOfflineEmailFailed`, `getFailedEmailDispatches`, `clearFailedOfflineEmail`). `OfflineSyncWorker` now scopes queued email flushes to `repository.activeTenantId.value`, blocks cross-tenant report dispatches, records missing reports as failed instead of falsely calling `markOfflineEmailSent`, and returns `Result.failure()` (never fake `Result.success()`) when retries exhaust with pending/failed sync work. Verified by `OfflineFieldSyncTest` (5/5).
   - **DISP-01 (`PoolRepository.kt`)**: Scoped `hasQueuedOfflineItems()` email/photo queue checks to `activeTenantId.value`, filtered post-commit `SYNCED` customer updates by `tenantId`, and keyed `reconcilePendingRouteReordersWithCloud()` by composite `(tenantId, customerId)` so identical IDs across companies cannot collide.
 - **Next Bounded Tasks (Phase 1–4 Continuation)**:
-  - Room schema export (`DATA-01`: `exportSchema = true` + KSP schema location + migration fixtures).
-  - Server-side Twilio relay migration (removing `BuildConfig.TWILIO_*` reliance from `SmsAlertService.kt`).
-  - Field Technician `Details | Report` visual polish pass aligned with the PDF outdoor-ergonomics reference (high-contrast status bar, clean Pause/Finish footer, crisp checklist states).
+  - Move Twilio credentials out of `BuildConfig` in `SmsAlertService.kt` onto server-side `dispatchCloudNotification` once backend env secrets are configured.
   - Install locked npm dependencies for `functions/` and `firestore.test.js` emulator tests before deploying `firestore.rules` + Cloud Functions + Hosting.
+  - Continue Phase 4–5 polish (dispatch conflict-preview UI, web/native visual token alignment).
+
+### P1 Schema Export, Truthful Comms & Field Ergonomics Checkpoint (v165.0, 2026-12-20 — Wave 3)
+- **Verified Tested (29/29 targeted JVM/Robolectric tests passed, 0 failed, 0 skipped)**:
+  - **DATA-01 (`app/build.gradle.kts`, `PoolDatabase.kt`)**: Configured KSP `room.schemaLocation` (`$projectDir/schemas`) and enabled `exportSchema = true` on `PoolDatabase` v16. Confirmed versioned JSON schema snapshot generated under `app/schemas/com.example.data.local.PoolDatabase/16.json` with zero schema/version disruption. Verified by `PoolDatabasePersistenceTest` (8/8) and `DatabaseReliabilityAndSitePhotosTest` (3/3).
+  - **Field Report Truthful Send State & Outdoor Ergonomics (`ServiceReportScreen.kt`)**: Removed premature `viewModel.markReportSent(report.id)` calls before `dispatchServiceReportEmail()` confirmed delivery (so failed/unconfigured emails are no longer marked sent; `MainViewModel.dispatchServiceReportEmail` marks sent only on `EmailDispatchResult.Success`). Raised sticky thumb-zone **Complete & Send** button minimum height from `46.dp` to `50.dp` for wet-hand outdoor accessibility (`>=48.dp`).
+  - **COMMS-01 / SEC-03 Follow-up (`SmsAlertService.kt`, `functions/src/index.ts`)**: Added recipient phone/email format validation and updated `dispatchCloudNotification` statuses from `DELIVERED_CLOUD_SMS` / `DELIVERED_CLOUD_EMAIL` to honest `ACCEPTED_BY_PROVIDER_SMS` / `ACCEPTED_BY_PROVIDER_EMAIL` (since provider HTTP 200 means accepted, not handset delivery). Marked legacy client-side `BuildConfig` Twilio fallback with explicit migration guidance while preserving Google Messages handoff (`GoogleMessagesHandoffTest`, 4/4).
+  - **Security Regression**: `SecurityAuditRegressionTest` (14/14).
+  - *(Note: `functions/src/index.ts` TypeScript compilation remains unverified in this container because `functions/node_modules` is absent.)*
+
+### P1 Dispatch Conflict Preservation & Recovery UI Checkpoint (v166.0, 2026-12-20 — Wave 4)
+- **Preserved External Update**: Kept `versionCode = 166`, `versionName = "166.0"`, `applicationId = "com.aistudio.poolcrm.vqrkz"`, `namespace = "com.example"`, and signing configs untouched alongside KSP Room schema export (`app/schemas/com.example.data.local.PoolDatabase/16.json`).
+- **Verified Tested (22/22 targeted JVM/Robolectric tests passed, 0 failed, 0 skipped)**:
+  - **DISP-01 (`PoolRepository.kt`, `MainViewModel.kt`, `RouteScreen.kt`, `OfflineFieldSyncTest.kt`)**:
+    - Added `DispatchConflictRecord` and durable `KEY_DISPATCH_CONFLICTS` (`dispatchConflicts` `StateFlow`) so stale offline route reorders (`StaleCloudRouteException`) are **preserved** instead of silently dropped.
+    - Added `getDispatchConflicts(tenantId)`, `dismissDispatchConflict(operationId)`, and `retryDispatchConflictWithLatestRevision(operationId)` (rebasing `expectedRevision` and `newRevision` cleanly against the remote revision).
+    - Added a tenant-filtered **Route Conflict Recovery Banner** in `RouteScreen.kt` (visible only when conflicts exist) with `>=48.dp` **Preview** (showing saved stop order in a dialog), **Keep Cloud**, and **Re-Apply Mine** actions.
+    - Verified by `OfflineFieldSyncTest` (6/6, including new `reconcilePendingRouteReorders_preservesConflictedOpForReviewAndAllowsRetryOrDismiss`), `MultiTenantArchitectureTest` (6/6), and `Phase4And5SaasPlatformTest` (10/10).
+- **Remaining Next Steps**:
+  - Migrate legacy client-side `BuildConfig` Twilio credentials in `SmsAlertService.kt` fully onto server-side `dispatchCloudNotification` once backend env secrets are configured.
+  - Install locked npm dependencies for `functions/` and `firestore.test.js` emulator tests before deploying `firestore.rules` + Cloud Functions + Hosting.
+  - Review `public/assets/aistudio/` attachments before Netlify publish and configure `ALLOWED_ADMIN_EMAILS` in Netlify.
+  - Continue Phase 5–7 polish (web/native visual token refinement, large-dataset profiling, and remaining P1 backend/billing verifications).
+
+### P1 Honest Backup Telemetry & Queue Exception Diagnostics Checkpoint (v166.0, 2026-12-20 — Wave 5)
+- **Preserved Identity & Baseline**: Kept `versionCode = 166`, `versionName = "166.0"`, `applicationId = "com.aistudio.poolcrm.vqrkz"`, `namespace = "com.example"`, and signing configs untouched.
+- **Verified Tested (23/23 targeted JVM/Robolectric tests passed, 0 failed, 0 skipped; `compile_applet` PASS)**:
+  - **DR-01 (`functions/src/index.ts`, `EnterpriseControlCenterEngine.kt`, `EnterpriseControlCenterTab.kt`)**:
+    - Relabeled `buildTenantBackupSummary()` from `status: "VERIFIED"` to `status: "METADATA_SUMMARY_ONLY"` with `backupKind: "COUNT_TELEMETRY_ONLY"` and `isRestorableSnapshot: false`, and updated `cloud_telemetry.lastCloudBackupKind` accordingly so nightly count telemetry is never mistaken for a restorable database backup.
+    - Updated `LOCAL_SERVER_DEPENDENCY_MATRIX` and `EnterpriseControlCenterTab` (`Cloud Nightly Check` = `"Count telemetry only (02:00 ET) — not a restorable backup"`) to make clear that restorable snapshots live in the local 5-slot SHA-256 Recovery Vault.
+    - *(Note: `functions/src/index.ts` TypeScript compilation remains unverified in this container because `functions/node_modules` is absent.)*
+  - **SYNC-01 & DISP-01 (`EnterpriseControlCenterEngine.kt`, `EnterpriseControlCenterTab.kt`, `Phase4And5SaasPlatformTest.kt`)**:
+    - Added tenant-scoped `failedOfflineEmailsCount` (from `DailyDispatchCacheManager.getFailedEmailDispatches`) and `dispatchConflictsCount` (from `dispatch_route_conflicts_v1`) to `BackupAndDrTelemetry`.
+    - Escalated `drReadinessSeverity` to `HealthSeverity.WARNING` whenever either queue count is `> 0`, added a `"Queue Exceptions"` row in `EnterpriseControlCenterTab`, and exported integer counts + `"cloudScheduleKind": "COUNT_TELEMETRY_ONLY"` in `buildSafeDiagnosticReportJson()` with zero PII.
+    - Verified by `Phase4And5SaasPlatformTest` (10/10, asserting `failedOfflineEmailsCount == 1`, `dispatchConflictsCount == 0`, `cloudScheduleKind == "COUNT_TELEMETRY_ONLY"`, and no leaked customer email/name), `EnterpriseControlCenterAndCloudIndependenceTest` (4/4), `DatabaseReliabilityAndSitePhotosTest` (3/3), and `OfflineFieldSyncTest` (6/6).
+  - **Web Parity & Build Checks**: `webadmin/{index.html,sw.js}` <-> `public/{index.html,sw.js}` byte-identical (`BYTE_IDENTICAL_OK`), `node --check` on `netlify/functions/approve-proposal.mjs`, `netlify/functions/send-email.mjs`, and `public/sw.js` (`NODE_CHECK_OK`), and `compile_applet` full Android build succeeded.
+- **Remaining Next Steps**:
+  - Continue Phase 5–7 visual/performance profiling and `BILL-01` rounding/minor-unit audit.
+
+### P0/P1 Security, Cloud Build & Firestore Emulator Verification Checkpoint (v166.0, 2026-12-20 — Wave 5.5)
+- **Verified Tested**:
+  - **Firestore Rules Emulator (`firestore.rules`, `firestore.test.js`)**: Executed against the real local Firestore Emulator (`firebase emulators:exec --only firestore`). Updated Tests 24 & 26 to assert the hardened RULE-01 (`email_verified == true` for invitation claims) and RULE-02 (client writes to `RUNNING`/`claimToken` and `attempts/*` denied; allowlisted `APPROVED` update allowed). **28/28 PASSED (0 failed)**.
+  - **Cloud Functions TypeScript (`functions/src/index.ts`)**: Installed `functions/` dependencies and ran `tsc --strict`. Fixed strict typing on `rules` array in `scheduledTenantAutomationScan`; **BUILD CLEAN (`FUNCTIONS_TS_BUILD_OK`)**.
+  - **Netlify Attachment Exclusion (`netlify.toml`, `.gitignore`)**: Switched Netlify build to stage `public/` into `netlify-dist/` excluding `assets/aistudio/` (no workspace files deleted; `SupplierInvoicePriceParserTest` 4/4 PASSED; `NETLIFY_STAGE_OK`).
+  - **Twilio Secrets Off Android APK (`.env.example`, `app/build.gradle.kts`, `SmsAlertService.kt`, `SmsAlertComposerDialog.kt`)**: Commented out `TWILIO_*` in `.env.example`, added `TWILIO_*` and Netlify `SMTP_*`/`ALLOWED_ADMIN_EMAILS` keys to `secrets.ignoreList`, removed direct `BuildConfig.TWILIO_*` reads and OkHttp Basic Auth calls from `SmsAlertService.kt`, and kept zero-permission Google Messages handoff intact (`GoogleMessagesHandoffTest` 4/4, `LocalWebServerSecurityTest` 5/5).
+  - **Netlify Admin Allowlist**: Documented `ALLOWED_ADMIN_EMAILS=robert.offenbacker@gmail.com` in `.env.example` (server-side fail-closed guard preserved in `netlify/functions/send-email.mjs`).
+  - **Still Requires Owner's External Dashboards**: Entering `ALLOWED_ADMIN_EMAILS` (and SMTP password) in Netlify Site Configuration, setting `TWILIO_*` via `firebase functions:secrets:set` if automated SMS is desired, and running live `firebase deploy` / Netlify publish.
+
+### P1 Customer-Only Contract Signing, Bubble Spacing Overhaul & Schema Guard Checkpoint (v166.0, 2026-12-20 — Wave 6)
+- **Customer-Facing Service Agreement Signing (`DocumentManagementTab.kt`, `MainViewModel.kt`, `PlatformUpgradesScreen.kt`)**:
+  - Replaced misleading `"E-Sign"` button on Service Agreements with **`Send to Customer`** (native share sheet with branded agreement terms) and clearly labeled **`Customer Sign`** (in-person handoff with amber reminder banner: *"Hand this device to the customer to review and sign"*).
+  - Relabeled employee docs as **`Employee Sign`** and added **`Reset Signature`** (with confirmation dialog) via `resetDigitalDocumentSignature()` so accidental/test signatures can be undone cleanly.
+  - Raised all vault action buttons to `>=48.dp` height.
+- **Bubble / Chip Spacing Overhaul (`ElevateDesignComponents.kt` + 12 UI files)**:
+  - Added `ElevateTokens.ChipGap = 8.dp` and `ChipRowGap = 8.dp`; widened `ElevateStatusBadge` padding (`horizontal = 10.dp, vertical = 5.dp`).
+  - Upgraded cramped `FlowRow` chip clusters (including ones missing `verticalArrangement`, which previously collided vertically at `0.dp`) to `8.dp` horizontal & `8.dp` vertical spacing across `DocumentManagementTab`, `ExecutiveBiComponents`, `UnifiedCommsTab`, `StormManagementTab`, `AiGatewayControlComponents`, `NotificationCenterTab`, `EnterpriseControlCenterTab`, `TrainingAcademyTab`, `CommercialComplianceTab`, `IntegrationMarketplaceTab`, `RouteScreen`, `WaterChemistryInputScreen`, `ServiceReportScreen`, and `IntelligentEstimatingScreen`.
+- **Room Schema Export Guard (`PoolDatabasePersistenceTest.kt`)**: Added test verifying `app/schemas/com.example.data.local.PoolDatabase/16.json` exists, parses validly at `version == 16`, contains core tables (`>=14` entities), and defines composite indexes (`>=10`).
+
+### P1 Local Wi-Fi Admin Portal Parity Checkpoint (v167.0, 2026-12-20 — Wave 7)
+- **Preserved External Version**: Kept `versionCode = 167`, `versionName = "167.0"`, `applicationId = "com.aistudio.poolcrm.vqrkz"`, `namespace = "com.example"`, and signing configs untouched.
+- **Admin-Only Enterprise API Layer (`LocalWebAdminEnterpriseHandler.kt`, `LocalWebAdminServer.kt`)**:
+  - Routed `/api/admin/*` through `LocalWebAdminServer` protected + admin-only enforcement (`401` unauthenticated/expired/invalid token, `403` for field technicians) backed by existing engines (`EnterpriseControlCenterEngine`, `PlatformUpgradesStore`, `BackupManager`, `CentralAiGateway`, `FeatureFlagRegistry`, `DailyDispatchCacheManager`, `StormManagementEngine`, `CommercialComplianceEngine`, `TrainingAcademyEngine`).
+  - Added endpoints for overview telemetry (`COUNT_TELEMETRY_ONLY`, `cloudScheduleRestorable: false`, zero secrets/PINs/UIDs), redacted diagnostic JSON download (`GET /api/admin/diagnostics`), Recovery Vault backup/verify, dispatch conflict dismiss/retry, Storm Command, Commercial 64E-9 compliance, integrations, comms consent, appointment status, automation rule/approval decisions (allowlisted `"APPROVED"`/`REJECTED`/`CANCELLED` matching `RULE-02`), feature flags, AI gateway policy, validated white-label branding (`https://`/`http://` URLs and `#RRGGBB` hex only), non-punitive QA review status, and digital documents (deliberately ignoring incoming signature fields so admins cannot forge customer signatures).
+- **Web Admin Portal UI & Mirrored Hosted Bundle (`app/src/main/assets/webadmin/{index.html,sw.js}`, `public/{index.html,sw.js}`, `rp-dashboard-v58`)**:
+  - Added admin-only **Enterprise Control** (Health & Recovery Vault with safe diagnostics download, Automation & Non-Punitive QA, AI Gateway & Feature Flags, Security & SaaS Governance) and **Enterprise Suite** (Storm Command, Commercial 64E-9, Training Academy, Unified Comms & Appointments, Integrations, Documents & SDS with `Copy for Customer`, `Print / PDF`, `Reset Signature`, `Delete`, and customer-only signing notice).
+  - Added `#routes-conflict-banner` (`Keep Cloud` / `Re-Apply Mine`) to **Routes**, `#settings-branding-studio-card` with live letterhead preview to **Settings**, live alert counts/drawer items wired into `buildActionCenterAlerts()`, and bumped Service Worker cache to `rp-dashboard-v58`.
+- **Verified Results**:
+  - `LocalWebServerSecurityTest`: **6/6 PASSED** (including `enterprise admin endpoints enforce RBAC honest telemetry forged signature block and url safety` with `strictLoopbackToken = true`)
+  - `Phase4And5SaasPlatformTest`: **10/10 PASSED**
+  - `SecurityAuditRegressionTest`: **14/14 PASSED**
+  - `EnterpriseControlCenterAndCloudIndependenceTest`: **4/4 PASSED**
+  - `OfflineFieldSyncTest`: **6/6 PASSED**
+  - `DesktopWebAdminSyncTest`: **7 passed, 1 skipped, 1 pre-existing Robolectric failure** (`localWebAdminServer exposes non-secret SMTP diagnostics...` threw `SecurityException` at line 787 because `EmailCredentialsStore` requires Android Keystore under SEC-03 and Robolectric lacks Keystore; production enforcement preserved)
+  - Web bundle parity & syntax: `BYTE_IDENTICAL_OK` (`webadmin/` ↔ `public/` for `index.html` and `sw.js`), `SW_SYNTAX_OK`
+  - Android build: `compile_applet` **Build succeeded - the applet is compiled**
+
+### P1 Full Enterprise Portal Parity & BILL-01 Minor-Unit Precision Checkpoint (v168.0, 2026-12-20 — Wave 8)
+- **Preserved External Version**: Kept `versionCode = 168`, `versionName = "168.0"`, `applicationId = "com.aistudio.poolcrm.vqrkz"`, `namespace = "com.example"`, and signing configs untouched.
+- **BILL-01 Exact Minor-Unit Precision (`IntelligentEstimatingEngine.kt`, `BusinessIntelligenceEngine.kt`, `LocalWebAdminEnterpriseOpsHandler.kt`)**:
+  - Upgraded `roundCents(...)` and API currency serialization to `BigDecimal.valueOf(v).setScale(2, RoundingMode.HALF_UP)` (eliminating binary floating-point half-cent drift such as `1.005 -> 1.00` instead of `1.01`).
+  - Exposed explicit `currency: "USD"`, `roundingMode: "HALF_UP_MINOR_UNITS"`, realized 30-day accounting ledger in cents + formatted strings, and separated projected run-rate metrics via `GET /api/admin/bi`.
+- **Full Enterprise Phone-to-Portal Parity (`LocalWebAdminEnterpriseOpsHandler.kt`, `LocalWebAdminEnterpriseHandler.kt`, `LocalWebAdminServer.kt`, `webadmin/{index.html,sw.js}`, `public/{index.html,sw.js}`, `rp-dashboard-v59`)**:
+  - **Business BI & Estimating Variance**: Added **Business BI & Variance** sub-tab under **Enterprise Control** with Financial Targets editor, Realized 30-day Ledger vs. Projected Run-Rate, Underpriced Accounts with `Apply Price`, Job Actual-vs-Estimated Variance with `Record Actuals`, and Top Profitable Accounts.
+  - **Automation, QA, Flags & Security**: Added Run Automation Scan, Schedule Interval (`1h–24h`), Run QA Audit Scan, QA Checklist Templates Editor, Release Channel switcher, Reset Flag Defaults, Rotate LAN Security Token (returns masked token only and invalidates prior sessions), and Multi-Tenant Workspace Switcher (fails closed `403` without active membership).
+  - **Enterprise Suite Deep Actions**: Added Storm bulk reschedule + post-storm recovery work orders; Commercial 64E-9 policy editor, printable regulatory packet (`GET /api/admin/platform-upgrades/compliance/packet`), compliance repair WO creation, and cert removal; Training Academy server-graded quizzes (`correctIndex` stripped from overview payload, spoofed scores/certs ignored) and safety acknowledgments; Unified Comms outbound logging (opt-in enforced, labeled `"Logged (Not Sent by Server)"`), new appointment requests, and real `SCHEDULED` Work Order conversion; and Integrations Run All Health Checks.
+  - **Mirrored PWA Assets & Cache**: Bumped Service Worker cache to `rp-dashboard-v59` and mirrored `index.html` and `sw.js` byte-for-byte from `app/src/main/assets/webadmin/` to `public/`.
+- **Verified Results (56/56 targeted JVM/Robolectric tests passed, 0 failed, 0 skipped)**:
+  - `LocalWebServerSecurityTest`: **7/7 PASSED** (including Wave 8 test verifying `BILL-01` `roundCents(1.005) == 1.01`, `toMinorUnits(1.005) == 101`, `toMinorUnits(2.675) == 268`, RBAC `403` on `/api/admin/bi` & `/tenant/switch`, stripped `correctIndex`, server-side quiz grading, `403` unauthorized tenant switch, masked LAN token rotation revoking old sessions with `401`, and real `SCHEDULED` Work Order creation via `/comms/convert-to-wo`)
+  - `Phase4And5SaasPlatformTest`: **10/10 PASSED**
+  - `SecurityAuditRegressionTest`: **14/14 PASSED**
+  - `EnterpriseControlCenterAndCloudIndependenceTest`: **4/4 PASSED**
+  - `OfflineFieldSyncTest`: **6/6 PASSED**
+  - `IntelligentEstimatingEngineTest`: **10/10 PASSED**
+  - `FinancialAccuracyPriority2Test`: **5/5 PASSED**
+  - Web bundle parity & syntax: `BYTE_IDENTICAL_OK`, `SW_SYNTAX_OK`, `INLINE_JS_OK classic=2 module=1`
+  - Android build: `compile_applet` **Build succeeded - the applet is compiled**
+
+### P1 Command Center Full Parity, Auto-Load Fix & Anti-Drift Guard Checkpoint (v169.0, 2026-12-20 — Wave 9)
+- **Preserved External Version**: Kept `versionCode = 169`, `versionName = "169.0"`, `applicationId = "com.aistudio.poolcrm.vqrkz"`, `namespace = "com.example"`, and signing configs untouched.
+- **Root Causes Fixed**:
+  1. **Silent Auto-Load Bug (`index.html`)**: Previously, `window.__refreshEnterpriseOverview(...)` only ran once after `1200ms` and on manual tab click — it was never called when `state.localServer` became `true` in the phone probe or after Admin PIN unlock. Fixed both sites so the Command Center populates automatically immediately upon connection/login.
+  2. **Missing Parity Guard (`PortalParityContractTest.kt`)**: Added a permanent automated contract test enforcing byte-identical `webadmin/` ↔ `public/` mirrors, verifying every `/api/admin/*` route called by `index.html` has a Kotlin handler, checking all 6 Enterprise Control Center sub-tabs, all 6 Enterprise Operations Suite sub-tabs, Wave 9 action controls, the full 11-field Commercial 64E-9 policy editor, and the auto-load hooks.
+- **Backend Parity (`LocalWebAdminEnterpriseHandler.kt`, `LocalWebAdminEnterpriseOpsHandler.kt`)**:
+  - Extended `/api/admin/overview` with `liveOps`, `notifications` (`NotificationCenterEngine.buildConsolidatedFeed`), `controlCenter.syncInfo`, `controlCenter.integrationHealth`, `controlCenter.aiPolicy.{supportedModels, taskRoutes}`, and token-metered `controlCenter.aiUsage` counters.
+  - Added `/api/admin/vault/export` (SHA-256 checksummed), `/api/admin/vault/restore`, `/api/admin/sync/force`, `/api/admin/automation/execution-retry`, `/api/admin/ai-gateway/task-route`, `/api/admin/qa/ai-advisory` (via `GeminiPoolService().generateNonPunitiveQaSummary`), `/api/admin/notifications/{mark-read, mark-all-read, reset-read, category-pref}`, and `/api/admin/platform-upgrades/integrations/config`.
+- **Web Admin Portal Parity (`app/src/main/assets/webadmin/{index.html,sw.js}`, mirrored byte-for-byte to `public/`, `rp-dashboard-v60`)**:
+  - Added Live Operations KPI jump strip and Quick Jump bar (`Team Chat`, `Intelligent Estimating`, `Live Routes`, `Invoices Ledger`, `Chemicals`).
+  - Added **Firebase Connectivity & Force Full Cloud Sync Now**, **Export Backup JSON**, **Restore Local**, and **Integration Management Summary** cards in `health`.
+  - Added **Notification Center (`alerts`)** 6th sub-tab with category mute toggles, mark read/unread, mark all read, reset read marks, and action jumps.
+  - Added Automation status pills, Cloud vs. Device host split, atomic `Retry` button, QA `AI Advisory` button, AI token-metered usage counters, **Task-Specific Model Routing** table, full 11-field Commercial 64E-9 policy editor, and inline Integration connector `syncMode` / `endpointOrAccountLabel` config editor.
+- **Verified Results (36/36 targeted JVM/Robolectric tests passed, 0 failed, 0 skipped)**:
+  - `PortalParityContractTest`: **4/4 PASSED**
+  - `LocalWebServerSecurityTest`: **8/8 PASSED** (including Wave 9 test verifying RBAC `403`, Notification Center routes, unsupported AI model `400` rejection, overview parity keys, and connector config persistence)
+  - `SecurityAuditRegressionTest`: **14/14 PASSED**
+  - `EnterpriseControlCenterAndCloudIndependenceTest`: **4/4 PASSED**
+  - `OfflineFieldSyncTest`: **6/6 PASSED**
+  - Web bundle parity & syntax: `BYTE_IDENTICAL_OK`, `SW_SYNTAX_OK`, `INLINE_JS_OK classic=2 module=1`
+  - Android build: `compile_applet` **Build succeeded - the applet is compiled**
+
+### P1 Dispatch Deduplication, Portal Session Hygiene & Netlify Security Tests Checkpoint (v169.0, 2026-12-20 — Wave 10)
+- **Preserved External Version**: Kept `versionCode = 169`, `versionName = "169.0"`, `applicationId = "com.aistudio.poolcrm.vqrkz"`, `namespace = "com.example"`, and signing configs untouched.
+- **Dispatch Ordering & Tenant Scoping (`DISP-01` — `PoolRepository.kt`, `OfflineFieldSyncTest.kt`)**:
+  - Deduplicated `orderedCustomerIds` in both `dispatchPayload` writes inside `commitRouteDispatchTransactionToCloud`.
+  - Scoped post-commit `existingById` lookup to `customerDao.getAllCustomersDirectForTenant(tenantId)` instead of reading all tenants.
+  - Deduplicated `op.orderedCustomerIds.distinct()` and logged missing tenant-scoped customer IDs via `Log.w(...)` in `reconcilePendingRouteReordersWithCloud`.
+  - Added `reconcilePendingRouteReorders_deduplicatesIdsAndIsolatesTenants` verifying duplicate stop IDs are collapsed and cross-tenant/missing IDs are excluded.
+- **Web Admin Portal Session & Tenant State Hygiene (`WEB-01` — `app/src/main/assets/webadmin/{index.html,sw.js}`, mirrored to `public/{index.html,sw.js}`, `rp-dashboard-v61`)**:
+  - Added `window.__clearEnterpriseState()` clearing cached Enterprise Overview data, error/timestamp state, active quiz state/answers, notification drawer items, conflict banner, badge counters, and rendered `#enterprise-control-root` / `#platform-suite-root` markup.
+  - Wired `window.__clearEnterpriseState()` into both **Portal Lock** (`#btn-lock-portal`) and **Workspace Switch** (`#btn-ent-tenant-switch`) handlers so cached admin state never leaks across sessions or tenants.
+  - Bumped Service Worker cache version to `rp-dashboard-v61`, mirrored `index.html` and `sw.js` byte-for-byte to `public/`, and enforced `window.__clearEnterpriseState(` invocation count (`>= 2`) in `PortalParityContractTest.kt`.
+- **Netlify Function Security Test Suite (`PORTAL-01` & `COMMS-01` — `netlify/functions/security.test.mjs`)**:
+  - Added zero-dependency `node:test` coverage exercising `send-email.mjs` (OPTIONS/405, 401 missing/invalid token, 403 unverified email, 403 empty/omitted `ALLOWED_ADMIN_EMAILS`) and `approve-proposal.mjs` (OPTIONS/405/403 bad origin/400 invalid JSON, 400 missing signer/excess deposit/zero total/tiny PNG signature, honest `503` when SMTP relay is unconfigured — zero live sends).
+- **Verified Results**:
+  - `node --test netlify/functions/security.test.mjs`: **8/8 PASSED** (0 failed, 0 skipped; verified prior in Wave 10 session)
+  - Targeted Gradle JVM/Robolectric tests (**37/37 PASSED**, 0 failures, 0 errors, 0 skipped):
+    - `PortalParityContractTest`: **4/4 PASSED**
+    - `LocalWebServerSecurityTest`: **8/8 PASSED**
+    - `SecurityAuditRegressionTest`: **14/14 PASSED**
+    - `EnterpriseControlCenterAndCloudIndependenceTest`: **4/4 PASSED**
+    - `OfflineFieldSyncTest`: **7/7 PASSED**
+  - Web bundle parity & syntax: `BYTE_IDENTICAL_OK`, `SW_SYNTAX_OK`, `INLINE_JS_OK classic=2 module=1`
+  - Android build: `compile_applet` **Build succeeded - the applet is compiled**
 
 ## 5. Known Limitations & Environment Constraints
 - No Android Emulator or `adb` is present in the cloud build container; UI/layout checks rely on JVM Robolectric Compose tests and strict build verification.
-- `functions/node_modules` and root `node_modules` are absent in this container, so TypeScript compilation and Firestore Emulator tests could not be executed here.
-- Live Firebase/Netlify deployments (`firebase-applet-config.json` not present; project uses `app/google-services.json` + `.firebaserc`), file deletions in `public/assets/aistudio/`, outbound customer messages, paid integrations, and signing changes remain strictly gated behind explicit owner approval.
+- Pre-existing Robolectric limitation: `DesktopWebAdminSyncTest.kt:787` fails under Robolectric because `EmailCredentialsStore` enforces real Android Keystore encryption (`SEC-03`); production Keystore enforcement is intentionally preserved with no static fallback bypass.
+- Live Firebase/Netlify deployments (`firebase-applet-config.json` not present; project uses `app/google-services.json` + `.firebaserc`), setting online Netlify/Firebase secret values, outbound customer messages, paid integrations, and signing changes remain strictly gated behind explicit owner action in those external dashboards.

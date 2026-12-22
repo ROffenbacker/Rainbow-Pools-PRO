@@ -229,6 +229,17 @@ class Phase4And5SaasPlatformTest {
         val secretToken = "lan_bearer_token_ABCDEF123456"
         val secretPin = "9876"
         val secretFingerprint = "AA:BB:CC:DD:EE:FF:11:22"
+        com.example.util.DailyDispatchCacheManager.enqueueOfflineEmail(
+            context = context,
+            reportId = "rep_diag_fail_1",
+            customerEmail = "private.customer@example.com",
+            customerName = "Private Customer"
+        )
+        com.example.util.DailyDispatchCacheManager.markOfflineEmailFailed(
+            context = context,
+            reportId = "rep_diag_fail_1",
+            reason = "Report missing"
+        )
 
         val snapshot = com.example.util.EnterpriseControlCenterEngine.buildSnapshot(
             context = context,
@@ -278,16 +289,22 @@ class Phase4And5SaasPlatformTest {
         assertEquals("project_elevate_safe_diagnostics_v1", parsed.getString("schema"))
         assertEquals(13, parsed.getJSONObject("systemHealth").getInt("customersCount"))
         assertEquals(2, parsed.getJSONObject("systemHealth").getInt("invoicesCount"))
+        assertEquals(1, parsed.getJSONObject("syncAndConnectivity").getInt("failedOfflineEmailsCount"))
+        assertEquals(0, parsed.getJSONObject("syncAndConnectivity").getInt("dispatchConflictsCount"))
+        assertEquals("COUNT_TELEMETRY_ONLY", parsed.getJSONObject("syncAndConnectivity").getString("cloudScheduleKind"))
         assertTrue(parsed.getJSONObject("securityPosture").getBoolean("firebaseSignedIn"))
         assertTrue(parsed.getJSONObject("securityPosture").getBoolean("lanSslEnabled"))
 
         // Strict redaction guarantees
         assertFalse("Email must never appear in exported diagnostics", jsonText.contains(secretEmail))
+        assertFalse("Customer email must never appear in exported diagnostics", jsonText.contains("private.customer@example.com"))
+        assertFalse("Customer name must never appear in exported diagnostics", jsonText.contains("Private Customer"))
         assertFalse("Firebase UID must never appear in exported diagnostics", jsonText.contains(secretUid))
         assertFalse("UID prefix must never appear in exported diagnostics", jsonText.contains(secretUid.take(10)))
         assertFalse("LAN bearer token must never appear in exported diagnostics", jsonText.contains(secretToken))
         assertFalse("Cert fingerprint must never appear in exported diagnostics", jsonText.contains(secretFingerprint))
         assertFalse("Master PIN must never appear in exported diagnostics", jsonText.contains(secretPin))
+        com.example.util.DailyDispatchCacheManager.clearFailedOfflineEmail(context, "rep_diag_fail_1")
     }
 
     @Test

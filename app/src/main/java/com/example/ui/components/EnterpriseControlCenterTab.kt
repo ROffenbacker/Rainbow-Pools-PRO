@@ -493,6 +493,14 @@ fun EnterpriseControlCenterTab(
                 "Offline Route Cache",
                 "${snapshot.syncInfo.cachedDispatchStopsCount} stop(s) cached for ${snapshot.syncInfo.cachedDispatchDay.ifBlank { "today" }}"
             )
+            KeyValueLine(
+                "Queue Exceptions",
+                if (snapshot.backupDr.failedOfflineEmailsCount == 0 && snapshot.backupDr.dispatchConflictsCount == 0) {
+                    "None — all clear"
+                } else {
+                    "${snapshot.backupDr.failedOfflineEmailsCount} failed email(s) • ${snapshot.backupDr.dispatchConflictsCount} route conflict(s)"
+                }
+            )
             Button(
                 onClick = onForceCloudSync,
                 shape = RoundedCornerShape(ElevateTokens.TileRadius),
@@ -524,7 +532,7 @@ fun EnterpriseControlCenterTab(
                 }
             )
             KeyValueLine("Local Revision", "#${snapshot.backupDr.localRevision}")
-            KeyValueLine("Nightly Cloud Backup", "Cloud Function scheduledNightlyCloudBackup (02:00 ET)")
+            KeyValueLine("Cloud Nightly Check", "Count telemetry only (02:00 ET) — not a restorable backup")
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -603,8 +611,8 @@ fun EnterpriseControlCenterTab(
             testTag = "cc_card_automation"
         ) {
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 StatusPill("Rules ${snapshot.automationHealth.enabledRules}/${snapshot.automationHealth.totalRules}", CtrlBlue)
                 StatusPill("Succeeded ${snapshot.automationHealth.succeededCount}", CtrlGreen)
@@ -767,8 +775,8 @@ fun EnterpriseControlCenterTab(
             if (memberships.size > 1) {
                 Text("Switch Authorized Workspace", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     memberships.forEach { m ->
                         FilterChip(

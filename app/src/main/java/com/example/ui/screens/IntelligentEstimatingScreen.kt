@@ -1060,7 +1060,10 @@ fun IntelligentEstimatingScreen(
                                     cal.add(Calendar.DAY_OF_YEAR, 3); val plus5 = fmt.format(cal.time)
                                     listOf("Tomorrow" to tomorrow, "+2 Days" to plus2, "+5 Days" to plus5)
                                 }
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                     quickDates.forEach { (label, iso) ->
                                         FilterChip(
                                             selected = scheduledDate == iso,
@@ -1219,7 +1222,10 @@ fun IntelligentEstimatingScreen(
                                         FilterChip(selected = depositPercent == pct, onClick = { depositPercent = pct }, label = { Text("$pct% Dep", fontSize = 11.sp, fontWeight = FontWeight.Bold) })
                                     }
                                 }
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                     listOf(
                                         "NONE" to "Invoice After Install",
                                         "DEPOSIT" to "$depositPercent% Deposit (${currency.format(IntelligentEstimatingEngine.roundCents(calc.suggestedSellingPrice * (depositPercent / 100.0)))})",
@@ -1403,7 +1409,10 @@ fun IntelligentEstimatingScreen(
                                         }
                                     }
 
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
                                         EstimateBadgePill(eb.approvalStatus.label, Color(0xFF0284C7))
                                         if (eb.hasDigitalSignature) EstimateBadgePill("Signed by ${eb.signedByName}", Color(0xFF059669))
                                         if (eb.equipmentReserved) EstimateBadgePill("Parts Reserved", Color(0xFF7C3AED))
@@ -1411,8 +1420,8 @@ fun IntelligentEstimatingScreen(
                                     }
 
                                     FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         OutlinedButton(

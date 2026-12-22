@@ -93,6 +93,13 @@ data class QueuedDispatchOperation(
     val queuedAtMillis: Long
 )
 
+data class DispatchConflictRecord(
+    val operation: QueuedDispatchOperation,
+    val remoteRevision: Long,
+    val remoteUpdatedAtMillis: Long,
+    val detectedAtMillis: Long
+)
+
 class StaleCloudRouteException(
     val remoteRevision: Long,
     val remoteUpdatedAtMillis: Long
@@ -1858,13 +1865,15 @@ class PoolRepository(
     )
     val routeNotes: StateFlow<List<com.example.data.model.RouteStatusNote>> = _routeNotes.asStateFlow()
 
+    private val _dispatchConflicts = MutableStateFlow(loadDispatchConflictsFromPrefs())
+    val dispatchConflicts: StateFlow<List<DispatchConflictRecord>> = _dispatchConflicts.asStateFlow()
+
     private val _dispatchSyncState = MutableStateFlow(
-        if (prefs.getString(KEY_PENDING_ROUTE_REORDERS, "[]") != "[]" &&
-            !prefs.getString(KEY_PENDING_ROUTE_REORDERS, "[]").isNullOrBlank()
-        ) {
-            DispatchSyncState.CLOUD_PENDING
-        } else {
-            DispatchSyncState.LOCAL_SAVED
+        when {
+            _dispatchConflicts.value.isNotEmpty() -> DispatchSyncState.CONFLICT_DETECTED
+            prefs.getString(KEY_PENDING_ROUTE_REORDERS, "[]") != "[]" &&
+                !prefs.getString(KEY_PENDING_ROUTE_REORDERS, "[]").isNullOrBlank() -> DispatchSyncState.CLOUD_PENDING
+            else -> DispatchSyncState.LOCAL_SAVED
         }
     )
     val dispatchSyncState: StateFlow<DispatchSyncState> = _dispatchSyncState.asStateFlow()
@@ -2895,9 +2904,112 @@ class PoolRepository(
 
     fun clearQueuedDispatchOperations() {
         prefs.edit().putString(KEY_PENDING_ROUTE_REORDERS, "[]").commit()
-        if (_dispatchSyncState.value == DispatchSyncState.CLOUD_PENDING) {
+        if (_dispatchConflicts.value.isNotEmpty()) {
+            _dispatchSyncState.value = DispatchSyncState.CONFLICT_DETECTED
+        } else if (_dispatchSyncState.value == DispatchSyncState.CLOUD_PENDING) {
             _dispatchSyncState.value = DispatchSyncState.LOCAL_SAVED
         }
+    }
+
+    private fun loadDispatchConflictsFromPrefs(): List<DispatchConflictRecord> {
+        val raw = prefs.getString(KEY_DISPATCH_CONFLICTS, "[]") ?: "[]"
+        if (raw.isBlank() || raw == "[]") return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val idsArr = obj.optJSONArray("orderedCustomerIds") ?: org.json.JSONArray()
+                    val ids = buildList {
+                        for (j in 0 until idsArr.length()) {
+                            val id = idsArr.optString(j, "").trim()
+                            if (id.isNotBlank()) add(id)
+                        }
+                    }
+                    val op = QueuedDispatchOperation(
+                        operationId = obj.optString("operationId", "").ifBlank { "conflict_$i" },
+                        tenantId = obj.optString("tenantId", com.example.data.model.TenantConstants.FOUNDING_TENANT_ID)
+                            .ifBlank { com.example.data.model.TenantConstants.FOUNDING_TENANT_ID },
+                        dayOfWeek = obj.optString("dayOfWeek", "Monday").ifBlank { "Monday" },
+                        serviceDate = obj.optString("serviceDate", ""),
+                        technicianId = obj.optString("technicianId", ""),
+                        technicianName = obj.optString("technicianName", ""),
+                        expectedRevision = obj.optLong("expectedRevision", 0L),
+                        newRevision = obj.optLong("newRevision", 0L),
+                        orderedCustomerIds = ids,
+                        queuedAtMillis = obj.optLong("queuedAtMillis", 0L)
+                    )
+                    add(
+                        DispatchConflictRecord(
+                            operation = op,
+                            remoteRevision = obj.optLong("remoteRevision", 0L),
+                            remoteUpdatedAtMillis = obj.optLong("remoteUpdatedAtMillis", 0L),
+                            detectedAtMillis = obj.optLong("detectedAtMillis", 0L)
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveDispatchConflictsToPrefs(conflicts: List<DispatchConflictRecord>) {
+        val arr = org.json.JSONArray()
+        for (c in conflicts) {
+            val obj = org.json.JSONObject()
+            val op = c.operation
+            obj.put("operationId", op.operationId)
+            obj.put("tenantId", op.tenantId)
+            obj.put("dayOfWeek", op.dayOfWeek)
+            obj.put("serviceDate", op.serviceDate)
+            obj.put("technicianId", op.technicianId)
+            obj.put("technicianName", op.technicianName)
+            obj.put("expectedRevision", op.expectedRevision)
+            obj.put("newRevision", op.newRevision)
+            obj.put("queuedAtMillis", op.queuedAtMillis)
+            val idsArr = org.json.JSONArray()
+            op.orderedCustomerIds.forEach { idsArr.put(it) }
+            obj.put("orderedCustomerIds", idsArr)
+            obj.put("remoteRevision", c.remoteRevision)
+            obj.put("remoteUpdatedAtMillis", c.remoteUpdatedAtMillis)
+            obj.put("detectedAtMillis", c.detectedAtMillis)
+            arr.put(obj)
+        }
+        prefs.edit().putString(KEY_DISPATCH_CONFLICTS, arr.toString()).commit()
+        _dispatchConflicts.value = conflicts
+    }
+
+    fun getDispatchConflicts(tenantId: String? = null): List<DispatchConflictRecord> {
+        val target = tenantId?.trim()?.ifBlank { null }
+        val all = _dispatchConflicts.value
+        return if (target == null) all else all.filter {
+            it.operation.tenantId.ifBlank { com.example.data.model.TenantConstants.FOUNDING_TENANT_ID } == target
+        }
+    }
+
+    fun dismissDispatchConflict(operationId: String) {
+        val remaining = _dispatchConflicts.value.filterNot { it.operation.operationId == operationId }
+        saveDispatchConflictsToPrefs(remaining)
+        _dispatchSyncState.value = when {
+            remaining.isNotEmpty() -> DispatchSyncState.CONFLICT_DETECTED
+            getQueuedDispatchOperations().isNotEmpty() -> DispatchSyncState.CLOUD_PENDING
+            else -> DispatchSyncState.LOCAL_SAVED
+        }
+    }
+
+    suspend fun retryDispatchConflictWithLatestRevision(
+        operationId: String,
+        customCommitter: (suspend (QueuedDispatchOperation, List<Customer>) -> Long)? = null
+    ): Int {
+        val conflict = _dispatchConflicts.value.firstOrNull { it.operation.operationId == operationId } ?: return 0
+        val rebasedOp = conflict.operation.copy(
+            expectedRevision = conflict.remoteRevision,
+            newRevision = maxOf(conflict.operation.newRevision, conflict.remoteRevision + 1L),
+            queuedAtMillis = System.currentTimeMillis()
+        )
+        val remainingConflicts = _dispatchConflicts.value.filterNot { it.operation.operationId == operationId }
+        saveDispatchConflictsToPrefs(remainingConflicts)
+        enqueueOfflineDispatchOperation(rebasedOp)
+        return reconcilePendingRouteReordersWithCloud(customCommitter)
     }
 
     /**
@@ -2996,7 +3108,7 @@ class PoolRepository(
                 "technicianId" to technicianId.trim().take(128).ifBlank { "ALL" },
                 "technicianName" to technicianName.trim().take(120).ifBlank { "ALL" },
                 "revision" to authoritativeRevision,
-                "orderedCustomerIds" to updatedCustomers.map { it.id }.take(500),
+                "orderedCustomerIds" to updatedCustomers.map { it.id }.distinct().take(500),
                 "updatedAtMillis" to authoritativeRevision,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -3024,15 +3136,14 @@ class PoolRepository(
                     "technicianId" to technicianId.trim().take(128).ifBlank { "ALL" },
                     "technicianName" to technicianName.trim().take(120).ifBlank { "ALL" },
                     "revision" to committedRevision,
-                    "orderedCustomerIds" to updatedCustomers.map { it.id }.take(500),
+                    "orderedCustomerIds" to updatedCustomers.map { it.id }.distinct().take(500),
                     "updatedAtMillis" to committedRevision,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 runCatching { mirror.document(routeDocId).set(dispatchPayload, SetOptions.merge()).awaitResult() }
             }
             database.withTransaction {
-                val existingById = customerDao.getAllCustomersDirect()
-                    .filter { it.tenantId.ifBlank { com.example.data.model.TenantConstants.FOUNDING_TENANT_ID } == tenantId }
+                val existingById = customerDao.getAllCustomersDirectForTenant(tenantId)
                     .associateBy { it.id }
                 val syncedList = updatedCustomers.mapNotNull { pushed ->
                     val current = existingById[pushed.id]
@@ -3067,7 +3178,12 @@ class PoolRepository(
 
         for (op in queued) {
             val opTenant = op.tenantId.ifBlank { com.example.data.model.TenantConstants.FOUNDING_TENANT_ID }
-            val orderedCusts = op.orderedCustomerIds.mapNotNull { allCustomersByTenantAndId[opTenant to it] }
+            val uniqueIds = op.orderedCustomerIds.distinct()
+            val missingIds = uniqueIds.filter { allCustomersByTenantAndId[opTenant to it] == null }
+            if (missingIds.isNotEmpty()) {
+                Log.w(TAG, "Dispatch op ${op.operationId} references ${missingIds.size} missing customer ID(s) in tenant $opTenant")
+            }
+            val orderedCusts = uniqueIds.mapNotNull { allCustomersByTenantAndId[opTenant to it] }
             try {
                 val committedRev = if (customCommitter != null) {
                     customCommitter(op, orderedCusts)
@@ -3095,7 +3211,22 @@ class PoolRepository(
                 if (op.technicianName.isNotBlank()) {
                     bumpRouteRevision(op.dayOfWeek, op.technicianName, stale.remoteRevision, op.tenantId)
                 }
-                Log.w(TAG, "Queued dispatch op ${op.operationId} rejected due to newer cloud revision ${stale.remoteRevision}")
+                val updatedConflicts = _dispatchConflicts.value
+                    .filterNot {
+                        it.operation.operationId == op.operationId || (
+                            it.operation.tenantId == op.tenantId &&
+                                it.operation.dayOfWeek.equals(op.dayOfWeek, ignoreCase = true) &&
+                                it.operation.technicianId.equals(op.technicianId, ignoreCase = true) &&
+                                it.operation.serviceDate == op.serviceDate
+                            )
+                    } + DispatchConflictRecord(
+                    operation = op,
+                    remoteRevision = stale.remoteRevision,
+                    remoteUpdatedAtMillis = stale.remoteUpdatedAtMillis,
+                    detectedAtMillis = System.currentTimeMillis()
+                )
+                saveDispatchConflictsToPrefs(updatedConflicts)
+                Log.w(TAG, "Queued dispatch op ${op.operationId} preserved in conflict review queue (remoteRev=${stale.remoteRevision})")
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -3105,8 +3236,9 @@ class PoolRepository(
         }
 
         saveQueuedDispatchOperations(remaining)
+        val hasPersistedConflicts = _dispatchConflicts.value.isNotEmpty()
         _dispatchSyncState.value = when {
-            sawConflict -> DispatchSyncState.CONFLICT_DETECTED
+            sawConflict || hasPersistedConflicts -> DispatchSyncState.CONFLICT_DETECTED
             remaining.isNotEmpty() -> DispatchSyncState.CLOUD_PENDING
             else -> DispatchSyncState.CLOUD_CONFIRMED
         }
@@ -9007,5 +9139,6 @@ class PoolRepository(
         const val KEY_COMPANY_PARAMS_CLOUD_DIRTY = "company_parameters_cloud_dirty"
         const val KEY_LAST_SUCCESSFUL_SYNC_TS = "last_successful_sync_ts"
         const val KEY_PENDING_ROUTE_REORDERS = "pending_route_reorders_v1"
+        const val KEY_DISPATCH_CONFLICTS = "dispatch_route_conflicts_v1"
     }
 }

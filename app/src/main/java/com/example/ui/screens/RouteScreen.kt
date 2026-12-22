@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -150,6 +151,14 @@ fun RouteScreen(
     val visibleWorkOrders by viewModel.visibleWorkOrders.collectAsState()
     val syncInfo by viewModel.syncInfo.collectAsState()
     val dispatchSyncState by viewModel.dispatchSyncState.collectAsState()
+    val dispatchConflicts by viewModel.dispatchConflicts.collectAsState()
+    val activeTenantId by viewModel.activeTenantId.collectAsState()
+    val activeTenantConflicts = remember(dispatchConflicts, activeTenantId) {
+        dispatchConflicts.filter {
+            it.operation.tenantId.ifBlank { com.example.data.model.TenantConstants.FOUNDING_TENANT_ID } == activeTenantId
+        }
+    }
+    var previewingConflict by remember { mutableStateOf<com.example.data.repository.DispatchConflictRecord?>(null) }
     val trackingState by RouteTrackingService.trackingState.collectAsState()
     val activeStartPoint by viewModel.activeRouteStartPoint.collectAsState()
     var showAddStopDialog by remember { mutableStateOf(false) }
@@ -1005,6 +1014,104 @@ fun RouteScreen(
                                         modifier = Modifier.testTag("route_needs_address_verification_badge")
                                     )
                                 }
+                                if (activeTenantConflicts.isNotEmpty()) {
+                                    val firstConflict = activeTenantConflicts.first()
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.errorContainer,
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("route_conflict_recovery_banner")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = "Route Edit Conflict (${activeTenantConflicts.size}) • ${firstConflict.operation.dayOfWeek} • Rev ${firstConflict.operation.expectedRevision} → ${firstConflict.remoteRevision}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onErrorContainer
+                                            )
+                                            Text(
+                                                text = "Your offline reorder (${firstConflict.operation.orderedCustomerIds.size} stops) was preserved safely so nothing is lost.",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                color = MaterialTheme.colorScheme.onErrorContainer
+                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                TextButton(
+                                                    onClick = { previewingConflict = firstConflict },
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("route_conflict_preview_btn")
+                                                ) {
+                                                    Text("Preview", fontWeight = FontWeight.Bold)
+                                                }
+                                                TextButton(
+                                                    onClick = { viewModel.dismissDispatchConflict(firstConflict.operation.operationId) },
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("route_conflict_keep_cloud_btn")
+                                                ) {
+                                                    Text("Keep Cloud")
+                                                }
+                                                Button(
+                                                    onClick = { viewModel.retryDispatchConflictWithLatest(firstConflict.operation.operationId) },
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("route_conflict_reapply_btn")
+                                                ) {
+                                                    Text("Re-Apply Mine", maxLines = 1)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    previewingConflict?.let { conflict ->
+                                        val customersById = remember(scopedCustomers) { scopedCustomers.associateBy { it.id } }
+                                        AlertDialog(
+                                            onDismissRequest = { previewingConflict = null },
+                                            title = { Text("Saved Offline Stop Order") },
+                                            text = {
+                                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Text(
+                                                        text = "${conflict.operation.dayOfWeek} • ${conflict.operation.technicianName.ifBlank { "All Techs" }} • Cloud Rev ${conflict.remoteRevision}",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    Spacer(modifier = Modifier.height(4.dp))
+                                                    conflict.operation.orderedCustomerIds.take(15).forEachIndexed { idx, cid ->
+                                                        val label = customersById[cid]?.name ?: cid
+                                                        Text(
+                                                            text = "${idx + 1}. $label",
+                                                            style = MaterialTheme.typography.bodySmall
+                                                        )
+                                                    }
+                                                    if (conflict.operation.orderedCustomerIds.size > 15) {
+                                                        Text(
+                                                            text = "+ ${conflict.operation.orderedCustomerIds.size - 15} more stops",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            confirmButton = {
+                                                Button(onClick = {
+                                                    previewingConflict = null
+                                                    viewModel.retryDispatchConflictWithLatest(conflict.operation.operationId)
+                                                }) { Text("Re-Apply Mine") }
+                                            },
+                                            dismissButton = {
+                                                TextButton(onClick = { previewingConflict = null }) { Text("Close") }
+                                            }
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -1070,8 +1177,8 @@ fun RouteScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Surface(
                                                 shape = RoundedCornerShape(6.dp),
@@ -1723,8 +1830,8 @@ fun RouteStopCard(
                     Spacer(modifier = Modifier.height(5.dp))
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (isSkipped) {
                             val skipReasonLabel = completionStatus.skipReason.ifBlank { "Unable to Service" }

@@ -262,6 +262,12 @@ fun PlatformUpgradesScreen(
                         onSignDocument = { id, name, strokes ->
                             viewModel.signDigitalDocument(id, name, strokes)
                         },
+                        onResetSignature = { id ->
+                            viewModel.resetDigitalDocumentSignature(id)
+                        },
+                        onShareForCustomer = { doc ->
+                            viewModel.shareDigitalDocumentForCustomer(context, doc)
+                        },
                         onPrintDocument = { doc -> viewModel.printDigitalDocument(context, doc) },
                         onPrintServiceReport = { rep ->
                             BrandedPrintHelper.printServiceReport(

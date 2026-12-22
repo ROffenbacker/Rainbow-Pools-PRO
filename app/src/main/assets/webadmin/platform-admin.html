@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Platform Operations Console — Multi-Tenant Pool SaaS</title>
+  <style>
+    :root {
+      --bg: #051322;
+      --surface: #0a1f36;
+      --surface-2: #0f2c4c;
+      --border: #1e4268;
+      --text: #e6f1fb;
+      --muted: #93b3d1;
+      --primary: #38bdf8;
+      --accent: #34d399;
+      --warn: #fbbf24;
+      --danger: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: radial-gradient(circle at top right, #0c3558 0%, var(--bg) 55%);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+    header {
+      background: rgba(6, 22, 38, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 15px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 40;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .brand h1 { margin: 0; font-size: 1.15rem; font-weight: 800; letter-spacing: -0.01em; }
+    .back-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      text-decoration: none;
+      font-size: 0.82rem;
+      font-weight: 700;
+    }
+    .back-link:hover { border-color: var(--primary); color: #ffffff; }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+    .badge-privacy { background: rgba(52, 211, 153, 0.16); color: var(--accent); border: 1px solid rgba(52, 211, 153, 0.4); }
+    .badge-active { background: rgba(52, 211, 153, 0.16); color: var(--accent); }
+    .badge-trial { background: rgba(56, 189, 248, 0.16); color: var(--primary); }
+    .badge-warn { background: rgba(251, 191, 36, 0.18); color: var(--warn); }
+    .badge-danger { background: rgba(248, 113, 113, 0.18); color: var(--danger); }
+    main { max-width: 1280px; margin: 24px auto; padding: 0 20px 56px; display: grid; gap: 20px; }
+    .hero {
+      border-radius: 18px;
+      padding: 22px 24px;
+      background: linear-gradient(135deg, #06253e 0%, #0b416c 55%, #0284c7 100%);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.3);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+    .hero h2 { margin: 0 0 4px; font-size: 1.35rem; font-weight: 900; color: #fff; }
+    .hero p { margin: 0; font-size: 0.88rem; color: rgba(224, 242, 254, 0.88); max-width: 680px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.18);
+    }
+    .card h2 { margin: 0 0 6px; font-size: 1.05rem; font-weight: 800; }
+    .muted { color: var(--muted); font-size: 0.84rem; }
+    .grid-metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 14px;
+    }
+    .metric {
+      background: linear-gradient(160deg, var(--surface-2), var(--surface));
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 15px 16px;
+    }
+    .metric .label { color: var(--muted); font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; }
+    .metric .value { font-size: 1.75rem; font-weight: 900; margin-top: 4px; color: #fff; font-variant-numeric: tabular-nums; }
+    .filter-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+    .filter-bar input[type="search"] { flex: 1; min-width: 220px; }
+    button {
+      background: var(--primary);
+      color: #082f49;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 0.82rem;
+      min-height: 36px;
+    }
+    button.secondary {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    button.secondary:hover { border-color: var(--primary); }
+    button.danger { background: rgba(248, 113, 113, 0.16); color: var(--danger); border: 1px solid rgba(248, 113, 113, 0.42); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    input, select, textarea {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 11px;
+      font-size: 0.84rem;
+      min-height: 36px;
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary); }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 0.84rem; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    th { color: var(--muted); font-weight: 700; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; background: rgba(15, 44, 76, 0.6); }
+    .row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .hidden { display: none !important; }
+    .toast {
+      position: fixed; bottom: 20px; right: 20px;
+      background: var(--surface-2); color: var(--text);
+      border: 1px solid var(--primary); border-radius: 10px;
+      padding: 12px 16px; max-width: 420px; box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+      z-index: 999; font-weight: 600;
+    }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-top: 12px; }
+    .audit-row {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 0.82rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .modal-backdrop {
+      position: fixed; inset: 0;
+      background: rgba(2, 10, 20, 0.72);
+      backdrop-filter: blur(4px);
+      display: flex; align-items: center; justify-content: center;
+      padding: 20px; z-index: 900;
+    }
+    .modal {
+      width: 100%; max-width: 520px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      box-shadow: 0 24px 54px rgba(0, 0, 0, 0.5);
+    }
+    .modal h3 { margin: 0 0 6px; font-size: 1.08rem; }
+    .toggle-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 9px 11px; border-radius: 10px;
+      background: var(--surface-2); border: 1px solid var(--border);
+      font-size: 0.85rem; cursor: pointer;
+    }
+    .toggle-row input { width: 18px; height: 18px; min-height: auto; accent-color: var(--primary); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <a href="./index.html" class="back-link">&larr; Back to Company Portal</a>
+      <h1>Platform Operations Console</h1>
+      <span class="badge badge-privacy">Zero-PII Privacy Wall Active</span>
+    </div>
+    <div class="row-actions">
+      <span id="auth-user-label" class="muted">Not signed in</span>
+      <button id="btn-signin">Sign in with Google</button>
+      <button id="btn-signout" class="secondary hidden">Sign Out</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="gate-card" class="card">
+      <h2>Platform Administrator Authentication Required</h2>
+      <p class="muted">
+        This surface is strictly isolated from company technician workspaces. Access requires a verified Google account
+        listed in <code>/platform_admin/access/admins/{uid}</code> or carrying the <code>platformAdmin</code> custom claim.
+        Firestore security rules enforce a hard privacy wall: platform administrators can manage company metadata,
+        entitlements, custom quotas, and announcements, and can never read private tenant customer or invoice subcollections.
+      </p>
+      <p id="gate-error" class="muted" style="color: var(--danger);"></p>
+    </section>
+
+    <div id="admin-console" class="hidden" style="display: grid; gap: 20px;">
+      <section class="hero">
+        <div>
+          <h2>Multi-Tenant SaaS Governance Hub</h2>
+          <p>Manage company tiers, customize per-tenant technician &amp; pool quotas, publish platform announcements, and export immutable audit logs.</p>
+        </div>
+        <div class="row-actions">
+          <button id="btn-export-tenants" class="secondary">Export Tenants CSV</button>
+          <button id="btn-refresh-tenants">Refresh Directory</button>
+        </div>
+      </section>
+
+      <section class="grid-metrics">
+        <div class="metric"><div class="label">Total Tenants</div><div id="stat-total" class="value">0</div></div>
+        <div class="metric"><div class="label">Active / Founding</div><div id="stat-active" class="value">0</div></div>
+        <div class="metric"><div class="label">Trialing</div><div id="stat-trial" class="value">0</div></div>
+        <div class="metric"><div class="label">Past Due / Suspended</div><div id="stat-attention" class="value">0</div></div>
+      </section>
+
+      <section class="card">
+        <div>
+          <h2>Company Tenant Directory &amp; Entitlement Governance</h2>
+          <div class="muted">Metadata, subscription tiers, and quota caps only — zero access to tenant customers or invoices.</div>
+        </div>
+        <div class="filter-bar">
+          <input id="tenant-search" type="search" placeholder="Search company name or tenant ID..." />
+          <select id="tenant-filter-tier">
+            <option value="ALL">All Tiers</option>
+            <option value="SOLO">SOLO</option>
+            <option value="GROWTH">GROWTH</option>
+            <option value="COMMERCIAL_ENTERPRISE">COMMERCIAL_ENTERPRISE</option>
+          </select>
+          <select id="tenant-filter-status">
+            <option value="ALL">All Statuses</option>
+            <option value="ACTIVE">ACTIVE</option>
+            <option value="TRIALING">TRIALING</option>
+            <option value="PAST_DUE">PAST_DUE</option>
+            <option value="SUSPENDED">SUSPENDED</option>
+          </select>
+        </div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Company / Tenant ID</th>
+                <th>Tier</th>
+                <th>Status</th>
+                <th>Caps (Techs / Pools)</th>
+                <th>Features</th>
+                <th>Governance Action</th>
+              </tr>
+            </thead>
+            <tbody id="tenants-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Broadcast Platform Announcement</h2>
+        <div class="muted">Published to <code>/platform_admin/announcements/items/{id}</code> for authenticated workspaces.</div>
+        <div class="form-grid">
+          <input id="ann-title" type="text" maxlength="120" placeholder="Announcement title (e.g. Scheduled Maintenance)" />
+          <select id="ann-severity">
+            <option value="INFO">Info</option>
+            <option value="MAINTENANCE">Maintenance</option>
+            <option value="RELEASE">Release Update</option>
+          </select>
+        </div>
+        <div style="margin-top:10px; display:flex; gap:10px; flex-wrap:wrap;">
+          <textarea id="ann-body" rows="2" style="flex:1; min-width:260px;" placeholder="Announcement details..."></textarea>
+          <button id="btn-post-announcement">Publish Announcement</button>
+        </div>
+        <div id="announcements-list" style="margin-top:14px; display:grid; gap:8px;"></div>
+      </section>
+
+      <section class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+          <div>
+            <h2>Immutable Platform Audit Log</h2>
+            <div class="muted">Append-only trail stored at <code>/platform_admin/audit_logs/entries/{id}</code> (latest 50 entries).</div>
+          </div>
+          <button id="btn-export-audit" class="secondary">Export Audit CSV</button>
+        </div>
+        <div class="filter-bar">
+          <input id="audit-search" type="search" placeholder="Filter by action, summary, or actor email..." />
+          <select id="audit-filter-action">
+            <option value="ALL">All Actions</option>
+            <option value="TENANT_ENTITLEMENT_UPDATED">Tier/Status Updated</option>
+            <option value="TENANT_LIMITS_CUSTOMIZED">Limits Customized</option>
+            <option value="ANNOUNCEMENT_PUBLISHED">Announcement Published</option>
+            <option value="ANNOUNCEMENT_DELETED">Announcement Deleted</option>
+          </select>
+        </div>
+        <div id="audit-list" style="margin-top:12px; display:grid; gap:8px;"></div>
+      </section>
+    </div>
+  </main>
+
+  <div id="quota-modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="quota-modal-title">
+      <h3 id="quota-modal-title">Customize Quotas &amp; Features</h3>
+      <div id="quota-modal-sub" class="muted" style="margin-bottom:14px;"></div>
+      <form id="quota-form" style="display:grid; gap:12px;">
+        <div class="form-grid" style="margin-top:0;">
+          <label style="display:grid; gap:4px; font-size:0.8rem; color:var(--muted);">Max Technicians
+            <input id="q-max-techs" type="number" min="1" max="1000" required />
+          </label>
+          <label style="display:grid; gap:4px; font-size:0.8rem; color:var(--muted);">Max Customers / Pools
+            <input id="q-max-custs" type="number" min="10" max="100000" required />
+          </label>
+        </div>
+        <label class="toggle-row"><span>Allow Commercial Pools (FAC 64E-9)</span><input id="q-allow-comm" type="checkbox" /></label>
+        <label class="toggle-row"><span>Allow Gemini AI Gateway</span><input id="q-allow-ai" type="checkbox" /></label>
+        <label class="toggle-row"><span>Allow Direct SMTP Email Reports</span><input id="q-allow-email" type="checkbox" /></label>
+        <div class="row-actions" style="justify-content:flex-end; margin-top:6px;">
+          <button type="button" id="btn-quota-cancel" class="secondary">Cancel</button>
+          <button type="submit">Save Custom Limits</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+    import { getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+    const FIRESTORE_DB_ID = "ai-studio-android-rainbowp-cd82fdab-716b-4ff8-94ec-47e17248eef4";
+    const firebaseConfig = {
+      apiKey: "AIzaSyA02xCPtMg-Wp1fCp3QidDFeoDoGDKE8uk",
+      authDomain: "gen-lang-client-0208933751.firebaseapp.com",
+      projectId: "gen-lang-client-0208933751",
+      storageBucket: "gen-lang-client-0208933751.firebasestorage.app",
+      messagingSenderId: "642451143254",
+      appId: "1:642451143254:web:rainbowpools"
+    };
+
+    const TIER_DEFAULTS = {
+      SOLO: { maxTechnicians: 1, maxCustomers: 80, allowCommercialPools: false, allowDirectEmail: true, allowGeminiAi: false },
+      GROWTH: { maxTechnicians: 5, maxCustomers: 350, allowCommercialPools: false, allowDirectEmail: true, allowGeminiAi: true },
+      COMMERCIAL_ENTERPRISE: { maxTechnicians: 100, maxCustomers: 10000, allowCommercialPools: true, allowDirectEmail: true, allowGeminiAi: true }
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app, FIRESTORE_DB_ID);
+
+    const $ = (id) => document.getElementById(id);
+    let currentUser = null;
+    let cachedTenants = [];
+    let cachedAuditEntries = [];
+    let activeQuotaTenant = null;
+
+    function showToast(message) {
+      const el = $("toast");
+      el.textContent = message;
+      el.classList.remove("hidden");
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => el.classList.add("hidden"), 3800);
+    }
+
+    // Formula-injection safe CSV cell sanitizer
+    function csvCell(value) {
+      let s = String(value ?? "");
+      if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+      return `"${s.replace(/"/g, '""')}"`;
+    }
+
+    function downloadCsv(filename, headers, rows) {
+      const lines = [headers.map(csvCell).join(","), ...rows.map((r) => r.map(csvCell).join(","))];
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+
+    async function writeAuditLog(action, summary, targetPath = "platform_admin") {
+      if (!currentUser) return;
+      const logId = `plog_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      await setDoc(doc(db, "platform_admin", "audit_logs", "entries", logId), {
+        id: logId,
+        actorUid: currentUser.uid,
+        actorEmail: currentUser.email || "",
+        action,
+        targetPath,
+        summary,
+        createdAt: Date.now()
+      });
+    }
+
+    async function verifyPlatformAdmin(user) {
+      try {
+        const tokenResult = await user.getIdTokenResult();
+        if (tokenResult?.claims?.platformAdmin === true) return true;
+        const adminDoc = await getDoc(doc(db, "platform_admin", "access", "admins", user.uid));
+        return adminDoc.exists() && adminDoc.data()?.isActive === true;
+      } catch (_err) {
+        return false;
+      }
+    }
+
+    function openQuotaModal(tenant) {
+      activeQuotaTenant = tenant;
+      const limits = tenant.limits || TIER_DEFAULTS[tenant.subscriptionTier] || TIER_DEFAULTS.SOLO;
+      $("quota-modal-title").textContent = `Customize Quotas — ${tenant.name || tenant.id}`;
+      $("quota-modal-sub").textContent = `${tenant.id} • Tier: ${tenant.subscriptionTier || "SOLO"}`;
+      $("q-max-techs").value = String(limits.maxTechnicians ?? 1);
+      $("q-max-custs").value = String(limits.maxCustomers ?? 80);
+      $("q-allow-comm").checked = Boolean(limits.allowCommercialPools);
+      $("q-allow-ai").checked = Boolean(limits.allowGeminiAi);
+      $("q-allow-email").checked = limits.allowDirectEmail !== false;
+      $("quota-modal-backdrop").classList.remove("hidden");
+    }
+
+    function closeQuotaModal() {
+      activeQuotaTenant = null;
+      $("quota-modal-backdrop").classList.add("hidden");
+    }
+
+    function renderTenantRow(tenant) {
+      const tr = document.createElement("tr");
+      const limits = tenant.limits || TIER_DEFAULTS[tenant.subscriptionTier] || TIER_DEFAULTS.SOLO;
+
+      const tdName = document.createElement("td");
+      const strong = document.createElement("strong");
+      strong.textContent = tenant.name || tenant.id;
+      const sub = document.createElement("div");
+      sub.className = "muted";
+      sub.textContent = `${tenant.id}${tenant.isFoundingTenant ? " • FOUNDING" : ""}`;
+      tdName.append(strong, sub);
+
+      const tdTier = document.createElement("td");
+      const tierSelect = document.createElement("select");
+      ["SOLO", "GROWTH", "COMMERCIAL_ENTERPRISE"].forEach((t) => {
+        const opt = document.createElement("option");
+        opt.value = t;
+        opt.textContent = t;
+        if ((tenant.subscriptionTier || "SOLO") === t) opt.selected = true;
+        tierSelect.appendChild(opt);
+      });
+      if (tenant.isFoundingTenant) tierSelect.disabled = true;
+      tdTier.appendChild(tierSelect);
+
+      const tdStatus = document.createElement("td");
+      const statusSelect = document.createElement("select");
+      ["TRIALING", "ACTIVE", "PAST_DUE", "SUSPENDED"].forEach((s) => {
+        const opt = document.createElement("option");
+        opt.value = s;
+        opt.textContent = s;
+        if ((tenant.subscriptionStatus || "ACTIVE") === s) opt.selected = true;
+        statusSelect.appendChild(opt);
+      });
+      if (tenant.isFoundingTenant) statusSelect.disabled = true;
+      tdStatus.appendChild(statusSelect);
+
+      const tdCaps = document.createElement("td");
+      tdCaps.textContent = tenant.isFoundingTenant
+        ? "Grandfathered (Unlimited)"
+        : `${limits.maxTechnicians} techs / ${limits.maxCustomers} pools`;
+
+      const tdFeatures = document.createElement("td");
+      const featList = [];
+      if (limits.allowCommercialPools) featList.push("Commercial");
+      if (limits.allowGeminiAi) featList.push("Gemini AI");
+      if (limits.allowDirectEmail) featList.push("Email");
+      tdFeatures.textContent = featList.join(", ") || "Core";
+
+      const tdActions = document.createElement("td");
+      const actWrap = document.createElement("div");
+      actWrap.className = "row-actions";
+
+      const saveBtn = document.createElement("button");
+      saveBtn.textContent = tenant.isFoundingTenant ? "Protected" : "Apply Tier/Status";
+      saveBtn.disabled = !!tenant.isFoundingTenant;
+      saveBtn.addEventListener("click", async () => {
+        const nextTier = tierSelect.value;
+        const nextStatus = statusSelect.value;
+        const nextLimits = TIER_DEFAULTS[nextTier] || TIER_DEFAULTS.SOLO;
+        try {
+          await updateDoc(doc(db, "tenants", tenant.id), {
+            subscriptionTier: nextTier,
+            subscriptionStatus: nextStatus,
+            limits: nextLimits,
+            updatedAt: Date.now()
+          });
+          await writeAuditLog(
+            "TENANT_ENTITLEMENT_UPDATED",
+            `Updated ${tenant.id} -> tier=${nextTier}, status=${nextStatus}`,
+            `tenants/${tenant.id}`
+          );
+          showToast(`Updated ${tenant.name || tenant.id} to ${nextTier} (${nextStatus})`);
+          await loadDashboardData();
+        } catch (err) {
+          showToast(`Update failed: ${err.message}`);
+        }
+      });
+
+      const quotaBtn = document.createElement("button");
+      quotaBtn.className = "secondary";
+      quotaBtn.textContent = "Quotas";
+      quotaBtn.disabled = !!tenant.isFoundingTenant;
+      quotaBtn.addEventListener("click", () => openQuotaModal(tenant));
+
+      actWrap.append(saveBtn, quotaBtn);
+      tdActions.appendChild(actWrap);
+
+      tr.append(tdName, tdTier, tdStatus, tdCaps, tdFeatures, tdActions);
+      return tr;
+    }
+
+    function renderTenantsTable() {
+      const tbody = $("tenants-tbody");
+      tbody.replaceChildren();
+      const q = $("tenant-search").value.trim().toLowerCase();
+      const tierF = $("tenant-filter-tier").value;
+      const statusF = $("tenant-filter-status").value;
+
+      const filtered = cachedTenants.filter((t) => {
+        if (tierF !== "ALL" && (t.subscriptionTier || "SOLO") !== tierF) return false;
+        if (statusF !== "ALL" && (t.subscriptionStatus || "ACTIVE") !== statusF) return false;
+        if (q && !`${t.name || ""} ${t.id || ""}`.toLowerCase().includes(q)) return false;
+        return true;
+      });
+      if (!filtered.length) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 6;
+        td.className = "muted";
+        td.textContent = "No tenants match the current filter.";
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+        return;
+      }
+      filtered.forEach((t) => tbody.appendChild(renderTenantRow(t)));
+    }
+
+    function renderAuditList() {
+      const auditEl = $("audit-list");
+      auditEl.replaceChildren();
+      const q = $("audit-search").value.trim().toLowerCase();
+      const actF = $("audit-filter-action").value;
+      const filtered = cachedAuditEntries.filter((e) => {
+        if (actF !== "ALL" && e.action !== actF) return false;
+        if (q && !`${e.action || ""} ${e.summary || ""} ${e.actorEmail || ""} ${e.actorUid || ""}`.toLowerCase().includes(q)) return false;
+        return true;
+      }).slice(0, 50);
+      if (!filtered.length) {
+        const empty = document.createElement("div");
+        empty.className = "muted";
+        empty.textContent = "No matching audit log entries.";
+        auditEl.appendChild(empty);
+        return;
+      }
+      filtered.forEach((entry) => {
+        const row = document.createElement("div");
+        row.className = "audit-row";
+        const left = document.createElement("div");
+        const tag = document.createElement("span");
+        tag.className = "badge " + (entry.action === "TENANT_LIMITS_CUSTOMIZED" ? "badge-warn" : (entry.action === "ANNOUNCEMENT_DELETED" ? "badge-danger" : "badge-trial"));
+        tag.textContent = entry.action || "EVENT";
+        const msg = document.createElement("span");
+        msg.style.marginLeft = "8px";
+        msg.textContent = entry.summary || "";
+        left.append(tag, msg);
+        const right = document.createElement("div");
+        right.className = "muted";
+        const ts = entry.createdAt ? new Date(entry.createdAt).toLocaleString() : "";
+        right.textContent = `${ts} • ${entry.actorEmail || entry.actorUid || ""}`;
+        row.append(left, right);
+        auditEl.appendChild(row);
+      });
+    }
+
+    async function loadDashboardData() {
+      const snap = await getDocs(collection(db, "tenants"));
+      cachedTenants = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (b.isFoundingTenant ? 1 : 0) - (a.isFoundingTenant ? 1 : 0));
+
+      $("stat-total").textContent = String(cachedTenants.length);
+      $("stat-active").textContent = String(cachedTenants.filter((t) => t.isFoundingTenant || t.subscriptionStatus === "ACTIVE").length);
+      $("stat-trial").textContent = String(cachedTenants.filter((t) => t.subscriptionStatus === "TRIALING").length);
+      $("stat-attention").textContent = String(cachedTenants.filter((t) => t.subscriptionStatus === "PAST_DUE" || t.subscriptionStatus === "SUSPENDED").length);
+      renderTenantsTable();
+
+      // Load announcements
+      const annList = $("announcements-list");
+      annList.replaceChildren();
+      const annSnap = await getDocs(collection(db, "platform_admin", "announcements", "items"));
+      annSnap.docs.forEach((d) => {
+        const item = d.data();
+        const box = document.createElement("div");
+        box.style.cssText = "background:var(--surface-2); border:1px solid var(--border); border-radius:10px; padding:10px 12px; display:flex; justify-content:space-between; gap:10px; align-items:center;";
+        const left = document.createElement("div");
+        const titleEl = document.createElement("strong");
+        titleEl.textContent = `[${item.severity || "INFO"}] ${item.title || d.id}`;
+        const bodyEl = document.createElement("div");
+        bodyEl.className = "muted";
+        bodyEl.textContent = item.body || "";
+        left.append(titleEl, bodyEl);
+        const delBtn = document.createElement("button");
+        delBtn.className = "danger";
+        delBtn.textContent = "Remove";
+        delBtn.addEventListener("click", async () => {
+          await deleteDoc(doc(db, "platform_admin", "announcements", "items", d.id));
+          await writeAuditLog("ANNOUNCEMENT_DELETED", `Removed announcement ${d.id}`, `platform_admin/announcements/items/${d.id}`);
+          await loadDashboardData();
+        });
+        box.append(left, delBtn);
+        annList.appendChild(box);
+      });
+
+      // Load immutable audit logs (latest 50)
+      const auditSnap = await getDocs(collection(db, "platform_admin", "audit_logs", "entries"));
+      cachedAuditEntries = auditSnap.docs.map((d) => d.data()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      renderAuditList();
+    }
+
+    $("btn-signin").addEventListener("click", async () => {
+      try {
+        await signInWithPopup(auth, new GoogleAuthProvider());
+      } catch (err) {
+        $("gate-error").textContent = `Sign-in error: ${err.message}`;
+      }
+    });
+
+    $("btn-signout").addEventListener("click", async () => {
+      await signOut(auth);
+    });
+
+    $("btn-refresh-tenants").addEventListener("click", () => {
+      loadDashboardData().then(() => showToast("Directory refreshed")).catch((e) => showToast(e.message));
+    });
+
+    ["tenant-search", "tenant-filter-tier", "tenant-filter-status"].forEach((id) => {
+      $(id).addEventListener("input", renderTenantsTable);
+      $(id).addEventListener("change", renderTenantsTable);
+    });
+
+    ["audit-search", "audit-filter-action"].forEach((id) => {
+      $(id).addEventListener("input", renderAuditList);
+      $(id).addEventListener("change", renderAuditList);
+    });
+
+    $("btn-export-tenants").addEventListener("click", () => {
+      const headers = ["Tenant ID", "Company Name", "Tier", "Status", "Founding", "Max Techs", "Max Customers", "Commercial", "Gemini AI", "Direct Email"];
+      const rows = cachedTenants.map((t) => {
+        const l = t.limits || TIER_DEFAULTS[t.subscriptionTier] || TIER_DEFAULTS.SOLO;
+        return [t.id, t.name || t.id, t.subscriptionTier || "SOLO", t.subscriptionStatus || "ACTIVE", t.isFoundingTenant ? "Yes" : "No", l.maxTechnicians, l.maxCustomers, l.allowCommercialPools ? "Yes" : "No", l.allowGeminiAi ? "Yes" : "No", l.allowDirectEmail ? "Yes" : "No"];
+      });
+      downloadCsv("rainbow-pools-tenants.csv", headers, rows);
+      showToast(`Exported ${rows.length} tenant(s) to CSV.`);
+    });
+
+    $("btn-export-audit").addEventListener("click", () => {
+      const headers = ["Timestamp", "Action", "Summary", "Actor Email", "Actor UID", "Target Path"];
+      const rows = cachedAuditEntries.slice(0, 50).map((e) => [
+        e.createdAt ? new Date(e.createdAt).toISOString() : "",
+        e.action || "",
+        e.summary || "",
+        e.actorEmail || "",
+        e.actorUid || "",
+        e.targetPath || ""
+      ]);
+      downloadCsv("rainbow-pools-platform-audit.csv", headers, rows);
+      showToast(`Exported ${rows.length} audit log entries to CSV.`);
+    });
+
+    $("btn-quota-cancel").addEventListener("click", closeQuotaModal);
+    $("quota-modal-backdrop").addEventListener("click", (e) => {
+      if (e.target === $("quota-modal-backdrop")) closeQuotaModal();
+    });
+
+    $("quota-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!activeQuotaTenant) return;
+      const tenant = activeQuotaTenant;
+      const nextLimits = {
+        maxTechnicians: Math.max(1, Number($("q-max-techs").value || 1)),
+        maxCustomers: Math.max(10, Number($("q-max-custs").value || 80)),
+        allowCommercialPools: $("q-allow-comm").checked,
+        allowGeminiAi: $("q-allow-ai").checked,
+        allowDirectEmail: $("q-allow-email").checked
+      };
+      try {
+        await updateDoc(doc(db, "tenants", tenant.id), {
+          limits: nextLimits,
+          updatedAt: Date.now()
+        });
+        await writeAuditLog(
+          "TENANT_LIMITS_CUSTOMIZED",
+          `Customized ${tenant.id}: techs=${nextLimits.maxTechnicians}, pools=${nextLimits.maxCustomers}, commercial=${nextLimits.allowCommercialPools}, ai=${nextLimits.allowGeminiAi}`,
+          `tenants/${tenant.id}`
+        );
+        closeQuotaModal();
+        showToast(`Saved custom quotas for ${tenant.name || tenant.id}`);
+        await loadDashboardData();
+      } catch (err) {
+        showToast(`Quota save failed: ${err.message}`);
+      }
+    });
+
+    $("btn-post-announcement").addEventListener("click", async () => {
+      const title = $("ann-title").value.trim();
+      const body = $("ann-body").value.trim();
+      const severity = $("ann-severity").value;
+      if (!title || !body) {
+        showToast("Enter both title and announcement body.");
+        return;
+      }
+      const annId = `ann_${Date.now()}`;
+      try {
+        await setDoc(doc(db, "platform_admin", "announcements", "items", annId), {
+          id: annId,
+          title,
+          body,
+          severity,
+          createdBy: currentUser.uid,
+          createdAt: Date.now()
+        });
+        await writeAuditLog("ANNOUNCEMENT_PUBLISHED", `Published "${title}"`, `platform_admin/announcements/items/${annId}`);
+        $("ann-title").value = "";
+        $("ann-body").value = "";
+        showToast("Announcement published");
+        await loadDashboardData();
+      } catch (err) {
+        showToast(`Failed: ${err.message}`);
+      }
+    });
+
+    onAuthStateChanged(auth, async (user) => {
+      currentUser = user;
+      $("gate-error").textContent = "";
+      if (!user) {
+        $("auth-user-label").textContent = "Not signed in";
+        $("btn-signin").classList.remove("hidden");
+        $("btn-signout").classList.add("hidden");
+        $("gate-card").classList.remove("hidden");
+        $("admin-console").classList.add("hidden");
+        return;
+      }
+      $("auth-user-label").textContent = user.email || user.uid;
+      $("btn-signin").classList.add("hidden");
+      $("btn-signout").classList.remove("hidden");
+
+      const isAdmin = await verifyPlatformAdmin(user);
+      if (!isAdmin) {
+        $("gate-card").classList.remove("hidden");
+        $("admin-console").classList.add("hidden");
+        $("gate-error").textContent = "Access denied: this Google account is not authorized in /platform_admin/access/admins.";
+        return;
+      }
+      $("gate-card").classList.add("hidden");
+      $("admin-console").classList.remove("hidden");
+      try {
+        await loadDashboardData();
+      } catch (err) {
+        showToast(`Unable to load platform directory: ${err.message}`);
+      }
+    });
+  </script>
+</body>
+</html>

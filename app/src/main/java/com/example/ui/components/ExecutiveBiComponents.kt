@@ -664,7 +664,10 @@ private fun BiTargetsConfigCard(
 
             // Default Service Frequency
             Text("Default Service Frequency", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 ServiceFrequency.entries.forEach { freq ->
                     FilterChip(
                         selected = defaultFreq == freq,
@@ -676,7 +679,10 @@ private fun BiTargetsConfigCard(
 
             // Shared Route Allocation Method
             Text("Shared Route Mileage Allocation", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 RouteTransportAllocationMethod.entries.forEach { method ->
                     FilterChip(
                         selected = allocMethod == method,
@@ -689,7 +695,10 @@ private fun BiTargetsConfigCard(
             // Historical Chemical Purchase Cost Ledger
             HorizontalDivider()
             Text("Historical Chemical Purchase Costs (${histCosts.size})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 listOf(
                     ChemicalCostKeys.LIQUID_CHLORINE,
                     ChemicalCostKeys.MURIATIC_ACID,

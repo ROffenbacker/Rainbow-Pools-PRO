@@ -1,17 +1,8 @@
 package com.example.util
 
 import android.content.Context
-import android.util.Log
-import com.example.BuildConfig
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import okhttp3.Credentials
-import okhttp3.FormBody
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.TimeUnit
 
 data class SmsTemplate(
     val id: String,
@@ -57,24 +48,18 @@ data class SmsHistoryEntry(
 
 /**
  * Play-compliant SMS Alerts Engine supporting:
- * 1. Direct carrier SMS & bulk broadcasts via Twilio REST API (HTTPS over OkHttp, zero SMS permissions).
- *    Credentials are read securely from BuildConfig via AI Studio Secrets (.env).
- * 2. Zero-permission native phone SMS composer (`smsto:`) fallback via [NotificationHelper.launchSmsComposer].
+ * 1. Zero-permission Google Messages / native phone SMS composer (`smsto:`) handoff
+ *    via [NotificationHelper.launchGoogleMessagesComposer] and [NotificationHelper.launchSmsComposer].
+ * 2. Server-side automated carrier SMS via Firebase Cloud Function `dispatchCloudNotification`
+ *    (private Twilio credentials are intentionally NOT bundled into the Android APK).
  */
 object SmsAlertService {
 
-    private const val TAG = "SmsAlertService"
     private const val PREFS_NAME = "sms_alerts_history_v1"
     private const val KEY_HISTORY = "recent_entries_json"
     private const val MAX_HISTORY = 60
-
-    private val httpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .callTimeout(20, TimeUnit.SECONDS)
-            .build()
-    }
+    private const val SERVER_SIDE_SMS_GUIDANCE =
+        "Direct Twilio credentials are kept server-side only for security. Use Google Messages on your phone or configure Cloud Function dispatchCloudNotification."
 
     val customerTemplates: List<SmsTemplate> = listOf(
         SmsTemplate(
@@ -161,34 +146,20 @@ object SmsAlertService {
             .replace("{address}", safeAddress)
     }
 
-    private fun isRealSecret(value: String, placeholderPrefix: String): Boolean {
-        val t = value.trim()
-        return t.isNotBlank() &&
-            !t.startsWith(placeholderPrefix, ignoreCase = true) &&
-            !t.startsWith("YOUR_", ignoreCase = true) &&
-            !t.equals("UNCONFIGURED", ignoreCase = true)
-    }
+    /**
+     * Private Twilio credentials are intentionally excluded from the Android APK.
+     * Automated carrier SMS must be dispatched server-side via Firebase Cloud Function
+     * `dispatchCloudNotification` using Firebase Functions Secrets.
+     */
+    fun resolveTwilioAccountSid(): String = ""
 
-    fun resolveTwilioAccountSid(): String =
-        BuildConfig.TWILIO_ACCOUNT_SID.trim().takeIf { isRealSecret(it, "MY_TWILIO") && it.startsWith("AC") } ?: ""
+    fun resolveTwilioAuthToken(): String = ""
 
-    fun resolveTwilioAuthToken(): String =
-        BuildConfig.TWILIO_AUTH_TOKEN.trim().takeIf { isRealSecret(it, "MY_TWILIO") } ?: ""
+    fun resolveTwilioFromNumber(): String = ""
 
-    fun resolveTwilioFromNumber(): String =
-        formatToE164(BuildConfig.TWILIO_FROM_NUMBER.trim().takeIf { isRealSecret(it, "MY_TWILIO") } ?: "")
+    fun isTwilioConfigured(): Boolean = false
 
-    fun isTwilioConfigured(): Boolean {
-        return resolveTwilioAccountSid().isNotBlank() &&
-            resolveTwilioAuthToken().isNotBlank() &&
-            resolveTwilioFromNumber().isNotBlank()
-    }
-
-    fun getMaskedFromNumber(): String {
-        val from = resolveTwilioFromNumber()
-        if (from.length < 7) return ""
-        return "${from.take(2)}•••${from.takeLast(4)}"
-    }
+    fun getMaskedFromNumber(): String = ""
 
     /**
      * Normalizes US / international phone numbers to E.164 format (e.g. `(813) 555-0192` -> `+18135550192`).
@@ -216,17 +187,21 @@ object SmsAlertService {
     }
 
     /**
-     * Sends a single carrier SMS directly via Twilio REST API.
+     * Client-side direct Twilio REST calls have been retired so private Twilio auth tokens
+     * are never bundled in the Android APK. Callers automatically fall back to the
+     * zero-permission Google Messages composer on-device; automated carrier SMS runs
+     * server-side via Cloud Function `dispatchCloudNotification`.
      */
+    @Suppress("UNUSED_PARAMETER")
     suspend fun sendDirectSms(
         context: Context,
         recipient: SmsRecipient,
         message: String
-    ): SmsDeliveryResult = withContext(Dispatchers.IO) {
+    ): SmsDeliveryResult {
         val trimmedBody = message.trim()
         val formattedTo = formatToE164(recipient.phone)
         if (trimmedBody.isEmpty()) {
-            return@withContext SmsDeliveryResult(
+            return SmsDeliveryResult(
                 recipientName = recipient.name,
                 phone = recipient.phone,
                 success = false,
@@ -235,7 +210,7 @@ object SmsAlertService {
             )
         }
         if (formattedTo.isEmpty()) {
-            return@withContext SmsDeliveryResult(
+            return SmsDeliveryResult(
                 recipientName = recipient.name,
                 phone = recipient.phone,
                 success = false,
@@ -243,129 +218,41 @@ object SmsAlertService {
                 error = "Invalid or missing mobile number"
             )
         }
-        val sid = resolveTwilioAccountSid()
-        val token = resolveTwilioAuthToken()
-        val from = resolveTwilioFromNumber()
-        if (sid.isBlank() || token.isBlank() || from.isBlank()) {
-            return@withContext SmsDeliveryResult(
-                recipientName = recipient.name,
-                phone = recipient.phone,
-                success = false,
-                channel = "twilio",
-                error = "Twilio SMS secrets not configured in AI Studio Secrets"
-            )
-        }
-
-        val result = runCatching {
-            val url = "https://api.twilio.com/2010-04-01/Accounts/$sid/Messages.json"
-            val form = FormBody.Builder()
-                .add("To", formattedTo)
-                .add("From", from)
-                .add("Body", trimmedBody.take(1500))
-                .build()
-            val req = Request.Builder()
-                .url(url)
-                .header("Authorization", Credentials.basic(sid, token))
-                .post(form)
-                .build()
-
-            httpClient.newCall(req).execute().use { resp ->
-                val respText = resp.body?.string().orEmpty()
-                val json = runCatching { JSONObject(respText) }.getOrNull()
-                if (resp.isSuccessful) {
-                    SmsDeliveryResult(
-                        recipientName = recipient.name,
-                        phone = formattedTo,
-                        success = true,
-                        channel = "twilio",
-                        messageSid = json?.optString("sid").orEmpty()
-                    )
-                } else {
-                    val errMsg = json?.optString("message")?.takeIf { it.isNotBlank() }
-                        ?: "Twilio HTTP ${resp.code}"
-                    SmsDeliveryResult(
-                        recipientName = recipient.name,
-                        phone = formattedTo,
-                        success = false,
-                        channel = "twilio",
-                        error = errMsg
-                    )
-                }
-            }
-        }.getOrElse { e ->
-            Log.w(TAG, "Twilio SMS failed for ${recipient.name}: ${e.message}")
-            SmsDeliveryResult(
-                recipientName = recipient.name,
-                phone = formattedTo,
-                success = false,
-                channel = "twilio",
-                error = e.localizedMessage ?: "Network error"
-            )
-        }
-
-        recordHistory(
-            context = context,
-            entry = SmsHistoryEntry(
-                id = "sms_${System.currentTimeMillis()}_${(Math.random() * 10000).toInt()}",
-                timestamp = System.currentTimeMillis(),
-                recipientName = recipient.name.ifBlank { formattedTo },
-                phone = formattedTo,
-                recipientType = recipient.type,
-                channel = "Twilio SMS",
-                status = if (result.success) "Sent" else "Failed",
-                preview = trimmedBody.take(120),
-                error = result.error
-            )
+        return SmsDeliveryResult(
+            recipientName = recipient.name,
+            phone = formattedTo,
+            success = false,
+            channel = "cloud_sms_required",
+            error = SERVER_SIDE_SMS_GUIDANCE
         )
-        result
     }
 
     /**
-     * Sends direct carrier SMS messages to multiple recipients via Twilio REST API,
-     * personalizing `{name}` per recipient when present.
+     * Client-side bulk Twilio REST calls are retired; returns `twilioConfigured = false`
+     * so callers route cleanly to Google Messages handoff without embedding Twilio secrets.
      */
+    @Suppress("UNUSED_PARAMETER")
     suspend fun sendBulkDirectSms(
         context: Context,
         recipients: List<SmsRecipient>,
         messageTemplate: String,
         companyName: String = "Rainbow Pools",
         dayOfWeek: String = ""
-    ): SmsBulkResult = withContext(Dispatchers.IO) {
-        val configured = isTwilioConfigured()
-        if (!configured) {
-            return@withContext SmsBulkResult(
-                totalAttempted = recipients.size,
-                sentCount = 0,
-                failedCount = recipients.size,
-                twilioConfigured = false,
-                results = recipients.map {
-                    SmsDeliveryResult(
-                        recipientName = it.name,
-                        phone = it.phone,
-                        success = false,
-                        channel = "twilio",
-                        error = "Add TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER in AI Studio Secrets"
-                    )
-                }
-            )
-        }
-        val results = mutableListOf<SmsDeliveryResult>()
-        for (r in recipients) {
-            val personalized = interpolateTemplate(
-                template = messageTemplate,
-                recipientName = r.name,
-                companyName = companyName,
-                dayOfWeek = dayOfWeek
-            )
-            results.add(sendDirectSms(context, r, personalized))
-        }
-        val sent = results.count { it.success }
-        SmsBulkResult(
-            totalAttempted = results.size,
-            sentCount = sent,
-            failedCount = results.size - sent,
-            twilioConfigured = true,
-            results = results
+    ): SmsBulkResult {
+        return SmsBulkResult(
+            totalAttempted = recipients.size,
+            sentCount = 0,
+            failedCount = recipients.size,
+            twilioConfigured = false,
+            results = recipients.map {
+                SmsDeliveryResult(
+                    recipientName = it.name,
+                    phone = it.phone,
+                    success = false,
+                    channel = "cloud_sms_required",
+                    error = SERVER_SIDE_SMS_GUIDANCE
+                )
+            }
         )
     }
 

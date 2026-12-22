@@ -122,7 +122,10 @@ fun TrainingAcademyTab(
                     progress = { techReadiness / 100f },
                     modifier = Modifier.fillMaxWidth().height(6.dp)
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     listOf(
                         "MODULES" to "Courses & Quizzes",
                         "TROUBLESHOOT" to "Troubleshooting",
@@ -375,7 +378,10 @@ fun TrainingAcademyTab(
                             }
                             LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth().height(5.dp))
                             if (earned.isNotEmpty()) {
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                     earned.forEach { prog ->
                                         Surface(shape = RoundedCornerShape(6.dp), color = AcademyGreen.copy(alpha = 0.12f)) {
                                             Text(

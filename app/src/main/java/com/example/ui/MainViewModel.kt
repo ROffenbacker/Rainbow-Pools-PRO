@@ -72,7 +72,8 @@ enum class NavigationDestination {
     TEAM_CHAT,
     EXECUTIVE_HUB,
     ENTERPRISE_SUITE,
-    INTELLIGENT_ESTIMATING
+    INTELLIGENT_ESTIMATING,
+    TECH_EXTRAS
 }
 
 data class UiMessage(
@@ -3175,6 +3176,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     val dispatchSyncState: StateFlow<DispatchSyncState> = repository.dispatchSyncState
+    val dispatchConflicts: StateFlow<List<com.example.data.repository.DispatchConflictRecord>> = repository.dispatchConflicts
+
+    fun dismissDispatchConflict(operationId: String) {
+        repository.dismissDispatchConflict(operationId)
+    }
+
+    fun retryDispatchConflictWithLatest(operationId: String) {
+        viewModelScope.launch {
+            val reconciled = repository.retryDispatchConflictWithLatestRevision(operationId)
+            val msg = if (reconciled > 0) {
+                "Route order re-applied to the latest cloud revision."
+            } else {
+                "Route order queued to retry against the latest cloud revision."
+            }
+            _uiEvents.emit(UiMessage(msg))
+        }
+    }
 
     fun getRouteRevision(
         dayOfWeek: String,
@@ -6986,5 +7004,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             jobName = "$companyName - ${doc.title}",
             htmlDocument = html
         )
+    }
+
+    fun resetDigitalDocumentSignature(documentId: String) {
+        updatePlatformUpgrades { state ->
+            state.copy(
+                documents = state.documents.map { d ->
+                    if (d.id == documentId) {
+                        d.copy(
+                            signedByName = "",
+                            signatureStrokeData = "",
+                            signedAtMillis = 0L,
+                            signatureDigest = ""
+                        )
+                    } else d
+                }
+            )
+        }
+        viewModelScope.launch { _uiEvents.emit(UiMessage("Signature cleared — agreement is ready for customer signing")) }
+    }
+
+    fun shareDigitalDocumentForCustomer(context: Context, doc: com.example.data.model.DigitalDocumentRecord) {
+        val companyName = activeBranding.value.companyName.ifBlank { "Rainbow Pools" }
+        val shareText = buildString {
+            appendLine("$companyName — ${doc.title} (v${doc.version})")
+            if (doc.relatedEntityName.isNotBlank()) appendLine("For: ${doc.relatedEntityName}")
+            appendLine()
+            if (doc.summary.isNotBlank()) {
+                appendLine(doc.summary)
+                appendLine()
+            }
+            appendLine(doc.bodyContent.ifBlank { doc.summary })
+            appendLine()
+            appendLine("Please review and reply with your approval or sign in person on your next visit.")
+        }
+        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(android.content.Intent.EXTRA_SUBJECT, "$companyName: ${doc.title}")
+            putExtra(android.content.Intent.EXTRA_TEXT, shareText)
+        }
+        val chooser = android.content.Intent.createChooser(intent, "Send Agreement to Customer").apply {
+            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(chooser) }
+        viewModelScope.launch { _uiEvents.emit(UiMessage("Opened share menu to send '${doc.title}' to customer")) }
     }
 }

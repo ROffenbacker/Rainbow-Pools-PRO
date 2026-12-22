@@ -126,7 +126,10 @@ fun UnifiedCommsTab(
                         )
                     }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     activeCustomers.take(8).forEach { cust ->
                         FilterChip(
                             selected = selectedCustomer?.id == cust.id,
@@ -135,7 +138,10 @@ fun UnifiedCommsTab(
                         )
                     }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     FilterChip(selected = subTab == "COMPOSE", onClick = { subTab = "COMPOSE" }, label = { Text("Inbox & AI Reply (${messages.size})", fontSize = 11.sp, fontWeight = FontWeight.Bold) })
                     FilterChip(selected = subTab == "APPOINTMENTS", onClick = { subTab = "APPOINTMENTS" }, label = { Text("Appointments (${appointmentRequests.count { it.status == "PENDING" }})", fontSize = 11.sp, fontWeight = FontWeight.Bold) })
                     FilterChip(selected = subTab == "CONSENT", onClick = { subTab = "CONSENT" }, label = { Text("Consent Rules", fontSize = 11.sp, fontWeight = FontWeight.Bold) })
@@ -157,7 +163,10 @@ fun UnifiedCommsTab(
                     ) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Compose to ${selectedCustomer.name}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 CommChannel.entries.forEach { ch ->
                                     FilterChip(
                                         selected = selectedChannel == ch,
@@ -184,7 +193,10 @@ fun UnifiedCommsTab(
 
                             // AI-Assisted Reply Generator (powered by CentralAiGateway)
                             Text("AI-Assisted Reply Scenario:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 UnifiedCommsEngine.AI_REPLY_SCENARIOS.forEach { (label, promptCtx) ->
                                     FilterChip(
                                         selected = inquiryContext == promptCtx,
@@ -324,7 +336,10 @@ fun UnifiedCommsTab(
                     ) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Log Appointment / Callback Request", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 listOf("Repair Visit", "Filter Clean", "Green Pool Recovery", "Callback", "Quote Review").forEach { t ->
                                     FilterChip(selected = apptType == t, onClick = { apptType = t }, label = { Text(t, fontSize = 11.sp) })
                                 }

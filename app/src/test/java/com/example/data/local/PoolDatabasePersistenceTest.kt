@@ -944,4 +944,52 @@ class PoolDatabasePersistenceTest {
             repo.close()
         }
     }
+
+    @Test
+    fun `exported Room schema 16 json is present valid and covers all database tables`() {
+        val candidates = listOf(
+            File("schemas/com.example.data.local.PoolDatabase/16.json"),
+            File("app/schemas/com.example.data.local.PoolDatabase/16.json"),
+            File("../app/schemas/com.example.data.local.PoolDatabase/16.json")
+        )
+        val schemaFile = candidates.firstOrNull { it.exists() }
+        assertNotNull("Expected Room exported schema 16.json to exist", schemaFile)
+
+        val root = org.json.JSONObject(schemaFile!!.readText())
+        val database = root.getJSONObject("database")
+        assertEquals(16, database.getInt("version"))
+
+        val entities = database.getJSONArray("entities")
+        assertTrue("Expected at least 14 entities in v16 schema, found ${entities.length()}", entities.length() >= 14)
+
+        val tableNames = mutableSetOf<String>()
+        var totalIndexes = 0
+        for (i in 0 until entities.length()) {
+            val entity = entities.getJSONObject(i)
+            tableNames.add(entity.getString("tableName"))
+            totalIndexes += entity.optJSONArray("indices")?.length() ?: 0
+        }
+
+        val expectedTables = setOf(
+            "customers",
+            "route_stops",
+            "service_reports",
+            "invoices",
+            "stripe_config",
+            "technicians",
+            "chemical_inventory",
+            "water_chemistry_readings",
+            "bodies_of_water",
+            "pool_equipment",
+            "service_qa_reviews",
+            "automation_rules",
+            "automation_executions",
+            "automation_execution_attempts"
+        )
+        expectedTables.forEach { expected ->
+            assertTrue("Missing table $expected in Room schema 16.json", tableNames.contains(expected))
+        }
+        assertTrue("Expected composite indexes across entities in v16 schema, found $totalIndexes", totalIndexes >= 40)
+    }
 }
+

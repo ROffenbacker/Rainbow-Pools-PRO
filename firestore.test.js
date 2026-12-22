@@ -1265,11 +1265,14 @@ test("Phase 4 Team Invitation Claim Flow: invited user can claim exact assigned 
   const INTRUDER_UID = "intruder_uid";
 
   const ownerDb = testEnv.authenticatedContext(SUNCOAST_OWNER_UID).firestore();
+  const unverifiedInvitedDb = testEnv
+    .authenticatedContext(INVITED_UID, { email: "manager@suncoast.com", email_verified: false })
+    .firestore();
   const invitedDb = testEnv
-    .authenticatedContext(INVITED_UID, { email: "manager@suncoast.com" })
+    .authenticatedContext(INVITED_UID, { email: "manager@suncoast.com", email_verified: true })
     .firestore();
   const intruderDb = testEnv
-    .authenticatedContext(INTRUDER_UID, { email: "hacker@evil.com" })
+    .authenticatedContext(INTRUDER_UID, { email: "hacker@evil.com", email_verified: true })
     .firestore();
 
   // Owner creates pending invitation for manager@suncoast.com as COMPANY_MANAGER
@@ -1323,6 +1326,22 @@ test("Phase 4 Team Invitation Claim Flow: invited user can claim exact assigned 
         tenantId: TENANT_SUNCOAST,
         userId: INVITED_UID,
         role: "COMPANY_OWNER",
+        status: "ACTIVE",
+        inviteId: "inv_mgr_001",
+      })
+  );
+
+  // Unverified email CANNOT claim the invitation (RULE-01)
+  await assertFails(
+    unverifiedInvitedDb
+      .collection("tenants")
+      .doc(TENANT_SUNCOAST)
+      .collection("members")
+      .doc(INVITED_UID)
+      .set({
+        tenantId: TENANT_SUNCOAST,
+        userId: INVITED_UID,
+        role: "COMPANY_MANAGER",
         status: "ACTIVE",
         inviteId: "inv_mgr_001",
       })
@@ -1595,8 +1614,8 @@ test("Priority 5 Cross-Tenant & RBAC: isolates pool_equipment, service_qa_review
   );
   await assertFails(rivalOnRainbow.collection("automation_executions").doc("aex_p5_sens").get());
 
-  // Owner CAN authorize & move sensitive execution -> RUNNING -> SUCCEEDED; terminal state cannot be re-mutated or deleted
-  await assertSucceeds(
+  // Client admins CANNOT forge RUNNING leases or claimTokens directly (RULE-02: server-only Cloud Functions)
+  await assertFails(
     ownerRainbow.collection("automation_executions").doc("aex_p5_sens").update({
       status: "RUNNING",
       authorizedBy: "Rainbow Owner",
@@ -1604,12 +1623,21 @@ test("Priority 5 Cross-Tenant & RBAC: isolates pool_equipment, service_qa_review
       claimToken: "clm_owner_1",
     })
   );
+  // Client admins CAN approve a sensitive execution using the allowlisted approval fields
   await assertSucceeds(
+    ownerRainbow.collection("automation_executions").doc("aex_p5_sens").update({
+      status: "APPROVED",
+      approvedByUid: RAINBOW_OWNER_UID,
+      approvedAtMillis: Date.now(),
+    })
+  );
+  // Client writes to immutable attempts logs are strictly denied (server-only Admin SDK)
+  await assertFails(
     ownerRainbow
       .collection("automation_executions")
       .doc("aex_p5_sens")
       .collection("attempts")
-      .doc("att_1")
+      .doc("att_client_spoof")
       .set({
         tenantId: TENANT_RAINBOW,
         executionId: "aex_p5_sens",
@@ -1621,7 +1649,36 @@ test("Priority 5 Cross-Tenant & RBAC: isolates pool_equipment, service_qa_review
         startedAtMillis: Date.now(),
       })
   );
-  // Attempt records are append-only (no update/delete) and isolated from rival tenant
+  // Seed a server-written attempt via rules-disabled admin context and verify read/immutability/isolation
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx
+      .firestore()
+      .collection("tenants")
+      .doc(TENANT_RAINBOW)
+      .collection("automation_executions")
+      .doc("aex_p5_sens")
+      .collection("attempts")
+      .doc("att_1")
+      .set({
+        tenantId: TENANT_RAINBOW,
+        executionId: "aex_p5_sens",
+        idempotencyKey: "rule_p5_1__inv_1__2026-12-09",
+        attemptNumber: 1,
+        claimToken: "clm_cloud_1",
+        workerId: "CloudFunction",
+        outcomeStatus: "SUCCEEDED",
+        startedAtMillis: Date.now(),
+      });
+  });
+  await assertSucceeds(
+    ownerRainbow
+      .collection("automation_executions")
+      .doc("aex_p5_sens")
+      .collection("attempts")
+      .doc("att_1")
+      .get()
+  );
+  // Attempt records are immutable from clients (no update/delete) and isolated from rival tenant
   await assertFails(
     ownerRainbow
       .collection("automation_executions")
