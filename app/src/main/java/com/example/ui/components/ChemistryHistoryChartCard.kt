@@ -312,7 +312,8 @@ fun ChemistryHistoryChartCard(
     companyParams: CompanyChemicalParameters = CompanyChemicalParameters(),
     onOpenWaterLab: () -> Unit = {},
     modifier: Modifier = Modifier,
-    nowMillis: Long = remember { System.currentTimeMillis() }
+    nowMillis: Long = remember { System.currentTimeMillis() },
+    flatOutlined: Boolean = false
 ) {
     var selectedMetric by remember { mutableStateOf(ChemChartMetric.CL_PH) }
     val allPoints = remember(customerId, serviceReports, waterReadings, nowMillis) {
@@ -337,14 +338,7 @@ fun ChemistryHistoryChartCard(
     val shortDateFmt = remember { SimpleDateFormat("M/d", Locale.getDefault()) }
     val fullDateFmt = remember { SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()) }
 
-    ElevatedCard(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 3.dp),
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("chem_history_4w_card")
-    ) {
+    val cardContent: @Composable () -> Unit = {
         Column(modifier = Modifier.padding(14.dp)) {
             // Compact Header Row
             Row(
@@ -573,6 +567,30 @@ fun ChemistryHistoryChartCard(
                     }
                 }
             }
+        }
+    }
+
+    if (flatOutlined) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+            modifier = modifier
+                .fillMaxWidth()
+                .testTag("chem_history_4w_card")
+        ) {
+            cardContent()
+        }
+    } else {
+        ElevatedCard(
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.elevatedCardElevation(defaultElevation = 3.dp),
+            modifier = modifier
+                .fillMaxWidth()
+                .testTag("chem_history_4w_card")
+        ) {
+            cardContent()
         }
     }
 }

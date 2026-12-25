@@ -1340,9 +1340,12 @@ fun MainTopAppBar(
 
             if (isCompactHeader && !hasAdminAccess) {
                 // Streamlined 2-row Field Tech compact header to maximize route & service screen real estate
+                val hasPendingQueue = syncInfo.pendingCount > 0
+                val isCompactOffline = !syncInfo.isOnline
                 val compactSyncText = when {
                     syncInfo.isSyncing -> "Syncing"
-                    isOfflineFirstMode && !syncInfo.isOnline && syncInfo.pendingCount > 0 -> "${syncInfo.pendingCount} queued"
+                    hasPendingQueue -> "${syncInfo.pendingCount} queued"
+                    isCompactOffline -> "Offline"
                     isOfflineFirstMode -> "Local"
                     else -> "Synced"
                 }
@@ -1533,10 +1536,18 @@ fun MainTopAppBar(
                         Surface(
                             onClick = onSyncClick,
                             shape = RoundedCornerShape(11.dp),
-                            color = if (isOfflineFirstMode) Color(0xF5FFF3CD) else Color(0x45041C3C),
+                            color = when {
+                                isOfflineFirstMode || isCompactOffline -> Color(0xF5FFF3CD)
+                                hasPendingQueue -> Color(0x450284C7)
+                                else -> Color(0x45041C3C)
+                            },
                             border = BorderStroke(
                                 1.dp,
-                                if (isOfflineFirstMode) Color(0xFFF59E0B) else Color.White.copy(alpha = 0.28f)
+                                when {
+                                    isOfflineFirstMode || isCompactOffline -> Color(0xFFF59E0B)
+                                    hasPendingQueue -> Color(0xFF7DD3FC)
+                                    else -> Color.White.copy(alpha = 0.28f)
+                                }
                             ),
                             modifier = Modifier
                                 .heightIn(min = 38.dp)
@@ -1554,18 +1565,30 @@ fun MainTopAppBar(
                                 Icon(
                                     imageVector = when {
                                         syncInfo.isSyncing -> Icons.Filled.CloudSync
+                                        isCompactOffline -> Icons.Filled.CloudOff
+                                        hasPendingQueue -> Icons.Filled.CloudSync
                                         isOfflineFirstMode -> Icons.Filled.Storage
                                         else -> Icons.Filled.CloudDone
                                     },
-                                    contentDescription = if (isOfflineFirstMode) "Offline-First Local Database Mode" else "Sync Status",
-                                    tint = if (isOfflineFirstMode) Color(0xFFB45309) else Color(0xFFBAE6FD),
+                                    contentDescription = when {
+                                        syncInfo.isSyncing -> "Syncing field data"
+                                        isCompactOffline -> "Offline Mode"
+                                        hasPendingQueue -> "${syncInfo.pendingCount} updates queued for sync"
+                                        isOfflineFirstMode -> "Offline-First Local Database Mode"
+                                        else -> "Sync Status"
+                                    },
+                                    tint = when {
+                                        isOfflineFirstMode || isCompactOffline -> Color(0xFFB45309)
+                                        hasPendingQueue -> Color(0xFF7DD3FC)
+                                        else -> Color(0xFFBAE6FD)
+                                    },
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
                                     text = compactSyncText,
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = if (isOfflineFirstMode) Color(0xFF92400E) else Color(0xFFF0F9FF),
+                                    color = if (isOfflineFirstMode || isCompactOffline) Color(0xFF92400E) else Color(0xFFF0F9FF),
                                     maxLines = 1,
                                     softWrap = false
                                 )

@@ -2400,6 +2400,29 @@ Your edits, routes, work orders, and map tiles are safely stored locally in brow
 </div>
 </div>
 </div>
+<div id="membership-diagnostic-banner" class="offline-idb-banner hidden" role="alert" aria-live="polite" style="border-color:rgba(245,158,11,0.55);background:linear-gradient(135deg,rgba(255,251,235,0.97),rgba(254,243,199,0.95));color:#78350f;">
+<div class="offline-idb-banner-left">
+<div class="offline-idb-icon-box" aria-hidden="true" style="background:rgba(245,158,11,0.2);color:#b45309;">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 9v4m0 4h.01"/><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/></svg>
+</div>
+<div style="min-width:0;">
+<div class="offline-idb-title" style="color:#78350f;">
+<span id="membership-diag-title">Admin Access Restricted — Active Membership Required</span>
+<span id="membership-diag-status-pill" class="badge badge-warn" style="font-size:10px;padding:2px 7px;">MISSING</span>
+</div>
+<div id="membership-diag-desc" class="offline-idb-sub" style="color:#92400e;">
+Could not verify an ACTIVE admin membership document in Firestore. Run "Backfill Founding Tenant" in the Android app (Settings → Multi-Tenant SaaS) or verify the member document in Firebase Console.
+</div>
+<div id="membership-diag-path" style="font-size:10.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#78350f;margin-top:4px;word-break:break-all;opacity:0.9;"></div>
+</div>
+</div>
+<div class="offline-idb-actions">
+<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+<button type="button" class="btn btn-sm" id="btn-membership-copy-path" style="height:28px;min-height:28px;padding:0 10px;font-size:11.5px;border-color:rgba(180,83,9,0.35);color:#78350f;">Copy Path</button>
+<button type="button" class="btn btn-sm btn-primary" id="btn-membership-reverify" style="height:28px;min-height:28px;padding:0 10px;font-size:11.5px;">Re-Verify Access</button>
+</div>
+</div>
+</div>
 <div id="mode-banner" class="banner">
 <svg class="banner-waves" viewBox="0 0 1200 220" preserveAspectRatio="none" aria-hidden="true">
 <path class="wave-layer-1" d="M-40,120 C220,192 420,40 650,115 C880,190 1050,60 1240,110 L1240,220 L-40,220 Z" fill="url(#waveGrad)" opacity="0.55" />
@@ -3737,7 +3760,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebas
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
 import {
 getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-collection, doc, setDoc, updateDoc, deleteDoc, getDocs, getDoc, writeBatch,
+collection, doc, setDoc, updateDoc, deleteDoc, getDocs, getDoc, getDocFromServer, writeBatch,
 query, where, onSnapshot, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js";
@@ -3818,11 +3841,41 @@ window.__cloudAcademyBridge = (() => {
     try {
       const uid = auth && auth.currentUser ? auth.currentUser.uid : "";
       if (!uid || !db || !tenantId) {
-        return { found: false, active: false, authorized: false, isAdmin: false, role: "", status: "UNAVAILABLE", displayName: "", technicianId: uid };
+        return { found: false, active: false, authorized: false, isAdmin: false, role: "", status: "UNAVAILABLE", displayName: "", technicianId: uid, docPath: "", error: "Signed-in Firebase user or database is unavailable." };
       }
-      const snap = await getDoc(doc(db, "tenants", tenantId, "members", uid));
-      if (!snap.exists()) {
-        return { found: false, active: false, authorized: false, isAdmin: false, role: "", status: "MISSING", displayName: "", technicianId: uid };
+      const memberRef = doc(db, "tenants", tenantId, "members", uid);
+      const docPath = `tenants/${tenantId}/members/${uid}`;
+      let snap = null;
+      let serverErr = null;
+      const online = typeof navigator === "undefined" || navigator.onLine !== false;
+      if (online && typeof getDocFromServer === "function") {
+        try {
+          snap = await getDocFromServer(memberRef);
+        } catch (srvErr) {
+          serverErr = srvErr;
+          // Fall back to cache-aware getDoc only for transient/offline errors.
+          const code = String(srvErr?.code || "");
+          if (code === "permission-denied" || code === "unauthenticated") {
+            throw srvErr;
+          }
+          snap = await getDoc(memberRef);
+        }
+      } else {
+        snap = await getDoc(memberRef);
+      }
+      if (!snap || !snap.exists()) {
+        return {
+          found: false,
+          active: false,
+          authorized: false,
+          isAdmin: false,
+          role: "",
+          status: "MISSING",
+          displayName: "",
+          technicianId: uid,
+          docPath,
+          error: serverErr ? String(serverErr?.message || "") : ""
+        };
       }
       const data = snap.data() || {};
       const status = String(data.status || "").toUpperCase();
@@ -3836,7 +3889,8 @@ window.__cloudAcademyBridge = (() => {
         role,
         status: status || "INACTIVE",
         displayName: String(data.displayName || data.email || auth.currentUser.displayName || ""),
-        technicianId: uid
+        technicianId: uid,
+        docPath
       };
     } catch (err) {
       return {
@@ -3847,8 +3901,9 @@ window.__cloudAcademyBridge = (() => {
         role: "",
         status: "UNAVAILABLE",
         displayName: "",
-        technicianId: "",
-        error: String(err?.message || "Membership lookup failed")
+        technicianId: auth && auth.currentUser ? auth.currentUser.uid : "",
+        docPath: tenantId && auth && auth.currentUser ? `tenants/${tenantId}/members/${auth.currentUser.uid}` : "",
+        error: String(err?.code ? `${err.code}: ${err.message || ""}` : (err?.message || "Membership lookup failed"))
       };
     }
   }
@@ -9186,8 +9241,20 @@ ${bodyHtml}
       });
 
       const portalSubEl = document.getElementById("brand-portal-subtitle");
+      const sessAuthMode = String(state.session?.authMode || "");
+      const sessMemStatus = String(state.session?.membershipStatus || "").toUpperCase();
+      const isCloudMembershipBlocked = !isAdmin && sessAuthMode === "FIREBASE_CLOUD" &&
+        ["MISSING", "UNAVAILABLE", "INACTIVE", "REVOKED"].includes(sessMemStatus);
+      const isCloudMembershipPending = !isAdmin && sessAuthMode === "FIREBASE_CLOUD" &&
+        sessMemStatus === "PENDING_VERIFICATION";
       if (portalSubEl) {
-        portalSubEl.textContent = isAdmin ? "Admin Command Center" : "Field Tech Portal";
+        portalSubEl.textContent = isAdmin
+          ? "Admin Command Center"
+          : isCloudMembershipBlocked
+            ? "Access Restricted"
+            : isCloudMembershipPending
+              ? "Verifying Access..."
+              : "Field Tech Portal";
       }
 
       // Hide financial sidebar widgets & admin-only header menus for regular technicians
@@ -9228,12 +9295,64 @@ ${bodyHtml}
       if (roleBadge) {
         if (state.session?.unlocked) {
           roleBadge.classList.remove("hidden");
-          roleBadge.className = isAdmin ? "badge badge-online" : "badge badge-indigo";
-          roleBadge.textContent = isAdmin
-            ? `Admin / Manager${opName ? `: ${opName}` : ""}`
-            : `Field Tech${opName ? `: ${opName}` : ""}`;
+          if (isAdmin) {
+            roleBadge.className = "badge badge-online";
+            roleBadge.textContent = `Admin / Manager${opName ? `: ${opName}` : ""}`;
+            roleBadge.title = "Verified ACTIVE admin membership in Firestore.";
+          } else if (isCloudMembershipBlocked) {
+            roleBadge.className = "badge badge-warn";
+            roleBadge.textContent = sessMemStatus === "UNAVAILABLE"
+              ? "Access Restricted — Lookup Error"
+              : sessMemStatus === "MISSING"
+                ? "Restricted — No Active Membership"
+                : "Restricted — Membership Inactive";
+            roleBadge.title = String(state.session?.membershipError || "Active tenant membership document required in Firestore.");
+          } else if (isCloudMembershipPending) {
+            roleBadge.className = "badge badge-indigo";
+            roleBadge.textContent = `Verifying Access${opName ? `: ${opName}` : ""}`;
+            roleBadge.title = "Checking authoritative Firestore tenant membership...";
+          } else {
+            roleBadge.className = "badge badge-indigo";
+            roleBadge.textContent = `Field Tech${opName ? `: ${opName}` : ""}`;
+            roleBadge.title = "";
+          }
         } else {
           roleBadge.classList.add("hidden");
+        }
+      }
+
+      const memDiagBanner = document.getElementById("membership-diagnostic-banner");
+      if (memDiagBanner) {
+        if (state.session?.unlocked && isCloudMembershipBlocked) {
+          memDiagBanner.classList.remove("hidden");
+          const diagTitle = document.getElementById("membership-diag-title");
+          const diagPill = document.getElementById("membership-diag-status-pill");
+          const diagDesc = document.getElementById("membership-diag-desc");
+          const diagPath = document.getElementById("membership-diag-path");
+          const activeTid = (typeof TenantWorkspaceManager !== "undefined" && TenantWorkspaceManager.activeTenantId)
+            ? TenantWorkspaceManager.activeTenantId
+            : "tenant_rainbow_pools";
+          const uidStr = String(state.session?.firebaseUid || state.user?.uid || "").trim();
+          const checkedPath = String(state.session?.membershipDocPath || `tenants/${activeTid}/members/${uidStr}`);
+          const errStr = String(state.session?.membershipError || "").trim();
+          if (diagPill) diagPill.textContent = sessMemStatus || "RESTRICTED";
+          if (diagTitle) {
+            diagTitle.textContent = sessMemStatus === "UNAVAILABLE"
+              ? "Admin Access Restricted — Firestore Membership Check Failed"
+              : sessMemStatus === "MISSING"
+                ? "Admin Access Restricted — Member Document Missing"
+                : `Admin Access Restricted — Membership ${sessMemStatus}`;
+          }
+          if (diagDesc) {
+            diagDesc.textContent = errStr
+              ? `Firestore returned: ${errStr}. Admin privileges stay fail-closed until an ACTIVE admin member document is verified.`
+              : `No ACTIVE admin membership was found for ${state.user?.email || "this Google account"}. Run "Backfill Founding Tenant" in the Android app (Settings → Multi-Tenant SaaS) or confirm the document exists with status: "ACTIVE" and role: "COMPANY_OWNER".`;
+          }
+          if (diagPath) {
+            diagPath.textContent = `Checked path: ${checkedPath}  (db: ai-studio-android-rainbowp-cd82fdab-716b-4ff8-94ec-47e17248eef4)`;
+          }
+        } else {
+          memDiagBanner.classList.add("hidden");
         }
       }
 
@@ -9241,7 +9360,9 @@ ${bodyHtml}
       if (bannerKicker) {
         bannerKicker.innerHTML = isAdmin
           ? `<span class="pulse-dot"></span> Rainbow Pools Executive Telemetry Deck`
-          : `<span class="pulse-dot"></span> Rainbow Pools Field Technician Portal`;
+          : isCloudMembershipBlocked
+            ? `<span class="pulse-dot"></span> Access Restricted — Membership Verification Required`
+            : `<span class="pulse-dot"></span> Rainbow Pools Field Technician Portal`;
       }
 
       if (!isAdmin) {
@@ -32403,6 +32524,8 @@ if (memberInfo && memberInfo.found && memberInfo.active) {
     state.session.authMode = "FIREBASE_CLOUD";
     state.session.membershipStatus = "ACTIVE";
     state.session.membershipVerified = true;
+    state.session.membershipDocPath = memberInfo.docPath || `tenants/${tId}/members/${user.uid}`;
+    state.session.membershipError = "";
     state.session.operatorName = nextOperator;
     state.session.technicianId = roleInfo.technicianId || user.uid;
     state.session.firebaseUid = user.uid;
@@ -32417,10 +32540,22 @@ if (memberInfo && memberInfo.found && memberInfo.active) {
 } else if (state.session && state.session.unlocked) {
   // FAIL CLOSED: missing, inactive, revoked, or unavailable Firestore membership NEVER grants admin privileges.
   const deniedStatus = (memberInfo && memberInfo.status) || "MISSING";
+  const deniedPath = (memberInfo && memberInfo.docPath) || `tenants/${tId}/members/${user.uid}`;
+  const deniedError = String((memberInfo && memberInfo.error) || "").trim();
+  console.warn("[RBAC] Fail-closed cloud membership check:", {
+    email: user.email || "",
+    uid: user.uid,
+    tenantId: tId,
+    docPath: deniedPath,
+    status: deniedStatus,
+    error: deniedError
+  });
   state.session.isAdmin = false;
   state.session.authMode = "FIREBASE_CLOUD";
   state.session.membershipStatus = deniedStatus;
   state.session.membershipVerified = false;
+  state.session.membershipDocPath = deniedPath;
+  state.session.membershipError = deniedError;
   state.session.operatorName = roleInfo.operatorName || user.displayName || user.email || "Restricted User";
   state.session.technicianId = user.uid;
   state.session.firebaseUid = user.uid;
@@ -32437,19 +32572,49 @@ if (memberInfo && memberInfo.found && memberInfo.active) {
 }
 }
 window.__reconcileCloudMemberRole = reconcileCloudMemberRole;
+document.getElementById("btn-membership-reverify")?.addEventListener("click", async () => {
+  if (!auth || !auth.currentUser) {
+    toast("Sign in with Google first to verify membership.", true);
+    return;
+  }
+  const btn = document.getElementById("btn-membership-reverify");
+  if (btn) { btn.disabled = true; btn.textContent = "Verifying..."; }
+  try {
+    await reconcileCloudMemberRole(auth.currentUser);
+    if (state.session?.membershipVerified && state.session?.isAdmin) {
+      toast("Verified ACTIVE admin membership — full command center restored!");
+    } else if (state.session?.membershipVerified) {
+      toast("Verified active Field Technician membership.");
+    } else {
+      toast(`Membership check returned ${state.session?.membershipStatus || "MISSING"}.`, true);
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Re-Verify Access"; }
+  }
+});
+document.getElementById("btn-membership-copy-path")?.addEventListener("click", async () => {
+  const pathText = String(state.session?.membershipDocPath || "").trim();
+  if (!pathText) return;
+  try {
+    await navigator.clipboard.writeText(pathText);
+    toast(`Copied: ${pathText}`);
+  } catch {
+    window.prompt("Copy Firestore member document path:", pathText);
+  }
+});
 onAuthStateChanged(auth, async user => {
 cloudRoleReconcileSeq++;
 state.authResolved = true;
 state.user = user || null;
 if (user) {
 state.offlineBannerDismissed = false;
-await flushQueuedCloudDeletes(user);
 attachCloudListeners(user);
 if (!state.session.unlocked) {
 const roleInfo = resolveGoogleUserRole(user);
 unlockWebLoginOverlay(roleInfo.operatorName, false, false, false, Object.assign({ firebaseUid: user.uid, authMode: "FIREBASE_CLOUD", membershipVerified: false }, roleInfo));
 }
 await reconcileCloudMemberRole(user);
+flushQueuedCloudDeletes(user).catch(() => {});
 if (typeof window.__refreshTechAcademyOnAuth === "function" && !state.localServer) {
   window.__refreshTechAcademyOnAuth(true).catch(() => {});
 }
