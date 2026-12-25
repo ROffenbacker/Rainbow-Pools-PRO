@@ -261,6 +261,12 @@
   - Web bundle parity & syntax: `BYTE_IDENTICAL_OK`, `SW_SYNTAX_OK`, `INLINE_JS_OK classic=2 module=1`
   - Android build: `compile_applet` **Build succeeded - the applet is compiled**
 
+### Netlify Deploy Fix: Security Tests Moved Out of Functions Directory (2026-12-25)
+- **Cause**: Netlify treats every file in `netlify/functions/` as a deployable function; `security.test` is not a valid function name, so the deploy failed.
+- **Fix**: Moved `netlify/functions/security.test.mjs` to `netlify/tests/security.test.mjs` and updated its two handler imports. Not merely renamed, because that would publish the test suite as a public endpoint. Function handlers unchanged. Keep tests out of `netlify/functions/`.
+- **Run with**: `node --test netlify/tests/security.test.mjs` (replaces the path in the Wave 10 entry above).
+- **Verified**: 8/8 passed from the new location with no SMTP credentials set (0 failed, 0 skipped). Netlify deploy itself not yet confirmed.
+
 ## 5. Known Limitations & Environment Constraints
 - No Android Emulator or `adb` is present in the cloud build container; UI/layout checks rely on JVM Robolectric Compose tests and strict build verification.
 - Pre-existing Robolectric limitation: `DesktopWebAdminSyncTest.kt:787` fails under Robolectric because `EmailCredentialsStore` enforces real Android Keystore encryption (`SEC-03`); production Keystore enforcement is intentionally preserved with no static fallback bypass.
