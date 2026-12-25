@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { handler as sendEmailHandler } from "./send-email.mjs";
-import { handler as approveProposalHandler } from "./approve-proposal.mjs";
+import { handler as sendEmailHandler } from "../functions/send-email.mjs";
+import { handler as approveProposalHandler } from "../functions/approve-proposal.mjs";
 
 const VALID_PNG_DATA_URL = "data:image/png;base64," + "A".repeat(200);
 
