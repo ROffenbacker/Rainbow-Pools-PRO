@@ -7,13 +7,16 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.media.ExifInterface
 import android.net.Uri
 import android.util.Base64
+import android.util.Log
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.example.data.model.CompanyBranding
@@ -22,9 +25,14 @@ import com.example.data.model.EmailConfig
 import com.example.data.model.Invoice
 import com.example.data.model.ServiceReport
 import com.example.data.model.TenantConstants
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -345,13 +353,113 @@ object ReportShareHelper {
         }
     }
 
-    private fun decodeDownsampledBitmap(context: Context, uri: Uri, maxDim: Int): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        runCatching {
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, bounds)
+    private fun readBytesWithLimit(input: InputStream, maxBytes: Int = 6 * 1024 * 1024): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            total += n
+            if (total > maxBytes) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    private fun readPhotoSourceBytes(context: Context, rawPhotoRef: String): ByteArray? {
+        val ref = rawPhotoRef.trim()
+        if (ref.isEmpty()) return null
+        val lower = ref.lowercase(Locale.US)
+        return when {
+            lower.startsWith("data:image/") -> {
+                val commaIdx = ref.indexOf(',')
+                if (commaIdx <= 0) return null
+                val b64Part = ref.substring(commaIdx + 1).replace("\\s+".toRegex(), "")
+                runCatching { Base64.decode(b64Part, Base64.DEFAULT) }.getOrNull()
+            }
+            lower.startsWith("https://") -> {
+                var conn: HttpURLConnection? = null
+                try {
+                    conn = (URL(ref).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 5000
+                        readTimeout = 5000
+                        instanceFollowRedirects = false
+                        requestMethod = "GET"
+                    }
+                    if (conn.responseCode in 200..299) {
+                        conn.inputStream.use { readBytesWithLimit(it) }
+                    } else null
+                } catch (_: Exception) {
+                    null
+                } finally {
+                    conn?.disconnect()
+                }
+            }
+            lower.startsWith("file://") -> {
+                val path = Uri.parse(ref).path ?: return null
+                val file = File(path)
+                if (file.isFile && file.canRead() && file.length() in 1L..(12L * 1024L * 1024L)) {
+                    runCatching { FileInputStream(file).use { readBytesWithLimit(it, 12 * 1024 * 1024) } }.getOrNull()
+                } else null
+            }
+            ref.startsWith("/") -> {
+                val file = File(ref)
+                if (file.isFile && file.canRead() && file.length() in 1L..(12L * 1024L * 1024L)) {
+                    runCatching { FileInputStream(file).use { readBytesWithLimit(it, 12 * 1024 * 1024) } }.getOrNull()
+                } else null
+            }
+            lower.startsWith("content://") -> {
+                runCatching {
+                    val uri = Uri.parse(ref)
+                    context.contentResolver.openInputStream(uri)?.use { readBytesWithLimit(it, 12 * 1024 * 1024) }
+                }.getOrNull()
+            }
+            else -> {
+                runCatching {
+                    val uri = Uri.parse(ref)
+                    context.contentResolver.openInputStream(uri)?.use { readBytesWithLimit(it, 12 * 1024 * 1024) }
+                }.getOrNull()
             }
         }
+    }
+
+    private fun applyExifRotation(bitmap: Bitmap, sourceBytes: ByteArray): Bitmap {
+        val orientation = runCatching {
+            ExifInterface(ByteArrayInputStream(sourceBytes)).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(270f)
+                matrix.postScale(-1f, 1f)
+            }
+            else -> return bitmap
+        }
+        return runCatching {
+            val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+            if (rotated !== bitmap) bitmap.recycle()
+            rotated
+        }.getOrDefault(bitmap)
+    }
+
+    private fun decodeDownsampledBitmap(context: Context, photoUriString: String, maxDim: Int): Bitmap? {
+        val rawBytes = readPhotoSourceBytes(context, photoUriString) ?: return null
+        if (rawBytes.isEmpty()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
         var sampleSize = 1
         val outW = bounds.outWidth
         val outH = bounds.outHeight
@@ -365,9 +473,8 @@ object ReportShareHelper {
         val decodeOpts = BitmapFactory.Options().apply {
             inSampleSize = sampleSize.coerceAtLeast(1)
         }
-        return context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, decodeOpts)
-        }
+        val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts) ?: return null
+        return applyExifRotation(decoded, rawBytes)
     }
 
     /**
@@ -377,8 +484,7 @@ object ReportShareHelper {
     fun getPhotoJpegBytes(context: Context?, photoUriString: String?, maxWidth: Int = 840, quality: Int = 82): ByteArray? {
         if (context == null || photoUriString.isNullOrBlank()) return null
         return try {
-            val uri = Uri.parse(photoUriString)
-            val originalBitmap = decodeDownsampledBitmap(context, uri, maxWidth) ?: return null
+            val originalBitmap = decodeDownsampledBitmap(context, photoUriString, maxWidth) ?: return null
             val targetWidth = minOf(maxWidth, originalBitmap.width.coerceAtLeast(1))
             val scale = targetWidth.toFloat() / originalBitmap.width.coerceAtLeast(1)
             val targetHeight = (originalBitmap.height * scale).toInt().coerceAtLeast(1)
@@ -394,7 +500,8 @@ object ReportShareHelper {
             if (scaledBitmap !== originalBitmap) scaledBitmap.recycle()
             originalBitmap.recycle()
             bytes
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("ReportShareHelper", "Failed to decode report photo: ${e.message}")
             null
         }
     }
@@ -418,6 +525,12 @@ object ReportShareHelper {
         contentId: String = POOL_PROOF_CID
     ): InlineImageAttachment {
         val photoBytes = getPhotoJpegBytes(context, report.photoUri, maxWidth = 840, quality = 82)
+        if (photoBytes == null && report.photoUri.isNotBlank()) {
+            Log.w(
+                "ReportShareHelper",
+                "Report ${report.id} had photoUri (${report.photoUri.take(64)}) but photo could not be decoded — falling back to illustrated banner."
+            )
+        }
         return if (photoBytes != null) {
             InlineImageAttachment(
                 contentId = contentId,
@@ -1333,7 +1446,7 @@ object ReportShareHelper {
 
     fun uriToCompactDataUrl(context: Context, sourceUri: Uri, maxDim: Int = 720): String? {
         return try {
-            val bmp = decodeDownsampledBitmap(context, sourceUri, maxDim) ?: return null
+            val bmp = decodeDownsampledBitmap(context, sourceUri.toString(), maxDim) ?: return null
             try {
                 bitmapToCompactDataUrl(bmp, maxDim)
             } finally {

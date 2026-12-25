@@ -159,12 +159,28 @@ internal object LocalWebAdminEnterpriseOpsHandler {
 
                 method == "POST" && rawPath == "/api/admin/platform-upgrades/academy/submit-quiz" -> {
                     val req = parseJsonObject(bodyText) ?: return jsonError(400, "Invalid JSON payload")
-                    handleAcademySubmitQuiz(context, database, repository, req)
+                    handleAcademySubmitQuiz(
+                        context = context,
+                        database = database,
+                        repository = repository,
+                        req = req,
+                        callerTechnicianId = req.optString("technicianId", "").trim(),
+                        callerTechnicianName = req.optString("technicianName", "Web Admin").trim(),
+                        callerIsAdmin = true
+                    )
                 }
 
                 method == "POST" && rawPath == "/api/admin/platform-upgrades/academy/ack-safety" -> {
                     val req = parseJsonObject(bodyText) ?: return jsonError(400, "Invalid JSON payload")
-                    handleAcademyAckSafety(context, database, repository, req)
+                    handleAcademyAckSafety(
+                        context = context,
+                        database = database,
+                        repository = repository,
+                        req = req,
+                        callerTechnicianId = req.optString("technicianId", "").trim(),
+                        callerTechnicianName = req.optString("technicianName", "Web Admin").trim(),
+                        callerIsAdmin = true
+                    )
                 }
 
                 method == "POST" && rawPath == "/api/admin/platform-upgrades/comms/log-message" -> {
@@ -821,15 +837,195 @@ internal object LocalWebAdminEnterpriseOpsHandler {
         )
     }
 
+    /**
+     * Scoped authenticated endpoint handler for `/api/tech/academy/`*
+     * Accessible to ANY valid Field Technician OR Admin/Manager session without relaxing `/api/admin/`.
+     * Non-admin callers are strictly scoped to their own server-verified technicianId and tenantId.
+     */
+    fun handleTechAcademyRequest(
+        context: Context,
+        database: PoolDatabase,
+        repository: PoolRepository,
+        method: String,
+        rawPath: String,
+        bodyText: String,
+        callerTechnicianId: String,
+        callerTechnicianName: String,
+        callerIsAdmin: Boolean
+    ): EnterpriseApiResponse? {
+        return try {
+            when {
+                method == "GET" && rawPath == "/api/tech/academy/state" -> {
+                    val tenantId = activeTenantId(repository)
+                    val current = loadUpgradesState(context, database, repository)
+                    val scopedProgress = if (callerIsAdmin) {
+                        current.trainingProgress
+                    } else {
+                        current.trainingProgress.filter {
+                            TrainingAcademyEngine.matchesTechnician(it, callerTechnicianName, callerTechnicianId, tenantId)
+                        }
+                    }
+                    val scopedSafetyAcks = if (callerIsAdmin) {
+                        current.safetyAcknowledgments
+                    } else {
+                        current.safetyAcknowledgments.filterKeys { k ->
+                            (tenantId.isNotBlank() && callerTechnicianId.isNotBlank() && k.startsWith("$tenantId::$callerTechnicianId::")) ||
+                                (callerTechnicianId.isNotBlank() && k.startsWith("$callerTechnicianId::")) ||
+                                (callerTechnicianId.isBlank() && k.startsWith("${callerTechnicianName.trim()}::"))
+                        }
+                    }
+                    val techDocs = current.documents.filter {
+                        it.category.name == "SAFETY_DATA_SHEET" || it.category.name == "EMPLOYEE_DOCUMENT" ||
+                            (callerIsAdmin && it.category.name == "WARRANTY")
+                    }
+                    val progressArr = JSONArray().apply {
+                        scopedProgress.forEach { p ->
+                            put(JSONObject().apply {
+                                put("id", p.id)
+                                put("tenantId", p.tenantId)
+                                put("technicianId", p.technicianId)
+                                put("technicianName", p.technicianName)
+                                put("moduleId", p.moduleId)
+                                put("curriculumVersion", p.curriculumVersion)
+                                put("attemptId", p.attemptId)
+                                put("completedLessonsCount", p.completedLessonsCount)
+                                put("bestQuizScorePercent", p.bestQuizScorePercent)
+                                put("passed", p.passed)
+                                put("passedAtMillis", p.passedAtMillis)
+                                put("completedAtMillis", p.completedAtMillis)
+                                put("certificateCode", p.certificateCode)
+                                put("syncStatus", p.syncStatus.ifBlank { "CONFIRMED_SERVER" })
+                            })
+                        }
+                    }
+                    val acksObj = JSONObject().apply {
+                        scopedSafetyAcks.forEach { (k, v) -> put(k, v) }
+                    }
+                    val docsArr = JSONArray().apply {
+                        techDocs.forEach { d ->
+                            put(JSONObject().apply {
+                                put("id", d.id)
+                                put("title", d.title)
+                                put("category", d.category.name)
+                                put("summary", d.summary)
+                                put("version", d.version)
+                                put("bodyContent", d.bodyContent)
+                            })
+                        }
+                    }
+                    val stormObj = JSONObject().apply {
+                        put("alertLevel", current.stormEvent.alertLevel.name)
+                        put("stormName", current.stormEvent.stormName)
+                        put("expectedLandfallText", current.stormEvent.expectedLandfallText)
+                        put("checklists", JSONArray().apply {
+                            current.stormEvent.checklists.forEach { item ->
+                                put(JSONObject().apply {
+                                    put("id", item.id)
+                                    put("title", item.title)
+                                    put("phase", item.phase)
+                                    put("guidance", item.guidance)
+                                    put("completed", item.completed)
+                                })
+                            }
+                        })
+                    }
+                    jsonOk(
+                        JSONObject()
+                            .put("ok", true)
+                            .put("syncStatus", "CONFIRMED_SERVER")
+                            .put("tenantId", tenantId)
+                            .put("curriculumVersion", TrainingAcademyEngine.CURRICULUM_VERSION)
+                            .put("technicianId", callerTechnicianId)
+                            .put("technicianName", callerTechnicianName)
+                            .put("trainingProgress", progressArr)
+                            .put("safetyAcknowledgments", acksObj)
+                            .put("documents", docsArr)
+                            .put("stormEvent", stormObj)
+                    )
+                }
+
+                method == "POST" && rawPath == "/api/tech/academy/submit-quiz" -> {
+                    val req = parseJsonObject(bodyText) ?: return jsonError(400, "Invalid JSON payload")
+                    handleAcademySubmitQuiz(
+                        context = context,
+                        database = database,
+                        repository = repository,
+                        req = req,
+                        callerTechnicianId = callerTechnicianId,
+                        callerTechnicianName = callerTechnicianName,
+                        callerIsAdmin = callerIsAdmin
+                    )
+                }
+
+                method == "POST" && rawPath == "/api/tech/academy/ack-safety" -> {
+                    val req = parseJsonObject(bodyText) ?: return jsonError(400, "Invalid JSON payload")
+                    handleAcademyAckSafety(
+                        context = context,
+                        database = database,
+                        repository = repository,
+                        req = req,
+                        callerTechnicianId = callerTechnicianId,
+                        callerTechnicianName = callerTechnicianName,
+                        callerIsAdmin = callerIsAdmin
+                    )
+                }
+
+                method == "POST" && rawPath == "/api/tech/academy/storm-toggle" -> {
+                    val req = parseJsonObject(bodyText) ?: return jsonError(400, "Invalid JSON payload")
+                    val itemId = req.optString("itemId", "").trim()
+                    if (itemId.isBlank()) return jsonError(400, "itemId is required")
+                    val tenantId = activeTenantId(repository)
+                    val current = loadUpgradesState(context, database, repository)
+                    var found = false
+                    val nextList = current.stormEvent.checklists.map { item ->
+                        if (item.id == itemId) {
+                            found = true
+                            item.copy(completed = !item.completed)
+                        } else item
+                    }
+                    if (!found) return jsonError(404, "Checklist item not found")
+                    PlatformUpgradesStore.save(
+                        context,
+                        tenantId,
+                        current.copy(stormEvent = current.stormEvent.copy(checklists = nextList))
+                    )
+                    jsonOk(
+                        JSONObject()
+                            .put("ok", true)
+                            .put("syncStatus", "CONFIRMED_SERVER")
+                            .put("itemId", itemId)
+                    )
+                }
+
+                else -> null
+            }
+        } catch (e: Exception) {
+            jsonError(500, e.message ?: "Technician academy request failed")
+        }
+    }
+
     private fun handleAcademySubmitQuiz(
         context: Context,
         database: PoolDatabase,
         repository: PoolRepository,
-        req: JSONObject
+        req: JSONObject,
+        callerTechnicianId: String,
+        callerTechnicianName: String,
+        callerIsAdmin: Boolean
     ): EnterpriseApiResponse {
         val tenantId = activeTenantId(repository)
         val moduleId = req.optString("moduleId", "").trim()
-        val techName = req.optString("technicianName", "Web Admin").trim().ifBlank { "Web Admin" }.take(80)
+        // Never allow non-admin callers to spoof another technician's identity.
+        val techName = if (callerIsAdmin) {
+            req.optString("technicianName", callerTechnicianName).trim().ifBlank { callerTechnicianName }.ifBlank { "Web Admin" }.take(80)
+        } else {
+            callerTechnicianName.trim().ifBlank { "Technician" }.take(80)
+        }
+        val techId = if (callerIsAdmin) {
+            req.optString("technicianId", callerTechnicianId).trim().ifBlank { callerTechnicianId }.ifBlank { "admin_${techName.lowercase(Locale.US).hashCode()}" }
+        } else {
+            callerTechnicianId.trim().ifBlank { "tech_${techName.lowercase(Locale.US).hashCode()}" }
+        }
         val module = TrainingAcademyEngine.MODULES.firstOrNull { it.id == moduleId }
             ?: return jsonError(400, "Unknown training module")
         val ansObj = req.optJSONObject("answers") ?: return jsonError(400, "answers object is required")
@@ -841,31 +1037,48 @@ internal object LocalWebAdminEnterpriseOpsHandler {
         val result = TrainingAcademyEngine.gradeQuiz(module, answersMap, techName)
         val current = loadUpgradesState(context, database, repository)
         val existing = current.trainingProgress.find {
-            it.technicianName.equals(techName, ignoreCase = true) && it.moduleId == module.id
+            TrainingAcademyEngine.matchesTechnician(it, techName, techId, tenantId) && it.moduleId == module.id
         }
         val now = System.currentTimeMillis()
+        val attemptId = "att_${java.util.UUID.randomUUID().toString().take(12)}"
+        val stableId = "prog_${tenantId}_${techId}_${module.id}".replace(Regex("[^a-zA-Z0-9_-]"), "_")
         val updated = TechnicianTrainingProgress(
-            id = existing?.id ?: "prog_${techName.hashCode()}_${module.id}",
+            id = stableId,
+            tenantId = tenantId,
+            technicianId = techId,
             technicianName = techName,
             moduleId = module.id,
+            curriculumVersion = TrainingAcademyEngine.CURRICULUM_VERSION,
+            attemptId = attemptId,
             completedLessonsCount = module.keyLessons.size,
             bestQuizScorePercent = maxOf(existing?.bestQuizScorePercent ?: 0, result.scorePercent),
             passed = (existing?.passed == true) || result.passed,
             passedAtMillis = if (result.passed) now else (existing?.passedAtMillis ?: 0L),
-            certificateCode = if (result.passed) result.certificateCode else existing?.certificateCode.orEmpty()
+            completedAtMillis = now,
+            certificateCode = if (result.passed) result.certificateCode else existing?.certificateCode.orEmpty(),
+            syncStatus = "CONFIRMED_SERVER"
         )
         val others = current.trainingProgress.filterNot {
-            it.technicianName.equals(techName, ignoreCase = true) && it.moduleId == module.id
+            TrainingAcademyEngine.matchesTechnician(it, techName, techId, tenantId) && it.moduleId == module.id
         }
         PlatformUpgradesStore.save(context, tenantId, current.copy(trainingProgress = listOf(updated) + others))
         return jsonOk(
             JSONObject()
                 .put("ok", true)
+                .put("syncStatus", "CONFIRMED_SERVER")
+                .put("tenantId", tenantId)
+                .put("technicianId", techId)
+                .put("technicianName", techName)
+                .put("moduleId", module.id)
+                .put("curriculumVersion", TrainingAcademyEngine.CURRICULUM_VERSION)
+                .put("attemptId", attemptId)
+                .put("completedAtMillis", now)
                 .put("correctCount", result.correctCount)
                 .put("totalQuestions", result.totalQuestions)
                 .put("scorePercent", result.scorePercent)
+                .put("passThresholdPercent", module.passThresholdPercent)
                 .put("passed", result.passed)
-                .put("certificateCode", result.certificateCode)
+                .put("certificateCode", if (result.passed) result.certificateCode else updated.certificateCode)
         )
     }
 
@@ -873,22 +1086,49 @@ internal object LocalWebAdminEnterpriseOpsHandler {
         context: Context,
         database: PoolDatabase,
         repository: PoolRepository,
-        req: JSONObject
+        req: JSONObject,
+        callerTechnicianId: String,
+        callerTechnicianName: String,
+        callerIsAdmin: Boolean
     ): EnterpriseApiResponse {
         val tenantId = activeTenantId(repository)
         val procId = req.optString("procedureId", "").trim()
-        val techName = req.optString("technicianName", "Web Admin").trim().ifBlank { "Web Admin" }.take(80)
+        val techName = if (callerIsAdmin) {
+            req.optString("technicianName", callerTechnicianName).trim().ifBlank { callerTechnicianName }.ifBlank { "Web Admin" }.take(80)
+        } else {
+            callerTechnicianName.trim().ifBlank { "Technician" }.take(80)
+        }
+        val techId = if (callerIsAdmin) {
+            req.optString("technicianId", callerTechnicianId).trim().ifBlank { callerTechnicianId }.ifBlank { "admin_${techName.lowercase(Locale.US).hashCode()}" }
+        } else {
+            callerTechnicianId.trim().ifBlank { "tech_${techName.lowercase(Locale.US).hashCode()}" }
+        }
         if (TrainingAcademyEngine.CHEMICAL_SAFETY_PROCEDURES.none { it.id == procId }) {
             return jsonError(400, "Unknown safety procedure")
         }
         val current = loadUpgradesState(context, database, repository)
-        val key = "$techName::$procId"
+        val key = TrainingAcademyEngine.safetyAckKey(
+            procedureId = procId,
+            technicianId = techId,
+            technicianName = techName,
+            tenantId = tenantId
+        )
+        val now = System.currentTimeMillis()
         PlatformUpgradesStore.save(
             context,
             tenantId,
-            current.copy(safetyAcknowledgments = current.safetyAcknowledgments + (key to System.currentTimeMillis()))
+            current.copy(safetyAcknowledgments = current.safetyAcknowledgments + (key to now))
         )
-        return jsonOk(JSONObject().put("ok", true).put("key", key))
+        return jsonOk(
+            JSONObject()
+                .put("ok", true)
+                .put("syncStatus", "CONFIRMED_SERVER")
+                .put("key", key)
+                .put("tenantId", tenantId)
+                .put("technicianId", techId)
+                .put("procedureId", procId)
+                .put("acknowledgedAtMillis", now)
+        )
     }
 
     private fun handleCommsLogMessage(

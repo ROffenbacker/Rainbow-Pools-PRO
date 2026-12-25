@@ -215,6 +215,32 @@ service cloud.firestore {
         allow create, update: if isActiveMember(tenantId) && settingKey == 'ai_gateway_usage';
       }
 
+      match /academy_progress/{progressId} {
+        allow read: if isActiveTenantAdmin(tenantId)
+          || (isActiveMember(tenantId) && resource.data.technicianId == request.auth.uid);
+        allow create, update, delete: if false;
+      }
+
+      match /academy_attempts/{attemptId} {
+        allow read: if isActiveTenantAdmin(tenantId)
+          || (isActiveMember(tenantId) && resource.data.technicianId == request.auth.uid);
+        allow create, update, delete: if false;
+      }
+
+      match /safety_acknowledgments/{ackId} {
+        allow read: if isActiveTenantAdmin(tenantId)
+          || (isActiveMember(tenantId) && resource.data.technicianId == request.auth.uid);
+        allow create: if isActiveMember(tenantId)
+          && request.resource.data.tenantId == tenantId
+          && request.resource.data.technicianId == request.auth.uid
+          && request.resource.data.procedureId is string
+          && request.resource.data.procedureId.size() >= 1
+          && request.resource.data.procedureId.size() <= 100
+          && request.resource.data.acknowledgedAt is timestamp
+          && request.resource.data.acknowledgedAt <= request.time;
+        allow update, delete: if false;
+      }
+
       match /{col}/{docId} {
         allow read: if isActiveMember(tenantId)
           && col in ['service_reports','pool_equipment','service_qa_reviews','route_stops','route_dispatch','water_chemistry_readings','chemicals','work_orders','technicians','automation_rules','chat_channels','chat_messages'];

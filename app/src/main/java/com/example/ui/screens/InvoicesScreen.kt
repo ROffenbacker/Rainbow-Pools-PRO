@@ -673,6 +673,13 @@ fun InvoicesScreen(
             items(filteredInvoices, key = { it.id }) { invoice ->
                 InvoiceCard(
                     invoice = invoice,
+                    onOpenCustomer = {
+                        val match = customers.firstOrNull { it.id == invoice.customerId }
+                            ?: customers.firstOrNull { it.name.equals(invoice.customerName, ignoreCase = true) }
+                        if (match != null) {
+                            viewModel.openCustomerProfile(match)
+                        }
+                    },
                     onEmailGraphicInvoice = {
                         viewModel.dispatchInvoiceEmail(
                             context = context,
@@ -1129,6 +1136,7 @@ fun InvoiceCard(
     onMarkPaid: () -> Unit,
     onDeleteInvoice: () -> Unit,
     onPreviewStatement: () -> Unit = {},
+    onOpenCustomer: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
@@ -1176,7 +1184,15 @@ fun InvoiceCard(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .let { base ->
+                                if (onOpenCustomer != null) {
+                                    base.clickable { onOpenCustomer() }
+                                } else base
+                            }
+                            .padding(end = 6.dp)
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
@@ -1198,6 +1214,7 @@ fun InvoiceCard(
                                 text = invoice.customerName,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
+                                color = if (onOpenCustomer != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

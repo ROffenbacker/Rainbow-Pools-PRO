@@ -227,6 +227,86 @@ class PoolRepository(
         return cleared to synced
     }
 
+    suspend fun purgeExtraCloudDocsToMatchLocal(
+        collections: Set<String> = setOf("invoices", "chemicals")
+    ): Pair<Int, Boolean> {
+        val uid = if (FirebaseApp.getApps(context).isNotEmpty()) Firebase.auth.currentUser?.uid else null
+        if (uid.isNullOrBlank()) return 0 to false
+        val targetCols = collections.filter { it == "invoices" || it == "chemicals" }.ifEmpty {
+            listOf("invoices", "chemicals")
+        }
+        var deletedCount = 0
+        for (colName in targetCols) {
+            val prefix = collectionDocPrefix(colName)
+            val localIds = mutableSetOf<String>()
+            var localCount = 0
+            when (colName) {
+                "invoices" -> {
+                    val active = invoiceDao.getAllInvoicesDirect()
+                        .filter { inv ->
+                            !SyncTimestampPolicy.isDeletedByTombstone(
+                                BackupManager.getDeletedTimestamp(context, "invoices", inv.id),
+                                inv.lastModified
+                            )
+                        }
+                    localCount = active.size
+                    active.forEach { inv ->
+                        localIds.add(inv.id)
+                        localIds.add(safeFirestoreId(inv.id, prefix))
+                        localIds.add(safeFirestoreId(inv.id, "doc"))
+                    }
+                }
+                "chemicals" -> {
+                    val active = chemicalDao.getAllChemicalsList()
+                        .filter { chem ->
+                            !SyncTimestampPolicy.isDeletedByTombstone(
+                                BackupManager.getDeletedTimestamp(context, "chemicals", chem.id),
+                                maxOf(chem.lastRestocked, 0L)
+                            )
+                        }
+                    localCount = active.size
+                    active.forEach { chem ->
+                        localIds.add(chem.id)
+                        localIds.add(safeFirestoreId(chem.id, prefix))
+                        localIds.add(safeFirestoreId(chem.id, "doc"))
+                    }
+                }
+            }
+            val colRef = operationalCollectionRef(uid, colName)
+            val snap = fetchCollectionAuthoritative(colRef)
+            val mirrorRef = mirrorCollectionRefIfDualWrite(uid, colName)
+            for (doc in snap.documents) {
+                val embeddedId = doc.getString("id")?.trim().orEmpty()
+                val docId = doc.id
+                val keep = docId in localIds || (embeddedId.isNotEmpty() && embeddedId in localIds)
+                if (!keep) {
+                    runCatching { colRef.document(docId).delete().awaitResult() }
+                    if (mirrorRef != null) {
+                        runCatching { mirrorRef.document(docId).delete().awaitResult() }
+                    }
+                    BackupManager.removeCloudConfirmedId(context, colName, docId, uid)
+                    if (embeddedId.isNotEmpty()) {
+                        BackupManager.removeCloudConfirmedId(context, colName, embeddedId, uid)
+                        BackupManager.recordDeletion(context, colName, embeddedId, queueForCloud = false)
+                    }
+                    BackupManager.recordDeletion(context, colName, docId, queueForCloud = false)
+                    deletedCount++
+                }
+            }
+            if (colName == "invoices") {
+                lastSuppressedCloudInvoicesCount = 0
+                lastObservedCloudInvoicesCount = localCount
+            } else if (colName == "chemicals") {
+                lastSuppressedCloudChemicalsCount = 0
+                lastObservedCloudChemicalsCount = localCount
+            }
+        }
+        updatePendingSyncCount()
+        val synced = syncPendingDataNow(forcePushMissing = false)
+        updatePendingSyncCount()
+        return deletedCount to synced
+    }
+
     private suspend fun fetchCollectionAuthoritative(
         ref: com.google.firebase.firestore.CollectionReference
     ): com.google.firebase.firestore.QuerySnapshot {
@@ -5189,7 +5269,9 @@ class PoolRepository(
             "gateLockedOnDeparture" to report.gateLockedOnDeparture,
             "technicianNotes" to report.technicianNotes.trim().take(2000),
             "photoProofLabel" to report.photoProofLabel.trim().take(200),
-            "photoUri" to com.example.util.DatabaseScalingHelper.sanitizePhotoUriForCloud(report.photoUri).take(512),
+            "photoUri" to com.example.util.DatabaseScalingHelper.sanitizePhotoUriForCloud(report.photoUri).let { clean ->
+                if (clean.startsWith("data:image/", ignoreCase = true)) "" else clean.take(512)
+            },
             "sentToCustomerTimestamp" to (report.sentToCustomerTimestamp ?: 0L).coerceAtLeast(0L),
             "serviceDurationMinutes" to report.serviceDurationMinutes.coerceIn(0, 600),
             "lastModified" to report.lastModified.coerceAtLeast(0L)
@@ -5204,6 +5286,34 @@ class PoolRepository(
             map["photoDataUrl"] = compactPhoto
         }
         return map
+    }
+
+    private fun resolveIncomingReportPhotoUri(
+        doc: com.google.firebase.firestore.DocumentSnapshot,
+        reportId: String,
+        existingPhotoUri: String?
+    ): String {
+        val rawUri = doc.getString("photoUri").orEmpty().trim()
+        val rawDataUrl = doc.getString("photoDataUrl").orEmpty().trim()
+        val isLocalFilePresent = when {
+            rawUri.startsWith("file://", ignoreCase = true) -> {
+                val path = android.net.Uri.parse(rawUri).path
+                !path.isNullOrBlank() && java.io.File(path).isFile
+            }
+            rawUri.startsWith("/") -> java.io.File(rawUri).isFile
+            rawUri.startsWith("https://", ignoreCase = true) -> true
+            rawUri.startsWith("content://", ignoreCase = true) -> existingPhotoUri == rawUri
+            else -> false
+        }
+        return when {
+            rawUri.startsWith("data:image/", ignoreCase = true) ->
+                com.example.util.DatabaseScalingHelper.externalizeInlinePhotoToFileUri(context, rawUri, "rep_$reportId")
+            isLocalFilePresent -> rawUri
+            rawDataUrl.startsWith("data:image/", ignoreCase = true) ->
+                com.example.util.DatabaseScalingHelper.externalizeInlinePhotoToFileUri(context, rawDataUrl, "rep_$reportId")
+            !existingPhotoUri.isNullOrBlank() -> existingPhotoUri
+            else -> rawUri
+        }
     }
 
     suspend fun countConfirmedLocalInvoices(uid: String?): Int {
@@ -6736,7 +6846,7 @@ class PoolRepository(
                         gateLockedOnDeparture = doc.getBoolean("gateLockedOnDeparture") ?: true,
                         technicianNotes = doc.getString("technicianNotes") ?: "",
                         photoProofLabel = doc.getString("photoProofLabel") ?: "Water clear & gate secured",
-                        photoUri = doc.getString("photoUri") ?: "",
+                        photoUri = resolveIncomingReportPhotoUri(doc, id, existing?.photoUri),
                         sentToCustomerTimestamp = doc.getLong("sentToCustomerTimestamp")?.takeIf { it > 0 },
                         serviceDurationMinutes = doc.getLong("serviceDurationMinutes")?.toInt()?.coerceIn(0, 600) ?: 0,
                         syncStatus = SyncStatus.SYNCED,
@@ -8478,7 +8588,7 @@ class PoolRepository(
                                 gateLockedOnDeparture = doc.getBoolean("gateLockedOnDeparture") ?: true,
                                 technicianNotes = doc.getString("technicianNotes") ?: "",
                                 photoProofLabel = doc.getString("photoProofLabel") ?: "Water clear & gate secured",
-                                photoUri = doc.getString("photoUri") ?: "",
+                                photoUri = resolveIncomingReportPhotoUri(doc, id, existing?.photoUri),
                                 sentToCustomerTimestamp = doc.getLong("sentToCustomerTimestamp")?.takeIf { it > 0 },
                                 serviceDurationMinutes = doc.getLong("serviceDurationMinutes")?.toInt()?.coerceIn(0, 600) ?: 0,
                                 syncStatus = SyncStatus.SYNCED,

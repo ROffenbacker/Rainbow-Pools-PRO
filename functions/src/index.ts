@@ -1054,3 +1054,279 @@ export const getCloudHealthTelemetry = onCall(async (request) => {
   };
 });
 
+// =============================================================================
+// CANONICAL TRAINING ACADEMY & SAFETY ACKNOWLEDGMENT CALLABLES
+// =============================================================================
+
+const ACADEMY_CURRICULUM_VERSION = "v2.0";
+
+interface AcademyModuleSpec {
+  id: string;
+  track: string;
+  passThresholdPercent: number;
+  xpPoints: number;
+  answers: Record<string, number>;
+}
+
+const ACADEMY_MODULES_SPEC: Record<string, AcademyModuleSpec> = {
+  mod_water_chem_lsi: {
+    id: "mod_water_chem_lsi",
+    track: "Core Foundation",
+    passThresholdPercent: 80,
+    xpPoints: 100,
+    answers: { q_lsi_1: 1, q_lsi_2: 1, q_lsi_3: 2 },
+  },
+  mod_vsp_hydraulics: {
+    id: "mod_vsp_hydraulics",
+    track: "Core Foundation",
+    passThresholdPercent: 80,
+    xpPoints: 100,
+    answers: { q_vsp_1: 1, q_vsp_2: 1 },
+  },
+  mod_fl_64e9_commercial: {
+    id: "mod_fl_64e9_commercial",
+    track: "Core Foundation",
+    passThresholdPercent: 80,
+    xpPoints: 100,
+    answers: { q_64e9_1: 2, q_64e9_2: 1 },
+  },
+  mod_chem_safety_osha: {
+    id: "mod_chem_safety_osha",
+    track: "Core Foundation",
+    passThresholdPercent: 80,
+    xpPoints: 100,
+    answers: { q_osha_1: 1, q_osha_2: 1 },
+  },
+  mod_adv_lsi_metals: {
+    id: "mod_adv_lsi_metals",
+    track: "Advanced Specialist",
+    passThresholdPercent: 85,
+    xpPoints: 200,
+    answers: { q_alsi_1: 1, q_alsi_2: 1, q_alsi_3: 1, q_alsi_4: 1 },
+  },
+  mod_adv_salt_automation: {
+    id: "mod_adv_salt_automation",
+    track: "Advanced Specialist",
+    passThresholdPercent: 85,
+    xpPoints: 200,
+    answers: { q_asalt_1: 1, q_asalt_2: 2, q_asalt_3: 1, q_asalt_4: 2 },
+  },
+  mod_adv_heaters_bonding: {
+    id: "mod_adv_heaters_bonding",
+    track: "Advanced Specialist",
+    passThresholdPercent: 85,
+    xpPoints: 200,
+    answers: { q_aheat_1: 2, q_aheat_2: 1, q_aheat_3: 1, q_aheat_4: 1 },
+  },
+  mod_adv_hydraulics_filter: {
+    id: "mod_adv_hydraulics_filter",
+    track: "Advanced Specialist",
+    passThresholdPercent: 85,
+    xpPoints: 200,
+    answers: { q_ahyd_1: 2, q_ahyd_2: 2, q_ahyd_3: 3, q_ahyd_4: 0 },
+  },
+};
+
+const VALID_SAFETY_PROCEDURE_IDS = new Set([
+  "safe_muriatic_acid",
+  "safe_chlorine_segregation",
+  "safe_truck_dot",
+]);
+
+async function assertServerSideTenantMember(
+  tenantId: string,
+  uid: string
+): Promise<{ role: string; displayName: string }> {
+  const memberSnap = await db.doc(`tenants/${tenantId}/members/${uid}`).get();
+  if (!memberSnap.exists) {
+    throw new HttpsError("permission-denied", "No active company membership found for caller.");
+  }
+  const data = memberSnap.data() ?? {};
+  if (data.status !== "ACTIVE") {
+    throw new HttpsError("permission-denied", "Active company membership is required.");
+  }
+  return {
+    role: String(data.role ?? "TECHNICIAN"),
+    displayName: String(data.displayName ?? data.email ?? uid),
+  };
+}
+
+/**
+ * Authoritative server-side Academy quiz grading callable.
+ * Identity is strictly derived from `request.auth.uid` and verified tenant membership;
+ * client-supplied display names are cosmetic only.
+ */
+export const submitAcademyQuizAttempt = onCall(async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError("unauthenticated", "Authentication required.");
+
+  const tenantId = sanitizeId(request.data?.tenantId, 64);
+  const moduleId = sanitizeId(request.data?.moduleId, 80);
+  if (!tenantId || !moduleId) {
+    throw new HttpsError("invalid-argument", "tenantId and moduleId are required.");
+  }
+
+  const member = await assertServerSideTenantMember(tenantId, uid);
+  const spec = ACADEMY_MODULES_SPEC[moduleId];
+  if (!spec) {
+    throw new HttpsError("not-found", `Unknown training module: ${moduleId}`);
+  }
+
+  const rawAnswers = request.data?.answers;
+  const answers: Record<string, number> = {};
+  if (rawAnswers && typeof rawAnswers === "object" && !Array.isArray(rawAnswers)) {
+    for (const [qId, val] of Object.entries(rawAnswers as Record<string, unknown>)) {
+      const n = Number(val);
+      if (Number.isInteger(n) && n >= 0 && n <= 10) {
+        answers[qId] = n;
+      }
+    }
+  }
+
+  const questionEntries = Object.entries(spec.answers);
+  const totalQuestions = Math.max(1, questionEntries.length);
+  const correctCount = questionEntries.filter(([qId, expected]) => answers[qId] === expected).length;
+  const scorePercent = Math.round((correctCount / totalQuestions) * 100);
+  const passed = scorePercent >= spec.passThresholdPercent;
+
+  const nowMillis = Date.now();
+  const attemptId = `att_${sha256Hex(`${tenantId}|${uid}|${moduleId}|${nowMillis}|${crypto.randomBytes(6).toString("hex")}`).slice(0, 20)}`;
+  const progressId = `prog_${sha256Hex(`${tenantId}|${uid}|${moduleId}|${ACADEMY_CURRICULUM_VERSION}`).slice(0, 24)}`;
+
+  const initials = member.displayName
+    .trim()
+    .split(/\s+/)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("")
+    .slice(0, 4) || "RP";
+  const tierTag = spec.track.toLowerCase().includes("advanced") ? "ADV" : "CORE";
+  const certSuffix = sha256Hex(`${attemptId}|${progressId}`).slice(0, 6).toUpperCase();
+  const issuedCertCode = passed ? `RPTA-${tierTag}-${moduleId.slice(-4).toUpperCase()}-${initials}-${certSuffix}` : "";
+
+  const attemptRef = db.doc(`tenants/${tenantId}/academy_attempts/${attemptId}`);
+  const progressRef = db.doc(`tenants/${tenantId}/academy_progress/${progressId}`);
+
+  let bestQuizScorePercent = scorePercent;
+  let finalPassed = passed;
+  let finalCertificateCode = issuedCertCode;
+  let finalPassedAtMillis = passed ? nowMillis : 0;
+
+  await db.runTransaction(async (tx) => {
+    const existingSnap = await tx.get(progressRef);
+    const existing = existingSnap.exists ? (existingSnap.data() ?? {}) : null;
+
+    if (existing) {
+      bestQuizScorePercent = Math.max(Number(existing.bestQuizScorePercent ?? 0), scorePercent);
+      finalPassed = Boolean(existing.passed) || passed;
+      finalCertificateCode = String(existing.certificateCode ?? "") || issuedCertCode;
+      finalPassedAtMillis = Number(existing.passedAtMillis ?? 0) || (passed ? nowMillis : 0);
+    }
+
+    tx.set(attemptRef, {
+      attemptId,
+      tenantId,
+      technicianId: uid,
+      technicianName: member.displayName,
+      moduleId,
+      curriculumVersion: ACADEMY_CURRICULUM_VERSION,
+      correctCount,
+      totalQuestions,
+      scorePercent,
+      passThresholdPercent: spec.passThresholdPercent,
+      passed,
+      certificateCode: issuedCertCode,
+      completedAtMillis: nowMillis,
+      completedAt: admin.firestore.FieldValue.serverTimestamp(),
+      syncStatus: "CONFIRMED_SERVER",
+    });
+
+    tx.set(
+      progressRef,
+      {
+        progressId,
+        tenantId,
+        technicianId: uid,
+        technicianName: member.displayName,
+        moduleId,
+        curriculumVersion: ACADEMY_CURRICULUM_VERSION,
+        attemptId,
+        bestQuizScorePercent,
+        passed: finalPassed,
+        certificateCode: finalCertificateCode,
+        passedAtMillis: finalPassedAtMillis,
+        completedAtMillis: nowMillis,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        syncStatus: "CONFIRMED_SERVER",
+      },
+      { merge: true }
+    );
+  });
+
+  return {
+    ok: true,
+    syncStatus: "CONFIRMED_SERVER",
+    tenantId,
+    technicianId: uid,
+    technicianName: member.displayName,
+    moduleId,
+    curriculumVersion: ACADEMY_CURRICULUM_VERSION,
+    attemptId,
+    scorePercent,
+    bestQuizScorePercent,
+    correctCount,
+    totalQuestions,
+    passThresholdPercent: spec.passThresholdPercent,
+    passed,
+    alreadyCertified: finalPassed && !passed,
+    certificateCode: finalCertificateCode,
+    completedAtMillis: nowMillis,
+  };
+});
+
+/**
+ * Authoritative server-side chemical safety procedure acknowledgment callable.
+ */
+export const acknowledgeSafetyProcedure = onCall(async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError("unauthenticated", "Authentication required.");
+
+  const tenantId = sanitizeId(request.data?.tenantId, 64);
+  const procedureId = sanitizeId(request.data?.procedureId, 80);
+  if (!tenantId || !procedureId) {
+    throw new HttpsError("invalid-argument", "tenantId and procedureId are required.");
+  }
+  if (!VALID_SAFETY_PROCEDURE_IDS.has(procedureId)) {
+    throw new HttpsError("not-found", `Unknown safety procedure: ${procedureId}`);
+  }
+
+  const member = await assertServerSideTenantMember(tenantId, uid);
+  const nowMillis = Date.now();
+  const ackId = `sack_${sha256Hex(`${tenantId}|${uid}|${procedureId}`).slice(0, 24)}`;
+  const ackRef = db.doc(`tenants/${tenantId}/safety_acknowledgments/${ackId}`);
+
+  await ackRef.set({
+    ackId,
+    tenantId,
+    technicianId: uid,
+    technicianName: member.displayName,
+    procedureId,
+    curriculumVersion: ACADEMY_CURRICULUM_VERSION,
+    acknowledgedAtMillis: nowMillis,
+    acknowledgedAt: admin.firestore.FieldValue.serverTimestamp(),
+    syncStatus: "CONFIRMED_SERVER",
+  });
+
+  return {
+    ok: true,
+    syncStatus: "CONFIRMED_SERVER",
+    tenantId,
+    technicianId: uid,
+    technicianName: member.displayName,
+    procedureId,
+    curriculumVersion: ACADEMY_CURRICULUM_VERSION,
+    ackId,
+    acknowledgedAtMillis: nowMillis,
+  };
+});
+
+

@@ -70,6 +70,7 @@ fun PlatformUpgradesScreen(
     val equipment by viewModel.allPoolEquipment.collectAsStateWithLifecycle()
     val liveWeather by viewModel.liveWeatherState.collectAsStateWithLifecycle()
     val currentTech by viewModel.currentTechnician.collectAsStateWithLifecycle()
+    val activeTenantId by viewModel.activeTenantId.collectAsStateWithLifecycle()
     val hasAdminAccess by viewModel.hasAdminAccess.collectAsStateWithLifecycle()
     val emailConfig by viewModel.emailConfig.collectAsStateWithLifecycle()
     val branding by viewModel.activeBranding.collectAsStateWithLifecycle()
@@ -216,7 +217,9 @@ fun PlatformUpgradesScreen(
                         progressList = suiteState.trainingProgress,
                         safetyAcknowledgments = suiteState.safetyAcknowledgments,
                         onSubmitQuiz = { mod, ans -> viewModel.submitTrainingQuiz(mod, ans) },
-                        onAcknowledgeSafety = { id, title -> viewModel.acknowledgeChemicalSafetyProcedure(id, title) }
+                        onAcknowledgeSafety = { id, title -> viewModel.acknowledgeChemicalSafetyProcedure(id, title) },
+                        currentTechnicianId = currentTech.id,
+                        tenantId = activeTenantId
                     )
 
                     3 -> UnifiedCommsTab(

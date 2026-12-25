@@ -132,7 +132,47 @@ data class TrainingModuleDefinition(
     val difficulty: String,
     val summary: String,
     val keyLessons: List<String>,
-    val quiz: List<TrainingQuizQuestion>
+    val quiz: List<TrainingQuizQuestion>,
+    val track: String = "Core Foundation",
+    val passThresholdPercent: Int = 80,
+    val xpPoints: Int = 100,
+    val videoUrl: String = "",
+    val videoTitle: String = "",
+    val videoChannel: String = ""
+)
+
+data class TrainingVideoResource(
+    val id: String,
+    val title: String,
+    val channel: String,
+    val topic: String,
+    val durationLabel: String,
+    val description: String,
+    val url: String
+)
+
+data class EquipmentErrorCodeRef(
+    val brand: String,
+    val code: String,
+    val equipment: String,
+    val meaning: String,
+    val quickFix: String
+)
+
+data class StudyFlashcard(
+    val id: String,
+    val category: String,
+    val front: String,
+    val back: String
+)
+
+data class TechCareerTier(
+    val title: String,
+    val levelNumber: Int,
+    val currentXp: Int,
+    val nextTierXp: Int,
+    val nextTierTitle: String,
+    val badgeSummary: String
 )
 
 data class EquipmentTroubleshootingGuide(
@@ -156,13 +196,19 @@ data class ChemicalSafetyProcedure(
 
 data class TechnicianTrainingProgress(
     val id: String = "prog_${UUID.randomUUID().toString().take(8)}",
+    val tenantId: String = "",
+    val technicianId: String = "",
     val technicianName: String,
     val moduleId: String,
+    val curriculumVersion: String = "v2.0",
+    val attemptId: String = "",
     val completedLessonsCount: Int = 0,
     val bestQuizScorePercent: Int = 0,
     val passed: Boolean = false,
     val passedAtMillis: Long = 0L,
-    val certificateCode: String = ""
+    val completedAtMillis: Long = 0L,
+    val certificateCode: String = "",
+    val syncStatus: String = "SAVED_LOCAL"
 )
 
 // =============================================================================
@@ -293,7 +339,7 @@ data class PlatformUpgradesState(
     val correctiveActions: List<ComplianceCorrectiveAction> = emptyList(),
     val operatorCertifications: List<OperatorCertification> = emptyList(),
     val trainingProgress: List<TechnicianTrainingProgress> = emptyList(),
-    val safetyAcknowledgments: Map<String, Long> = emptyMap(), // "techName::procedureId" -> timestamp
+    val safetyAcknowledgments: Map<String, Long> = emptyMap(), // "tenantId::techId::procedureId" (legacy: "techName::procedureId") -> timestamp
     val commMessages: List<UnifiedCommMessage> = emptyList(),
     val appointmentRequests: List<AppointmentCallbackRequest> = emptyList(),
     val commConsents: Map<String, CustomerCommunicationConsent> = emptyMap(),
@@ -410,13 +456,19 @@ object PlatformUpgradesJsonCodec {
             state.trainingProgress.forEach { p ->
                 put(JSONObject().apply {
                     put("id", p.id)
+                    put("tenantId", p.tenantId)
+                    put("technicianId", p.technicianId)
                     put("technicianName", p.technicianName)
                     put("moduleId", p.moduleId)
+                    put("curriculumVersion", p.curriculumVersion)
+                    put("attemptId", p.attemptId)
                     put("completedLessonsCount", p.completedLessonsCount)
                     put("bestQuizScorePercent", p.bestQuizScorePercent)
                     put("passed", p.passed)
                     put("passedAtMillis", p.passedAtMillis)
+                    put("completedAtMillis", p.completedAtMillis)
                     put("certificateCode", p.certificateCode)
+                    put("syncStatus", p.syncStatus)
                 })
             }
         })
@@ -670,13 +722,19 @@ object PlatformUpgradesJsonCodec {
                     add(
                         TechnicianTrainingProgress(
                             id = o.optString("id"),
+                            tenantId = o.optString("tenantId"),
+                            technicianId = o.optString("technicianId"),
                             technicianName = o.optString("technicianName"),
                             moduleId = o.optString("moduleId"),
+                            curriculumVersion = o.optString("curriculumVersion", "v2.0").ifBlank { "v2.0" },
+                            attemptId = o.optString("attemptId"),
                             completedLessonsCount = o.optInt("completedLessonsCount", 0),
                             bestQuizScorePercent = o.optInt("bestQuizScorePercent", 0),
                             passed = o.optBoolean("passed", false),
                             passedAtMillis = o.optLong("passedAtMillis", 0L),
-                            certificateCode = o.optString("certificateCode")
+                            completedAtMillis = o.optLong("completedAtMillis", o.optLong("passedAtMillis", 0L)),
+                            certificateCode = o.optString("certificateCode"),
+                            syncStatus = o.optString("syncStatus", "SAVED_LOCAL").ifBlank { "SAVED_LOCAL" }
                         )
                     )
                 }

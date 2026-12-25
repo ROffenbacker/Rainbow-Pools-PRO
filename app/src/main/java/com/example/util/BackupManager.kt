@@ -727,6 +727,7 @@ object BackupManager {
                                 prefix = "rep_${r.id}"
                             )
                             put("photoUri", compactPhotoUri)
+                            put("hasPhoto", compactPhotoUri.isNotBlank())
                             put("sentToCustomerTimestamp", r.sentToCustomerTimestamp ?: 0L)
                             put("lastModified", r.lastModified)
                         })
@@ -1768,7 +1769,16 @@ object BackupManager {
                         gateLockedOnDeparture = obj.optBoolean("gateLockedOnDeparture", true),
                         technicianNotes = obj.optString("technicianNotes", ""),
                         photoProofLabel = obj.optString("photoProofLabel", "Water clear & gate secured"),
-                        photoUri = obj.optString("photoUri", ""),
+                        photoUri = run {
+                            val rawUri = obj.optString("photoUri", "").trim()
+                            val rawDataUrl = obj.optString("photoDataUrl", "").trim()
+                            val preferred = when {
+                                rawDataUrl.startsWith("data:image/", ignoreCase = true) -> rawDataUrl
+                                rawUri.isNotBlank() -> rawUri
+                                else -> existing?.photoUri.orEmpty()
+                            }
+                            DatabaseScalingHelper.externalizeInlinePhotoToFileUri(context, preferred, "rep_$id")
+                        },
                         sentToCustomerTimestamp = obj.optLong("sentToCustomerTimestamp", 0L).takeIf { it > 0 },
                         syncStatus = SyncStatus.PENDING_SYNC,
                         lastModified = effectiveMod
@@ -3162,7 +3172,29 @@ object BackupManager {
                         gateLockedOnDeparture = doc.getBoolean("gateLockedOnDeparture") ?: true,
                         technicianNotes = doc.getString("technicianNotes") ?: "",
                         photoProofLabel = doc.getString("photoProofLabel") ?: "Water clear & gate secured",
-                        photoUri = doc.getString("photoUri") ?: "",
+                        photoUri = run {
+                            val rawUri = doc.getString("photoUri").orEmpty().trim()
+                            val rawDataUrl = doc.getString("photoDataUrl").orEmpty().trim()
+                            val isLocalPresent = when {
+                                rawUri.startsWith("file://", ignoreCase = true) -> {
+                                    val p = android.net.Uri.parse(rawUri).path
+                                    !p.isNullOrBlank() && java.io.File(p).isFile
+                                }
+                                rawUri.startsWith("/") -> java.io.File(rawUri).isFile
+                                rawUri.startsWith("https://", ignoreCase = true) -> true
+                                rawUri.startsWith("content://", ignoreCase = true) -> existing?.photoUri == rawUri
+                                else -> false
+                            }
+                            when {
+                                rawUri.startsWith("data:image/", ignoreCase = true) ->
+                                    DatabaseScalingHelper.externalizeInlinePhotoToFileUri(context, rawUri, "rep_$id")
+                                isLocalPresent -> rawUri
+                                rawDataUrl.startsWith("data:image/", ignoreCase = true) ->
+                                    DatabaseScalingHelper.externalizeInlinePhotoToFileUri(context, rawDataUrl, "rep_$id")
+                                !existing?.photoUri.isNullOrBlank() -> existing!!.photoUri
+                                else -> rawUri
+                            }
+                        },
                         sentToCustomerTimestamp = doc.getLong("sentToCustomerTimestamp")?.takeIf { it > 0 },
                         syncStatus = SyncStatus.SYNCED,
                         lastModified = SyncTimestampPolicy.effectiveIncomingTimestamp(remoteMod, existing?.lastModified)

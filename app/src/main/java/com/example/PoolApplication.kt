@@ -70,6 +70,8 @@ class PoolApplication : Application() {
         repository = PoolRepository(this, database)
         notificationHelper = NotificationHelper(this)
         notificationHelper.createNotificationChannels()
-        localWebAdminServer = LocalWebAdminServer(this, database, repository)
+        localWebAdminServer = LocalWebAdminServer(this, database, repository).apply {
+            strictLoopbackToken = true
+        }
     }
 }

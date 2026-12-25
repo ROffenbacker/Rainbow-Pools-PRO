@@ -742,8 +742,10 @@ class LocalWebAdminServer(
                 rawPath == "/api/send-sms" ||
                 rawPath == "/api/open-google-messages" ||
                 rawPath == "/api/photo" ||
+                rawPath == "/api/report-photo" ||
                 rawPath.startsWith("/photos/") ||
                 rawPath.startsWith("/api/chat/") ||
+                rawPath.startsWith("/api/tech/academy/") ||
                 rawPath.startsWith("/api/admin/") ||
                 (method == "DELETE")
             if (isProtectedApi && !isAuthorizedForProtectedApi(remoteAddr, providedToken, tokenValid)) {
@@ -923,7 +925,8 @@ class LocalWebAdminServer(
 
                     val approvedRoots = listOf(
                         File(context.filesDir, "photos/equipment").canonicalFile,
-                        File(context.filesDir, "photos").canonicalFile
+                        File(context.filesDir, "photos").canonicalFile,
+                        File(context.filesDir, "pool_photos").canonicalFile
                     )
                     val maxPhotoBytes = 10 * 1024 * 1024
                     val resolvedFile: File? = approvedRoots.firstNotNullOfOrNull { root ->
@@ -957,6 +960,53 @@ class LocalWebAdminServer(
                         )
                     } else {
                         sendJson(output, 404, JSONObject().put("ok", false).put("error", "Photo not found"), allowedCorsOrigin, isTls)
+                    }
+                }
+
+                method == "GET" && rawPath == "/api/report-photo" -> {
+                    val reportId = queryParams["reportId"].orEmpty().trim()
+                        .ifBlank { queryParams["id"].orEmpty().trim() }
+                    if (reportId.isEmpty() || reportId.length > 160) {
+                        sendJson(output, 400, JSONObject().put("ok", false).put("error", "Missing or invalid reportId"), allowedCorsOrigin, isTls)
+                        return
+                    }
+                    val report = runBlocking { database.serviceReportDao().getReportById(reportId) }
+                    if (report == null) {
+                        sendJson(output, 404, JSONObject().put("ok", false).put("error", "Report not found"), allowedCorsOrigin, isTls)
+                        return
+                    }
+                    if (!callerIsAdmin && fieldSession != null) {
+                        val sameTech = report.technicianName.equals(fieldSession.technicianName, ignoreCase = true)
+                        val assignedCust = if (!sameTech) {
+                            runBlocking {
+                                val cust = database.customerDao().getAllCustomersDirect().firstOrNull { it.id == report.customerId }
+                                cust != null && (
+                                    (cust.assignedTechnicianId.isNotBlank() && cust.assignedTechnicianId == fieldSession.technicianId) ||
+                                    cust.assignedTechnician.equals(fieldSession.technicianName, ignoreCase = true)
+                                )
+                            }
+                        } else false
+                        if (!sameTech && !assignedCust) {
+                            sendJson(output, 403, JSONObject().put("ok", false).put("error", "Forbidden for this technician"), allowedCorsOrigin, isTls)
+                            return
+                        }
+                    }
+                    val jpegBytes = ReportShareHelper.getPhotoJpegBytes(context, report.photoUri, maxWidth = 840, quality = 82)
+                    if (jpegBytes != null && jpegBytes.isNotEmpty()) {
+                        sendResponse(
+                            output = output,
+                            status = 200,
+                            reason = "OK",
+                            contentType = "image/jpeg",
+                            body = jpegBytes,
+                            allowedOrigin = allowedCorsOrigin,
+                            extraHeaders = mapOf(
+                                "Cache-Control" to "private, max-age=3600"
+                            ),
+                            isTls = isTls
+                        )
+                    } else {
+                        sendJson(output, 404, JSONObject().put("ok", false).put("error", "No readable photo attached to this report"), allowedCorsOrigin, isTls)
                     }
                 }
 
@@ -1489,6 +1539,7 @@ class LocalWebAdminServer(
                     }.getOrDefault(JSONObject())
                     val forcePushMissing = reqJson.optBoolean("forcePushMissing", false)
                     val clearTombstones = callerIsAdmin && reqJson.optBoolean("clearTombstones", false)
+                    val purgeRemoteOrphans = callerIsAdmin && reqJson.optBoolean("purgeRemoteOrphans", false)
                     val requestedCollections = buildSet {
                         val arr = reqJson.optJSONArray("collections")
                         if (arr != null) {
@@ -1515,19 +1566,28 @@ class LocalWebAdminServer(
                         )
                     } else {
                         var clearedTombstonesCount = 0
+                        var purgedRemoteOrphansCount = 0
                         val (woOk, syncOk) = synchronized(syncLock) {
                             val result = runCatching {
                                 runBlocking {
                                     val wo = repository.syncWorkOrdersWithCloudAndLocal()
-                                    val main = if (clearTombstones) {
-                                        val (cleared, ok) = repository.clearLocalTombstonesAndResync(
-                                            collections = requestedCollections,
-                                            forcePushMissing = forcePushMissing
-                                        )
-                                        clearedTombstonesCount = cleared
-                                        ok
-                                    } else {
-                                        repository.syncPendingDataNow(forcePushMissing = forcePushMissing)
+                                    val main = when {
+                                        purgeRemoteOrphans -> {
+                                            val (purged, ok) = repository.purgeExtraCloudDocsToMatchLocal(
+                                                collections = requestedCollections.ifEmpty { setOf("invoices", "chemicals") }
+                                            )
+                                            purgedRemoteOrphansCount = purged
+                                            ok
+                                        }
+                                        clearTombstones -> {
+                                            val (cleared, ok) = repository.clearLocalTombstonesAndResync(
+                                                collections = requestedCollections,
+                                                forcePushMissing = forcePushMissing
+                                            )
+                                            clearedTombstonesCount = cleared
+                                            ok
+                                        }
+                                        else -> repository.syncPendingDataNow(forcePushMissing = forcePushMissing)
                                     }
                                     wo to main
                                 }
@@ -1567,6 +1627,7 @@ class LocalWebAdminServer(
                                         "phonePendingDeletesCount" to pendingDeletesCount,
                                         "phonePendingDeletesPreview" to org.json.JSONArray(pendingDeletesPreview),
                                         "clearedTombstonesCount" to clearedTombstonesCount,
+                                        "purgedRemoteOrphansCount" to purgedRemoteOrphansCount,
                                         "reportsCount" to database.serviceReportDao().getAllReportsDirect().size,
                                         "techsCount" to database.technicianDao().getAllTechniciansDirect().size,
                                         "routeStopsCount" to database.routeStopDao().getAllStopsDirect().size,
@@ -2493,6 +2554,8 @@ class LocalWebAdminServer(
                     var sentCount = 0
                     var failedCount = 0
                     var skippedCount = 0
+                    var photosAttachedCount = 0
+                    var totalReportsInBatch = 0
                     var authFailed = false
                     var firstError = ""
                     val errorEntries = org.json.JSONArray()
@@ -2598,6 +2661,10 @@ class LocalWebAdminServer(
                                     report = report,
                                     contentId = ReportShareHelper.POOL_PROOF_CID
                                 )
+                                totalReportsInBatch++
+                                if (inlineImg.mimeType == "image/jpeg") {
+                                    photosAttachedCount++
+                                }
                                 val subject = "Your Pool Is Now Sparkling Clean! — ${report.customerName} (${ReportShareHelper.formatShortDate(report.serviceTimestamp)})"
                                 batchItems.add(
                                     BulkEmailItem(
@@ -3115,6 +3182,8 @@ class LocalWebAdminServer(
                             .put("sentCount", sentCount)
                             .put("failedCount", failedCount)
                             .put("skippedCount", skippedCount)
+                            .put("photosAttachedCount", photosAttachedCount)
+                            .put("totalReportsInBatch", totalReportsInBatch)
                             .put("authFailed", authFailed)
                             .put("sentRecipients", sentRecipientsJson)
                             .put("errors", errorEntries)
@@ -3177,6 +3246,39 @@ class LocalWebAdminServer(
 
                 method == "DELETE" -> {
                     sendJson(output, 200, JSONObject().put("ok", true).put("message", "Deleted"), allowedCorsOrigin, isTls)
+                }
+
+                rawPath.startsWith("/api/tech/academy/") -> {
+                    val bodyText = if (method == "POST" && contentLength > 0) {
+                        String(readExactBytes(input, contentLength), StandardCharsets.UTF_8)
+                    } else ""
+                    val callerTechId = fieldSession?.technicianId ?: "web_admin"
+                    val callerTechName = fieldSession?.technicianName ?: "Web Admin"
+                    val resp = LocalWebAdminEnterpriseOpsHandler.handleTechAcademyRequest(
+                        context = context,
+                        database = database,
+                        repository = repository,
+                        method = method,
+                        rawPath = rawPath,
+                        bodyText = bodyText,
+                        callerTechnicianId = callerTechId,
+                        callerTechnicianName = callerTechName,
+                        callerIsAdmin = callerIsAdmin
+                    )
+                    if (resp != null) {
+                        sendResponse(
+                            output = output,
+                            status = resp.status,
+                            reason = if (resp.status == 200) "OK" else "Error",
+                            contentType = resp.contentType,
+                            body = resp.body.toByteArray(StandardCharsets.UTF_8),
+                            allowedOrigin = allowedCorsOrigin,
+                            extraHeaders = resp.extraHeaders,
+                            isTls = isTls
+                        )
+                    } else {
+                        sendJson(output, 404, JSONObject().put("ok", false).put("error", "Technician Academy endpoint not found"), allowedCorsOrigin, isTls)
+                    }
                 }
 
                 rawPath.startsWith("/api/admin/") -> {
@@ -3820,6 +3922,15 @@ class LocalWebAdminServer(
                 if (assigned == techNameNorm || allowedCustIds.contains(cid)) {
                     val safeWo = JSONObject(wo.toString())
                     safeWo.put("estimate", 0.0)
+                    safeWo.remove("estimateBreakdown")
+                    safeWo.remove("estimatedRevenue")
+                    safeWo.remove("estimatedTotalCost")
+                    safeWo.remove("actualBilledRevenue")
+                    safeWo.remove("actualTotalCost")
+                    safeWo.remove("profitMargin")
+                    safeWo.remove("totalAmount")
+                    safeWo.remove("laborCost")
+                    safeWo.remove("partsCost")
                     scopedWos.put(safeWo)
                 }
             }

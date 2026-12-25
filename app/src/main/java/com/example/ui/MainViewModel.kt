@@ -6657,33 +6657,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         module: com.example.data.model.TrainingModuleDefinition,
         selectedAnswers: Map<String, Int>
     ): com.example.util.QuizGradingResult {
-        val techName = _currentTechnician.value.name.ifBlank { "Technician" }
+        val tenantId = activeTenantId.value
+        val tech = _currentTechnician.value
+        val techId = tech.id.ifBlank { "tech_${tech.name.lowercase().hashCode()}" }
+        val techName = tech.name.ifBlank { "Technician" }
         val result = com.example.util.TrainingAcademyEngine.gradeQuiz(module, selectedAnswers, techName)
         val now = System.currentTimeMillis()
+        val attemptId = "att_${java.util.UUID.randomUUID().toString().take(12)}"
+        val stableId = "prog_${tenantId}_${techId}_${module.id}".replace(Regex("[^a-zA-Z0-9_-]"), "_")
         updatePlatformUpgrades { state ->
             val existing = state.trainingProgress.find {
-                it.technicianName.equals(techName, ignoreCase = true) && it.moduleId == module.id
+                com.example.util.TrainingAcademyEngine.matchesTechnician(it, techName, techId, tenantId) && it.moduleId == module.id
             }
             val updated = com.example.data.model.TechnicianTrainingProgress(
-                id = existing?.id ?: "prog_${techName.hashCode()}_${module.id}",
+                id = stableId,
+                tenantId = tenantId,
+                technicianId = techId,
                 technicianName = techName,
                 moduleId = module.id,
+                curriculumVersion = com.example.util.TrainingAcademyEngine.CURRICULUM_VERSION,
+                attemptId = attemptId,
                 completedLessonsCount = module.keyLessons.size,
                 bestQuizScorePercent = maxOf(existing?.bestQuizScorePercent ?: 0, result.scorePercent),
                 passed = (existing?.passed == true) || result.passed,
                 passedAtMillis = if (result.passed) now else (existing?.passedAtMillis ?: 0L),
-                certificateCode = if (result.passed) result.certificateCode else existing?.certificateCode.orEmpty()
+                completedAtMillis = now,
+                certificateCode = if (result.passed) result.certificateCode else existing?.certificateCode.orEmpty(),
+                syncStatus = "PENDING_SYNC"
             )
             val others = state.trainingProgress.filterNot {
-                it.technicianName.equals(techName, ignoreCase = true) && it.moduleId == module.id
+                com.example.util.TrainingAcademyEngine.matchesTechnician(it, techName, techId, tenantId) && it.moduleId == module.id
             }
             state.copy(trainingProgress = listOf(updated) + others)
         }
         viewModelScope.launch {
             val msg = if (result.passed) {
-                "Passed ${module.title} (${result.scorePercent}%) • Cert ${result.certificateCode}"
+                "Passed ${module.title} (${result.scorePercent}%) • Cert ${result.certificateCode} • Pending cloud sync"
             } else {
-                "Scored ${result.scorePercent}% on ${module.title} — 80% needed to certify"
+                "Scored ${result.scorePercent}% on ${module.title} — ${module.passThresholdPercent}% needed to certify"
             }
             _uiEvents.emit(UiMessage(msg, isError = !result.passed))
         }
@@ -6691,12 +6702,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun acknowledgeChemicalSafetyProcedure(procedureId: String, title: String) {
-        val techName = _currentTechnician.value.name.ifBlank { "Technician" }
-        val key = "$techName::$procedureId"
+        val tenantId = activeTenantId.value
+        val tech = _currentTechnician.value
+        val techId = tech.id.ifBlank { "tech_${tech.name.lowercase().hashCode()}" }
+        val techName = tech.name.ifBlank { "Technician" }
+        val key = com.example.util.TrainingAcademyEngine.safetyAckKey(
+            procedureId = procedureId,
+            technicianId = techId,
+            technicianName = techName,
+            tenantId = tenantId
+        )
+        val now = System.currentTimeMillis()
         updatePlatformUpgrades { state ->
-            state.copy(safetyAcknowledgments = state.safetyAcknowledgments + (key to System.currentTimeMillis()))
+            state.copy(safetyAcknowledgments = state.safetyAcknowledgments + (key to now))
         }
-        viewModelScope.launch { _uiEvents.emit(UiMessage("Safety acknowledgment logged for $title")) }
+        viewModelScope.launch { _uiEvents.emit(UiMessage("Safety acknowledgment logged for $title (pending sync)")) }
     }
 
     // --- Module 4: Unified Communications Center ---
