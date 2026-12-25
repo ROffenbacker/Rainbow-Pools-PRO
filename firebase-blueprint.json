@@ -353,6 +353,68 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "toEmail", "subject", "htmlBody", "status", "createdAt", "updatedAt"]
+    },
+    "AcademyProgress": {
+      "title": "AcademyProgress",
+      "description": "Server-graded authoritative Technician Academy certification and progress record (written exclusively by Cloud Functions)",
+      "type": "object",
+      "properties": {
+        "progressId": { "type": "string" },
+        "tenantId": { "type": "string" },
+        "technicianId": { "type": "string" },
+        "technicianName": { "type": "string" },
+        "moduleId": { "type": "string" },
+        "curriculumVersion": { "type": "string" },
+        "attemptId": { "type": "string" },
+        "bestQuizScorePercent": { "type": "integer" },
+        "passed": { "type": "boolean" },
+        "certificateCode": { "type": "string" },
+        "passedAtMillis": { "type": "integer" },
+        "completedAtMillis": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "syncStatus": { "type": "string" }
+      },
+      "required": ["progressId", "tenantId", "technicianId", "moduleId", "curriculumVersion", "bestQuizScorePercent", "passed"]
+    },
+    "AcademyAttempt": {
+      "title": "AcademyAttempt",
+      "description": "Immutable server-graded Technician Academy exam attempt audit record",
+      "type": "object",
+      "properties": {
+        "attemptId": { "type": "string" },
+        "tenantId": { "type": "string" },
+        "technicianId": { "type": "string" },
+        "technicianName": { "type": "string" },
+        "moduleId": { "type": "string" },
+        "curriculumVersion": { "type": "string" },
+        "correctCount": { "type": "integer" },
+        "totalQuestions": { "type": "integer" },
+        "scorePercent": { "type": "integer" },
+        "passThresholdPercent": { "type": "integer" },
+        "passed": { "type": "boolean" },
+        "certificateCode": { "type": "string" },
+        "completedAtMillis": { "type": "integer" },
+        "completedAt": { "type": "string", "format": "date-time" },
+        "syncStatus": { "type": "string" }
+      },
+      "required": ["attemptId", "tenantId", "technicianId", "moduleId", "scorePercent", "passed"]
+    },
+    "SafetyAcknowledgment": {
+      "title": "SafetyAcknowledgment",
+      "description": "Append-only chemical safety SOP acknowledgment signed by an active tenant technician",
+      "type": "object",
+      "properties": {
+        "ackId": { "type": "string" },
+        "tenantId": { "type": "string" },
+        "technicianId": { "type": "string" },
+        "technicianName": { "type": "string" },
+        "procedureId": { "type": "string" },
+        "curriculumVersion": { "type": "string" },
+        "acknowledgedAtMillis": { "type": "integer" },
+        "acknowledgedAt": { "type": "string", "format": "date-time" },
+        "syncStatus": { "type": "string" }
+      },
+      "required": ["tenantId", "technicianId", "procedureId", "acknowledgedAt"]
     }
   },
   "firestore": {
@@ -431,6 +493,18 @@
     "/tenants/{tenantId}/chat_messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
       "description": "Shared multi-member organization chat messages inside a tenant"
+    },
+    "/tenants/{tenantId}/academy_progress/{progressId}": {
+      "schema": { "$ref": "#/entities/AcademyProgress" },
+      "description": "Server-graded technician academy progress & certificate records"
+    },
+    "/tenants/{tenantId}/academy_attempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/AcademyAttempt" },
+      "description": "Immutable technician academy quiz attempt audit log"
+    },
+    "/tenants/{tenantId}/safety_acknowledgments/{ackId}": {
+      "schema": { "$ref": "#/entities/SafetyAcknowledgment" },
+      "description": "Append-only technician chemical safety procedure acknowledgments"
     },
     "/users/{userId}/email_outbox/{jobId}": {
       "schema": { "$ref": "#/entities/EmailOutboxJob" },

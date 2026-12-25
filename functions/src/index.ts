@@ -1151,10 +1151,286 @@ async function assertServerSideTenantMember(
   };
 }
 
+const OPERATION_ID_REGEX = /^[a-zA-Z0-9_-]{8,80}$/;
+
+export function normalizeOperationId(raw: unknown, fallbackSeed: string): string {
+  if (raw === undefined || raw === null || String(raw).trim() === "") {
+    return `op_auto_${sha256Hex(fallbackSeed).slice(0, 24)}`;
+  }
+  const clean = String(raw).trim();
+  if (!OPERATION_ID_REGEX.test(clean)) {
+    throw new HttpsError("invalid-argument", "Invalid operationId format.");
+  }
+  return clean;
+}
+
+export function buildDeterministicAttemptId(
+  tenantId: string,
+  uid: string,
+  moduleId: string,
+  curriculumVersion: string,
+  operationId: string
+): string {
+  return `att_${sha256Hex(`${tenantId}|${uid}|${moduleId}|${curriculumVersion}|${operationId}`).slice(0, 24)}`;
+}
+
+export function buildDeterministicProgressId(
+  tenantId: string,
+  uid: string,
+  moduleId: string,
+  curriculumVersion: string
+): string {
+  return `prog_${sha256Hex(`${tenantId}|${uid}|${moduleId}|${curriculumVersion}`).slice(0, 24)}`;
+}
+
+export function buildDeterministicSafetyAckId(
+  tenantId: string,
+  uid: string,
+  procedureId: string
+): string {
+  return `sack_${sha256Hex(`${tenantId}|${uid}|${procedureId}`).slice(0, 24)}`;
+}
+
+export interface QuizTxPlanInput {
+  tenantId: string;
+  uid: string;
+  displayName: string;
+  moduleId: string;
+  curriculumVersion: string;
+  operationId: string;
+  attemptId: string;
+  progressId: string;
+  correctCount: number;
+  totalQuestions: number;
+  scorePercent: number;
+  passThresholdPercent: number;
+  passed: boolean;
+  issuedCertCode: string;
+  nowMillis: number;
+  existingAttempt: Record<string, unknown> | null;
+  existingProgress: Record<string, unknown> | null;
+}
+
+export function computeIdempotentQuizTransactionState(input: QuizTxPlanInput) {
+  const {
+    tenantId,
+    uid,
+    displayName,
+    moduleId,
+    curriculumVersion,
+    operationId,
+    attemptId,
+    progressId,
+    correctCount,
+    totalQuestions,
+    scorePercent,
+    passThresholdPercent,
+    passed,
+    issuedCertCode,
+    nowMillis,
+    existingAttempt,
+    existingProgress,
+  } = input;
+
+  // Idempotent retry: identical operationId already recorded -> return stored outcome with zero duplicate writes.
+  if (existingAttempt) {
+    const storedScore = Number(existingAttempt.scorePercent ?? scorePercent);
+    const storedPassed = Boolean(existingAttempt.passed);
+    const storedBest = Math.max(
+      Number(existingProgress?.bestQuizScorePercent ?? 0),
+      storedScore
+    );
+    const storedFinalPassed = Boolean(existingProgress?.passed) || storedPassed;
+    const storedCert =
+      String(existingProgress?.certificateCode ?? "") ||
+      String(existingAttempt.certificateCode ?? "");
+    const storedCompletedAt = Number(existingAttempt.completedAtMillis ?? nowMillis);
+
+    return {
+      shouldWrite: false,
+      attemptDoc: null,
+      progressDoc: null,
+      response: {
+        ok: true,
+        syncStatus: "CONFIRMED_FIREBASE",
+        authoritative: true,
+        idempotentReplay: true,
+        operationId,
+        tenantId,
+        technicianId: uid,
+        technicianName: String(existingAttempt.technicianName ?? displayName),
+        moduleId,
+        curriculumVersion: String(existingAttempt.curriculumVersion ?? curriculumVersion),
+        attemptId,
+        scorePercent: storedScore,
+        bestQuizScorePercent: storedBest,
+        correctCount: Number(existingAttempt.correctCount ?? correctCount),
+        totalQuestions: Number(existingAttempt.totalQuestions ?? totalQuestions),
+        passThresholdPercent: Number(existingAttempt.passThresholdPercent ?? passThresholdPercent),
+        passed: storedPassed,
+        alreadyCertified: storedFinalPassed && !storedPassed,
+        certificateCode: storedCert,
+        completedAtMillis: storedCompletedAt,
+      },
+    };
+  }
+
+  // Fresh submission (initial or intentional retake with a new operationId):
+  // preserve existing certificateCode & passedAtMillis if technician was already certified for this curriculumVersion.
+  const bestQuizScorePercent = existingProgress
+    ? Math.max(Number(existingProgress.bestQuizScorePercent ?? 0), scorePercent)
+    : scorePercent;
+  const alreadyCertifiedBefore = Boolean(existingProgress?.passed);
+  const finalPassed = alreadyCertifiedBefore || passed;
+  const existingCert = String(existingProgress?.certificateCode ?? "").trim();
+  const finalCertificateCode = existingCert || (passed ? issuedCertCode : "");
+  const existingPassedAt = Number(existingProgress?.passedAtMillis ?? 0);
+  const finalPassedAtMillis = existingPassedAt > 0 ? existingPassedAt : (passed ? nowMillis : 0);
+
+  return {
+    shouldWrite: true,
+    attemptDoc: {
+      attemptId,
+      operationId,
+      tenantId,
+      technicianId: uid,
+      technicianName: displayName,
+      moduleId,
+      curriculumVersion,
+      correctCount,
+      totalQuestions,
+      scorePercent,
+      passThresholdPercent,
+      passed,
+      certificateCode: finalCertificateCode,
+      completedAtMillis: nowMillis,
+      syncStatus: "CONFIRMED_FIREBASE",
+      authoritative: true,
+    },
+    progressDoc: {
+      progressId,
+      tenantId,
+      technicianId: uid,
+      technicianName: displayName,
+      moduleId,
+      curriculumVersion,
+      attemptId,
+      lastOperationId: operationId,
+      bestQuizScorePercent,
+      passed: finalPassed,
+      certificateCode: finalCertificateCode,
+      passedAtMillis: finalPassedAtMillis,
+      completedAtMillis: nowMillis,
+      syncStatus: "CONFIRMED_FIREBASE",
+      authoritative: true,
+    },
+    response: {
+      ok: true,
+      syncStatus: "CONFIRMED_FIREBASE",
+      authoritative: true,
+      idempotentReplay: false,
+      operationId,
+      tenantId,
+      technicianId: uid,
+      technicianName: displayName,
+      moduleId,
+      curriculumVersion,
+      attemptId,
+      scorePercent,
+      bestQuizScorePercent,
+      correctCount,
+      totalQuestions,
+      passThresholdPercent,
+      passed,
+      alreadyCertified: finalPassed && !passed,
+      certificateCode: finalCertificateCode,
+      completedAtMillis: nowMillis,
+    },
+  };
+}
+
+export interface SafetyAckTxPlanInput {
+  tenantId: string;
+  uid: string;
+  displayName: string;
+  procedureId: string;
+  curriculumVersion: string;
+  operationId: string;
+  ackId: string;
+  nowMillis: number;
+  existingAck: Record<string, unknown> | null;
+}
+
+export function computeIdempotentSafetyAckState(input: SafetyAckTxPlanInput) {
+  const {
+    tenantId,
+    uid,
+    displayName,
+    procedureId,
+    curriculumVersion,
+    operationId,
+    ackId,
+    nowMillis,
+    existingAck,
+  } = input;
+
+  if (existingAck) {
+    return {
+      shouldWrite: false,
+      ackDoc: null,
+      response: {
+        ok: true,
+        syncStatus: "CONFIRMED_FIREBASE",
+        authoritative: true,
+        idempotentReplay: true,
+        operationId: String(existingAck.operationId ?? operationId),
+        tenantId,
+        technicianId: uid,
+        technicianName: String(existingAck.technicianName ?? displayName),
+        procedureId,
+        curriculumVersion: String(existingAck.curriculumVersion ?? curriculumVersion),
+        ackId,
+        acknowledgedAtMillis: Number(existingAck.acknowledgedAtMillis ?? nowMillis),
+      },
+    };
+  }
+
+  return {
+    shouldWrite: true,
+    ackDoc: {
+      ackId,
+      operationId,
+      tenantId,
+      technicianId: uid,
+      technicianName: displayName,
+      procedureId,
+      curriculumVersion,
+      acknowledgedAtMillis: nowMillis,
+      syncStatus: "CONFIRMED_FIREBASE",
+      authoritative: true,
+    },
+    response: {
+      ok: true,
+      syncStatus: "CONFIRMED_FIREBASE",
+      authoritative: true,
+      idempotentReplay: false,
+      operationId,
+      tenantId,
+      technicianId: uid,
+      technicianName: displayName,
+      procedureId,
+      curriculumVersion,
+      ackId,
+      acknowledgedAtMillis: nowMillis,
+    },
+  };
+}
+
 /**
  * Authoritative server-side Academy quiz grading callable.
- * Identity is strictly derived from `request.auth.uid` and verified tenant membership;
- * client-supplied display names are cosmetic only.
+ * Identity is strictly derived from `request.auth.uid` and verified ACTIVE tenant membership;
+ * retries carrying the same `operationId` are transactionally idempotent (zero duplicate writes),
+ * while intentional retakes with a fresh `operationId` preserve any existing authoritative certificate.
  */
 export const submitAcademyQuizAttempt = onCall(async (request) => {
   const uid = request.auth?.uid;
@@ -1164,6 +1440,14 @@ export const submitAcademyQuizAttempt = onCall(async (request) => {
   const moduleId = sanitizeId(request.data?.moduleId, 80);
   if (!tenantId || !moduleId) {
     throw new HttpsError("invalid-argument", "tenantId and moduleId are required.");
+  }
+
+  const requestedVersion = String(request.data?.curriculumVersion ?? "").trim();
+  if (requestedVersion && requestedVersion !== ACADEMY_CURRICULUM_VERSION) {
+    throw new HttpsError(
+      "failed-precondition",
+      `Unsupported curriculumVersion: ${requestedVersion} (expected ${ACADEMY_CURRICULUM_VERSION}).`
+    );
   }
 
   const member = await assertServerSideTenantMember(tenantId, uid);
@@ -1183,6 +1467,15 @@ export const submitAcademyQuizAttempt = onCall(async (request) => {
     }
   }
 
+  const sortedAnswersSeed = Object.keys(answers)
+    .sort()
+    .map((k) => `${k}:${answers[k]}`)
+    .join(",");
+  const operationId = normalizeOperationId(
+    request.data?.operationId,
+    `${tenantId}|${uid}|${moduleId}|${ACADEMY_CURRICULUM_VERSION}|${sortedAnswersSeed}`
+  );
+
   const questionEntries = Object.entries(spec.answers);
   const totalQuestions = Math.max(1, questionEntries.length);
   const correctCount = questionEntries.filter(([qId, expected]) => answers[qId] === expected).length;
@@ -1190,8 +1483,19 @@ export const submitAcademyQuizAttempt = onCall(async (request) => {
   const passed = scorePercent >= spec.passThresholdPercent;
 
   const nowMillis = Date.now();
-  const attemptId = `att_${sha256Hex(`${tenantId}|${uid}|${moduleId}|${nowMillis}|${crypto.randomBytes(6).toString("hex")}`).slice(0, 20)}`;
-  const progressId = `prog_${sha256Hex(`${tenantId}|${uid}|${moduleId}|${ACADEMY_CURRICULUM_VERSION}`).slice(0, 24)}`;
+  const attemptId = buildDeterministicAttemptId(
+    tenantId,
+    uid,
+    moduleId,
+    ACADEMY_CURRICULUM_VERSION,
+    operationId
+  );
+  const progressId = buildDeterministicProgressId(
+    tenantId,
+    uid,
+    moduleId,
+    ACADEMY_CURRICULUM_VERSION
+  );
 
   const initials = member.displayName
     .trim()
@@ -1200,91 +1504,67 @@ export const submitAcademyQuizAttempt = onCall(async (request) => {
     .join("")
     .slice(0, 4) || "RP";
   const tierTag = spec.track.toLowerCase().includes("advanced") ? "ADV" : "CORE";
-  const certSuffix = sha256Hex(`${attemptId}|${progressId}`).slice(0, 6).toUpperCase();
-  const issuedCertCode = passed ? `RPTA-${tierTag}-${moduleId.slice(-4).toUpperCase()}-${initials}-${certSuffix}` : "";
+  const certSuffix = sha256Hex(`${progressId}|${ACADEMY_CURRICULUM_VERSION}`).slice(0, 6).toUpperCase();
+  const issuedCertCode = passed
+    ? `RPTA-${tierTag}-${moduleId.slice(-4).toUpperCase()}-${initials}-${certSuffix}`
+    : "";
 
   const attemptRef = db.doc(`tenants/${tenantId}/academy_attempts/${attemptId}`);
   const progressRef = db.doc(`tenants/${tenantId}/academy_progress/${progressId}`);
 
-  let bestQuizScorePercent = scorePercent;
-  let finalPassed = passed;
-  let finalCertificateCode = issuedCertCode;
-  let finalPassedAtMillis = passed ? nowMillis : 0;
-
-  await db.runTransaction(async (tx) => {
-    const existingSnap = await tx.get(progressRef);
-    const existing = existingSnap.exists ? (existingSnap.data() ?? {}) : null;
-
-    if (existing) {
-      bestQuizScorePercent = Math.max(Number(existing.bestQuizScorePercent ?? 0), scorePercent);
-      finalPassed = Boolean(existing.passed) || passed;
-      finalCertificateCode = String(existing.certificateCode ?? "") || issuedCertCode;
-      finalPassedAtMillis = Number(existing.passedAtMillis ?? 0) || (passed ? nowMillis : 0);
-    }
-
-    tx.set(attemptRef, {
-      attemptId,
+  const responsePayload = await db.runTransaction(async (tx) => {
+    const [existingAttemptSnap, existingProgressSnap] = await Promise.all([
+      tx.get(attemptRef),
+      tx.get(progressRef),
+    ]);
+    const plan = computeIdempotentQuizTransactionState({
       tenantId,
-      technicianId: uid,
-      technicianName: member.displayName,
+      uid,
+      displayName: member.displayName,
       moduleId,
       curriculumVersion: ACADEMY_CURRICULUM_VERSION,
+      operationId,
+      attemptId,
+      progressId,
       correctCount,
       totalQuestions,
       scorePercent,
       passThresholdPercent: spec.passThresholdPercent,
       passed,
-      certificateCode: issuedCertCode,
-      completedAtMillis: nowMillis,
-      completedAt: admin.firestore.FieldValue.serverTimestamp(),
-      syncStatus: "CONFIRMED_SERVER",
+      issuedCertCode,
+      nowMillis,
+      existingAttempt: existingAttemptSnap.exists
+        ? ((existingAttemptSnap.data() ?? {}) as Record<string, unknown>)
+        : null,
+      existingProgress: existingProgressSnap.exists
+        ? ((existingProgressSnap.data() ?? {}) as Record<string, unknown>)
+        : null,
     });
 
-    tx.set(
-      progressRef,
-      {
-        progressId,
-        tenantId,
-        technicianId: uid,
-        technicianName: member.displayName,
-        moduleId,
-        curriculumVersion: ACADEMY_CURRICULUM_VERSION,
-        attemptId,
-        bestQuizScorePercent,
-        passed: finalPassed,
-        certificateCode: finalCertificateCode,
-        passedAtMillis: finalPassedAtMillis,
-        completedAtMillis: nowMillis,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-        syncStatus: "CONFIRMED_SERVER",
-      },
-      { merge: true }
-    );
+    if (plan.shouldWrite && plan.attemptDoc && plan.progressDoc) {
+      tx.set(attemptRef, {
+        ...plan.attemptDoc,
+        completedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      tx.set(
+        progressRef,
+        {
+          ...plan.progressDoc,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+
+    return plan.response;
   });
 
-  return {
-    ok: true,
-    syncStatus: "CONFIRMED_SERVER",
-    tenantId,
-    technicianId: uid,
-    technicianName: member.displayName,
-    moduleId,
-    curriculumVersion: ACADEMY_CURRICULUM_VERSION,
-    attemptId,
-    scorePercent,
-    bestQuizScorePercent,
-    correctCount,
-    totalQuestions,
-    passThresholdPercent: spec.passThresholdPercent,
-    passed,
-    alreadyCertified: finalPassed && !passed,
-    certificateCode: finalCertificateCode,
-    completedAtMillis: nowMillis,
-  };
+  return responsePayload;
 });
 
 /**
  * Authoritative server-side chemical safety procedure acknowledgment callable.
+ * Strictly transactionally idempotent per (tenantId, uid, procedureId).
  */
 export const acknowledgeSafetyProcedure = onCall(async (request) => {
   const uid = request.auth?.uid;
@@ -1299,34 +1579,48 @@ export const acknowledgeSafetyProcedure = onCall(async (request) => {
     throw new HttpsError("not-found", `Unknown safety procedure: ${procedureId}`);
   }
 
+  const requestedVersion = String(request.data?.curriculumVersion ?? "").trim();
+  if (requestedVersion && requestedVersion !== ACADEMY_CURRICULUM_VERSION) {
+    throw new HttpsError(
+      "failed-precondition",
+      `Unsupported curriculumVersion: ${requestedVersion} (expected ${ACADEMY_CURRICULUM_VERSION}).`
+    );
+  }
+
   const member = await assertServerSideTenantMember(tenantId, uid);
+  const operationId = normalizeOperationId(
+    request.data?.operationId,
+    `${tenantId}|${uid}|${procedureId}|${ACADEMY_CURRICULUM_VERSION}`
+  );
   const nowMillis = Date.now();
-  const ackId = `sack_${sha256Hex(`${tenantId}|${uid}|${procedureId}`).slice(0, 24)}`;
+  const ackId = buildDeterministicSafetyAckId(tenantId, uid, procedureId);
   const ackRef = db.doc(`tenants/${tenantId}/safety_acknowledgments/${ackId}`);
 
-  await ackRef.set({
-    ackId,
-    tenantId,
-    technicianId: uid,
-    technicianName: member.displayName,
-    procedureId,
-    curriculumVersion: ACADEMY_CURRICULUM_VERSION,
-    acknowledgedAtMillis: nowMillis,
-    acknowledgedAt: admin.firestore.FieldValue.serverTimestamp(),
-    syncStatus: "CONFIRMED_SERVER",
+  const responsePayload = await db.runTransaction(async (tx) => {
+    const existingAckSnap = await tx.get(ackRef);
+    const plan = computeIdempotentSafetyAckState({
+      tenantId,
+      uid,
+      displayName: member.displayName,
+      procedureId,
+      curriculumVersion: ACADEMY_CURRICULUM_VERSION,
+      operationId,
+      ackId,
+      nowMillis,
+      existingAck: existingAckSnap.exists
+        ? ((existingAckSnap.data() ?? {}) as Record<string, unknown>)
+        : null,
+    });
+
+    if (plan.shouldWrite && plan.ackDoc) {
+      tx.set(ackRef, {
+        ...plan.ackDoc,
+        acknowledgedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+    }
+
+    return plan.response;
   });
 
-  return {
-    ok: true,
-    syncStatus: "CONFIRMED_SERVER",
-    tenantId,
-    technicianId: uid,
-    technicianName: member.displayName,
-    procedureId,
-    curriculumVersion: ACADEMY_CURRICULUM_VERSION,
-    ackId,
-    acknowledgedAtMillis: nowMillis,
-  };
+  return responsePayload;
 });
-
-

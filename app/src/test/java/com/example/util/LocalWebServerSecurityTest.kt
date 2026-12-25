@@ -780,6 +780,90 @@ class LocalWebServerSecurityTest {
         )
         assertEquals(200, cfgResp.statusCode)
     }
+
+    @Test
+    fun `v179 LAN academy endpoints stay provisional never mint authoritative certificates and block tech spoofing`() {
+        val hashedLeadPin = CredentialHasher.hashPin("9159")
+        val hashedTechPin = CredentialHasher.hashPin("4421")
+        kotlinx.coroutines.runBlocking {
+            db.technicianDao().insertTechnician(
+                Technician(id = "lead_v179", name = "Robert Lead", pin = hashedLeadPin, isLead = true, isActive = true)
+            )
+            db.technicianDao().insertTechnician(
+                Technician(id = "tech_v179", name = "Alex Tech", pin = hashedTechPin, isLead = false, isActive = true)
+            )
+            db.stripeConfigDao().insertConfig(
+                StripeConfig(id = 1, masterPin = hashedLeadPin, companyName = "Rainbow Pools v179")
+            )
+        }
+
+        val srv = LocalWebAdminServer(context, db, repo)
+        srv.strictLoopbackToken = true
+        server = srv
+        val state = srv.start(preferredPort = 18859)
+        assertTrue(state.isRunning)
+
+        val techAuth = sendRawHttp(
+            state.port, "POST", "/api/auth/token",
+            headers = mapOf("Content-Type" to "application/json"),
+            body = """{"operator":"Alex Tech","pin":"4421"}"""
+        )
+        assertEquals(200, techAuth.statusCode)
+        val techHeaders = mapOf("Authorization" to "Bearer ${JSONObject(techAuth.body).optString("token")}")
+
+        // 1. Even with 100% correct answers over LAN, local grading must NEVER mint an authoritative certificate
+        val firstModule = TrainingAcademyEngine.MODULES.first()
+        val correctAnswers = JSONObject().apply {
+            firstModule.quiz.forEach { q -> put(q.id, q.correctIndex) }
+        }
+        val quizResp = sendRawHttp(
+            state.port, "POST", "/api/tech/academy/submit-quiz",
+            headers = techHeaders + ("Content-Type" to "application/json"),
+            body = JSONObject()
+                .put("moduleId", firstModule.id)
+                .put("technicianId", "spoofed_other_tech")
+                .put("technicianName", "Spoofed Admin")
+                .put("answers", correctAnswers)
+                .put("certificateCode", "FAKE-LAN-CERT-123")
+                .toString()
+        )
+        assertEquals(200, quizResp.statusCode)
+        val quizJson = JSONObject(quizResp.body)
+        assertEquals("SAVED_LOCAL", quizJson.optString("syncStatus"))
+        assertEquals("ANDROID_LAN", quizJson.optString("source"))
+        assertFalse("LAN quiz must not claim authoritative=true", quizJson.optBoolean("authoritative"))
+        assertTrue("LAN quiz must declare provisionalLan=true", quizJson.optBoolean("provisionalLan"))
+        assertTrue("LAN practice score should reflect 100%", quizJson.optBoolean("practicePassed"))
+        assertFalse("LAN quiz must NOT mark authoritative passed=true", quizJson.optBoolean("passed"))
+        assertEquals(100, quizJson.optInt("scorePercent"))
+        assertEquals("LAN quiz must NOT mint an authoritative certificate code", "", quizJson.optString("certificateCode"))
+        assertEquals("Non-admin caller must be bound to authenticated session actor, not spoofed name", "Alex Tech", quizJson.optString("technicianName"))
+
+        // 2. Safety ack over LAN must also be SAVED_LOCAL and non-authoritative
+        val ackResp = sendRawHttp(
+            state.port, "POST", "/api/tech/academy/ack-safety",
+            headers = techHeaders + ("Content-Type" to "application/json"),
+            body = JSONObject()
+                .put("procedureId", "safe_muriatic_acid")
+                .put("technicianName", "Spoofed Admin")
+                .toString()
+        )
+        assertEquals(200, ackResp.statusCode)
+        val ackJson = JSONObject(ackResp.body)
+        assertEquals("SAVED_LOCAL", ackJson.optString("syncStatus"))
+        assertEquals("ANDROID_LAN", ackJson.optString("source"))
+        assertFalse("LAN safety ack must not claim authoritative=true", ackJson.optBoolean("authoritative"))
+        assertTrue("LAN safety ack must declare provisionalLan=true", ackJson.optBoolean("provisionalLan"))
+        assertEquals("Alex Tech", ackJson.optString("technicianName"))
+
+        // 3. GET /api/tech/academy/state exposes provisionalLan=true and source=ANDROID_LAN
+        val stateResp = sendRawHttp(state.port, "GET", "/api/tech/academy/state", headers = techHeaders)
+        assertEquals(200, stateResp.statusCode)
+        val stateJson = JSONObject(stateResp.body)
+        assertEquals("ANDROID_LAN", stateJson.optString("source"))
+        assertTrue(stateJson.optBoolean("provisionalLan"))
+        assertFalse(stateJson.optBoolean("authoritative"))
+    }
 }
 
 

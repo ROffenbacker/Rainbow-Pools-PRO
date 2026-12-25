@@ -211,16 +211,20 @@ fun PlatformUpgradesScreen(
                         onExportRegulatoryPacket = { viewModel.printRegulatoryCompliancePacket(context) }
                     )
 
-                    2 -> TrainingAcademyTab(
-                        currentTechnicianName = currentTech.name.ifBlank { "Technician" },
-                        technicians = technicians,
-                        progressList = suiteState.trainingProgress,
-                        safetyAcknowledgments = suiteState.safetyAcknowledgments,
-                        onSubmitQuiz = { mod, ans -> viewModel.submitTrainingQuiz(mod, ans) },
-                        onAcknowledgeSafety = { id, title -> viewModel.acknowledgeChemicalSafetyProcedure(id, title) },
-                        currentTechnicianId = currentTech.id,
-                        tenantId = activeTenantId
-                    )
+                    2 -> {
+                        val linkedFirebaseUid by viewModel.linkedFirebaseUid.collectAsStateWithLifecycle()
+                        TrainingAcademyTab(
+                            currentTechnicianName = currentTech.name.ifBlank { "Technician" },
+                            technicians = technicians,
+                            progressList = suiteState.trainingProgress,
+                            safetyAcknowledgments = suiteState.safetyAcknowledgments,
+                            onSubmitQuiz = { mod, ans -> viewModel.submitTrainingQuiz(mod, ans) },
+                            onAcknowledgeSafety = { id, title -> viewModel.acknowledgeChemicalSafetyProcedure(id, title) },
+                            currentTechnicianId = currentTech.id,
+                            tenantId = activeTenantId,
+                            linkedFirebaseUid = linkedFirebaseUid
+                        )
+                    }
 
                     3 -> UnifiedCommsTab(
                         customers = customers,

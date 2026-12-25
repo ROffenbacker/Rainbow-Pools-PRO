@@ -635,6 +635,40 @@ object TrainingAcademyEngine {
         )
     )
 
+    /**
+     * Practice/local quiz grader: evaluates score & pass-threshold feedback for study purposes
+     * WITHOUT issuing an authoritative certificate code. Authoritative certification is issued
+     * exclusively by Firebase Cloud Functions (`submitAcademyQuizAttempt`).
+     */
+    fun gradePracticeQuiz(
+        module: TrainingModuleDefinition,
+        selectedAnswers: Map<String, Int>
+    ): QuizGradingResult {
+        val total = module.quiz.size.coerceAtLeast(1)
+        val correct = module.quiz.count { q -> selectedAnswers[q.id] == q.correctIndex }
+        val pct = ((correct.toDouble() / total.toDouble()) * 100.0).toInt()
+        val threshold = module.passThresholdPercent.coerceIn(70, 100)
+        val passed = pct >= threshold
+        return QuizGradingResult(
+            correctCount = correct,
+            totalQuestions = total,
+            scorePercent = pct,
+            passed = passed,
+            certificateCode = ""
+        )
+    }
+
+    /**
+     * Returns true ONLY when a training progress record has been authoritatively verified by
+     * Firebase Cloud Functions (`CONFIRMED_FIREBASE` / legacy `CONFIRMED_SERVER`) with a
+     * non-blank server-issued certificate code.
+     */
+    fun isAuthoritativelyCertified(record: TechnicianTrainingProgress): Boolean {
+        return record.passed &&
+            CloudAcademySyncClient.isFirebaseConfirmedStatus(record.syncStatus) &&
+            record.certificateCode.isNotBlank()
+    }
+
     fun gradeQuiz(
         module: TrainingModuleDefinition,
         selectedAnswers: Map<String, Int>,
@@ -662,24 +696,25 @@ object TrainingAcademyEngine {
     }
 
     /**
-     * Authoritative identity matcher: matches strictly by tenantId + technicianId when present,
-     * falling back to case-insensitive display name ONLY for legacy records lacking technicianId.
+     * Authoritative identity matcher: matches strictly by tenantId + technicianId (or linkedAuthUid)
+     * when present, falling back to case-insensitive display name ONLY for legacy records lacking technicianId.
      */
     fun matchesTechnician(
         record: TechnicianTrainingProgress,
         technicianName: String,
         technicianId: String = "",
-        tenantId: String = ""
+        tenantId: String = "",
+        linkedAuthUid: String = ""
     ): Boolean {
         if (tenantId.isNotBlank() && record.tenantId.isNotBlank() && record.tenantId != tenantId) {
             return false
         }
         val wantId = technicianId.trim()
+        val altUid = linkedAuthUid.trim()
         val recId = record.technicianId.trim()
-        if (wantId.isNotBlank() && recId.isNotBlank()) {
-            return recId == wantId
-        }
-        if (recId.isNotBlank() && wantId.isBlank()) {
+        if (recId.isNotBlank()) {
+            if (wantId.isNotBlank() && recId == wantId) return true
+            if (altUid.isNotBlank() && recId == altUid) return true
             return false
         }
         return record.technicianName.equals(technicianName.trim(), ignoreCase = true)
@@ -706,24 +741,42 @@ object TrainingAcademyEngine {
         procedureId: String,
         technicianName: String,
         technicianId: String = "",
-        tenantId: String = ""
-    ): Boolean = getSafetyAckTimestamp(safetyAcknowledgments, procedureId, technicianName, technicianId, tenantId) != null
+        tenantId: String = "",
+        linkedAuthUid: String = ""
+    ): Boolean = getSafetyAckTimestamp(
+        safetyAcknowledgments = safetyAcknowledgments,
+        procedureId = procedureId,
+        technicianName = technicianName,
+        technicianId = technicianId,
+        tenantId = tenantId,
+        linkedAuthUid = linkedAuthUid
+    ) != null
 
     fun getSafetyAckTimestamp(
         safetyAcknowledgments: Map<String, Long>,
         procedureId: String,
         technicianName: String,
         technicianId: String = "",
-        tenantId: String = ""
+        tenantId: String = "",
+        linkedAuthUid: String = ""
     ): Long? {
         val cleanProc = procedureId.trim()
         val cleanTechId = technicianId.trim()
+        val cleanAuthUid = linkedAuthUid.trim()
         val cleanTenant = tenantId.trim()
-        if (cleanTenant.isNotBlank() && cleanTechId.isNotBlank()) {
-            safetyAcknowledgments["$cleanTenant::$cleanTechId::$cleanProc"]?.let { return it }
+        if (cleanTenant.isNotBlank()) {
+            if (cleanTechId.isNotBlank()) {
+                safetyAcknowledgments["$cleanTenant::$cleanTechId::$cleanProc"]?.let { return it }
+            }
+            if (cleanAuthUid.isNotBlank()) {
+                safetyAcknowledgments["$cleanTenant::$cleanAuthUid::$cleanProc"]?.let { return it }
+            }
         }
         if (cleanTechId.isNotBlank()) {
             safetyAcknowledgments["$cleanTechId::$cleanProc"]?.let { return it }
+        }
+        if (cleanAuthUid.isNotBlank()) {
+            safetyAcknowledgments["$cleanAuthUid::$cleanProc"]?.let { return it }
         }
         return safetyAcknowledgments["${technicianName.trim()}::$cleanProc"]
     }
@@ -732,11 +785,15 @@ object TrainingAcademyEngine {
         technicianName: String,
         progressList: List<TechnicianTrainingProgress>,
         technicianId: String = "",
-        tenantId: String = ""
+        tenantId: String = "",
+        linkedAuthUid: String = ""
     ): Int {
         if (MODULES.isEmpty()) return 100
         val passedIds = progressList
-            .filter { matchesTechnician(it, technicianName, technicianId, tenantId) && it.passed }
+            .filter {
+                matchesTechnician(it, technicianName, technicianId, tenantId, linkedAuthUid) &&
+                    isAuthoritativelyCertified(it)
+            }
             .map { it.moduleId }
             .toSet()
         return ((passedIds.size.toDouble() / MODULES.size.toDouble()) * 100.0).toInt()
@@ -747,15 +804,19 @@ object TrainingAcademyEngine {
         progressList: List<TechnicianTrainingProgress>,
         safetyAcknowledgments: Map<String, Long> = emptyMap(),
         technicianId: String = "",
-        tenantId: String = ""
+        tenantId: String = "",
+        linkedAuthUid: String = ""
     ): Int {
         val passedIds = progressList
-            .filter { matchesTechnician(it, technicianName, technicianId, tenantId) && it.passed }
+            .filter {
+                matchesTechnician(it, technicianName, technicianId, tenantId, linkedAuthUid) &&
+                    isAuthoritativelyCertified(it)
+            }
             .map { it.moduleId }
             .toSet()
         val moduleXp = MODULES.filter { it.id in passedIds }.sumOf { it.xpPoints }
         val safetyXp = CHEMICAL_SAFETY_PROCEDURES.count {
-            hasSafetyAck(safetyAcknowledgments, it.id, technicianName, technicianId, tenantId)
+            hasSafetyAck(safetyAcknowledgments, it.id, technicianName, technicianId, tenantId, linkedAuthUid)
         } * 40
         return moduleXp + safetyXp
     }

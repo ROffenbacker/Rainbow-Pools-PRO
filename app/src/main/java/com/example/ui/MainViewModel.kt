@@ -2949,6 +2949,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val platformUpgradesState: StateFlow<com.example.data.model.PlatformUpgradesState> =
         _platformUpgradesState.asStateFlow()
 
+    private val _linkedFirebaseUid = MutableStateFlow(
+        runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty() }.getOrDefault("")
+    )
+    val linkedFirebaseUid: StateFlow<String> = _linkedFirebaseUid.asStateFlow()
+
+    /**
+     * Monotonic session generation counter bumped on every Firebase account switch or tenant switch.
+     * Any in-flight Academy cloud response whose captured generation no longer matches is discarded
+     * so stale auth/tenant results can never mutate the active user's state.
+     */
+    private val academySessionGeneration = java.util.concurrent.atomic.AtomicLong(1L)
+
+    private var academyAuthListener: com.google.firebase.auth.FirebaseAuth.AuthStateListener? = null
+
     private val _estimatingSettings = MutableStateFlow(
         com.example.util.EstimatingConfigStore.load(application, activeTenantId.value)
     )
@@ -2959,6 +2973,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // Initialize Modules A–E per-tenant registries, starter automation rules, Firestore AI sync, and per-tenant periodic workers
         com.example.util.CentralAiGateway.onCloudSyncRequested = { tid ->
             repository.pushAiGatewayPolicyAndUsageIfOnline(tid)
+        }
+        runCatching {
+            val firebaseAuth = com.google.firebase.auth.FirebaseAuth.getInstance()
+            val listener = com.google.firebase.auth.FirebaseAuth.AuthStateListener { auth ->
+                val prevUid = _linkedFirebaseUid.value
+                val uid = auth.currentUser?.uid.orEmpty()
+                if (uid != prevUid) {
+                    academySessionGeneration.incrementAndGet()
+                    _linkedFirebaseUid.value = uid
+                    // Reload clean tenant state from disk on auth change so another user's in-memory session cannot bleed over
+                    val tid = activeTenantId.value
+                    _platformUpgradesState.value = com.example.util.PlatformUpgradesStore.load(
+                        context = getApplication(),
+                        tenantId = tid,
+                        companyName = activeBranding.value.companyName.ifBlank { "Rainbow Pools" },
+                        stripeConfig = stripeConfig.value ?: com.example.data.model.StripeConfig(),
+                        emailConfig = _emailConfig.value
+                    )
+                }
+                if (uid.isNotBlank()) {
+                    viewModelScope.launch(Dispatchers.IO) {
+                        syncAcademyWithCloud(activeTenantId.value)
+                    }
+                }
+            }
+            academyAuthListener = listener
+            firebaseAuth.addAuthStateListener(listener)
         }
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { repository.calibrateScpInvoicePricesIfNeeded() }
@@ -2975,6 +3016,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // Reload per-tenant BI config, QA checklists, feature flags, schedule config, and AI Gateway policy when switching tenants
         viewModelScope.launch {
             activeTenantId.collect { tid ->
+                academySessionGeneration.incrementAndGet()
                 com.example.util.FeatureFlagRegistry.loadForTenant(getApplication(), tid)
                 com.example.util.CentralAiGateway.initialize(getApplication(), tid)
                 _biFinancialConfig.value = com.example.util.BusinessIntelligenceEngine.loadConfig(getApplication(), tid)
@@ -2993,6 +3035,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         repository.ensureDefaultAutomationRulesSeeded(tid)
                         repository.syncAiGatewayPolicyAndUsage(tid)
                         com.example.service.AutomationScheduleWorker.scheduleForAllAuthorizedTenants(getApplication())
+                        syncAcademyWithCloud(tid)
                     }
                 }
             }
@@ -3173,6 +3216,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _activeDraftSavedAtMillis.value = savedAt
                 }
         }
+    }
+
+    override fun onCleared() {
+        academyAuthListener?.let { listener ->
+            runCatching {
+                com.google.firebase.auth.FirebaseAuth.getInstance().removeAuthStateListener(listener)
+            }
+        }
+        academyAuthListener = null
+        super.onCleared()
     }
 
     val dispatchSyncState: StateFlow<DispatchSyncState> = repository.dispatchSyncState
@@ -5345,7 +5398,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _isBackingUp.value = true
             try {
+                val academySyncDeferred = launch(Dispatchers.IO) {
+                    syncAcademyWithCloud(activeTenantId.value)
+                }
                 val res = repository.backupAllToCloud(forceFullSync = forceFullSync)
+                academySyncDeferred.join()
                 if (res.isSuccess) {
                     val stats = res.getOrNull()
                     val msg = if (stats?.isIncrementalDelta == true) {
@@ -6286,6 +6343,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun openEnterpriseSuite(tabIndex: Int = 0) {
         _enterpriseSuiteInitialTab.value = tabIndex.coerceIn(0, 5)
         refreshPlatformUpgradesLiveLinks()
+        viewModelScope.launch(Dispatchers.IO) {
+            syncAcademyWithCloud(activeTenantId.value)
+        }
         navigateTo(NavigationDestination.ENTERPRISE_SUITE)
     }
 
@@ -6653,60 +6713,331 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Module 3: Rainbow Pools Training Academy ---
 
+    private fun isAcademySessionStillCurrent(expectedGen: Long, expectedTenant: String, expectedUid: String): Boolean {
+        val liveUid = runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty() }
+            .getOrDefault(_linkedFirebaseUid.value)
+        return academySessionGeneration.get() == expectedGen &&
+            activeTenantId.value.trim() == expectedTenant.trim() &&
+            liveUid.trim() == expectedUid.trim()
+    }
+
+    suspend fun syncAcademyWithCloud(targetTenantId: String = activeTenantId.value) {
+        val cleanTenant = targetTenantId.trim()
+        if (cleanTenant.isBlank()) return
+        val uid = runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty() }
+            .getOrDefault("")
+        if (uid.isBlank()) return
+        if (_linkedFirebaseUid.value != uid) {
+            academySessionGeneration.incrementAndGet()
+            _linkedFirebaseUid.value = uid
+        }
+        val expectedGen = academySessionGeneration.get()
+
+        withContext(Dispatchers.IO) {
+            val ctx = getApplication<Application>()
+            // 1. Replay ONLY queued quiz attempts originally created by THIS authenticated actorUid.
+            // Operations from other technicians or unverified offline sessions remain untouched/provisional.
+            val pendingQuizzes = com.example.util.CloudAcademySyncClient.PendingAcademySyncQueue
+                .getPendingQuizzesForActor(ctx, cleanTenant, uid)
+            for (pending in pendingQuizzes) {
+                if (!isAcademySessionStillCurrent(expectedGen, cleanTenant, uid)) return@withContext
+                val res = com.example.util.CloudAcademySyncClient.submitQuizAttempt(
+                    context = ctx,
+                    tenantId = cleanTenant,
+                    moduleId = pending.moduleId,
+                    answers = pending.answers,
+                    operationId = pending.operationId,
+                    curriculumVersion = pending.curriculumVersion,
+                    expectedActorUid = uid
+                )
+                if (res.isSuccess) {
+                    com.example.util.CloudAcademySyncClient.PendingAcademySyncQueue
+                        .removeQuizByOperationId(ctx, cleanTenant, pending.operationId)
+                } else {
+                    val err = res.exceptionOrNull()
+                    if (err is com.example.util.CloudAcademySyncClient.CloudFunctionCallException && err.isPermanentRejection) {
+                        com.example.util.CloudAcademySyncClient.PendingAcademySyncQueue
+                            .removeQuizByOperationId(ctx, cleanTenant, pending.operationId)
+                    }
+                }
+            }
+
+            // 2. Replay ONLY queued chemical safety acknowledgments belonging to THIS actorUid.
+            val pendingAcks = com.example.util.CloudAcademySyncClient.PendingAcademySyncQueue
+                .getPendingSafetyAcksForActor(ctx, cleanTenant, uid)
+            for (pending in pendingAcks) {
+                if (!isAcademySessionStillCurrent(expectedGen, cleanTenant, uid)) return@withContext
+                val res = com.example.util.CloudAcademySyncClient.acknowledgeSafety(
+                    context = ctx,
+                    tenantId = cleanTenant,
+                    procedureId = pending.procedureId,
+                    operationId = pending.operationId,
+                    curriculumVersion = pending.curriculumVersion,
+                    expectedActorUid = uid
+                )
+                if (res.isSuccess) {
+                    com.example.util.CloudAcademySyncClient.PendingAcademySyncQueue
+                        .removeSafetyAckByOperationId(ctx, cleanTenant, pending.operationId)
+                } else {
+                    val err = res.exceptionOrNull()
+                    if (err is com.example.util.CloudAcademySyncClient.CloudFunctionCallException && err.isPermanentRejection) {
+                        com.example.util.CloudAcademySyncClient.PendingAcademySyncQueue
+                            .removeSafetyAckByOperationId(ctx, cleanTenant, pending.operationId)
+                    }
+                }
+            }
+
+            if (!isAcademySessionStillCurrent(expectedGen, cleanTenant, uid)) return@withContext
+
+            // 3. Pull authoritative Firestore academy_progress & safety_acknowledgments
+            val remoteSnapshot = com.example.util.CloudAcademySyncClient.fetchCloudAcademyState(
+                context = ctx,
+                tenantId = cleanTenant,
+                expectedActorUid = uid
+            ).getOrNull() ?: return@withContext
+
+            // Reject stale async results if Firebase user or active tenant changed while in flight
+            if (!isAcademySessionStillCurrent(expectedGen, cleanTenant, uid)) return@withContext
+
+            val localTechId = _currentTechnician.value.id.trim()
+            if (cleanTenant == activeTenantId.value) {
+                withContext(Dispatchers.Main) {
+                    if (!isAcademySessionStillCurrent(expectedGen, cleanTenant, uid)) return@withContext
+                    updatePlatformUpgrades { state ->
+                        val mergedProgress = com.example.util.CloudAcademySyncClient.mergeProgressRecords(
+                            local = state.trainingProgress,
+                            remote = remoteSnapshot.progressList,
+                            targetTenantId = cleanTenant,
+                            linkedLocalTechId = localTechId,
+                            linkedAuthUid = uid
+                        )
+                        val mergedAcks = com.example.util.CloudAcademySyncClient.mergeSafetyAcknowledgments(
+                            local = state.safetyAcknowledgments,
+                            remote = remoteSnapshot.safetyAcknowledgments
+                        )
+                        state.copy(
+                            trainingProgress = mergedProgress,
+                            safetyAcknowledgments = mergedAcks
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     fun submitTrainingQuiz(
         module: com.example.data.model.TrainingModuleDefinition,
         selectedAnswers: Map<String, Int>
     ): com.example.util.QuizGradingResult {
-        val tenantId = activeTenantId.value
+        val tenantId = activeTenantId.value.trim()
         val tech = _currentTechnician.value
-        val techId = tech.id.ifBlank { "tech_${tech.name.lowercase().hashCode()}" }
-        val techName = tech.name.ifBlank { "Technician" }
-        val result = com.example.util.TrainingAcademyEngine.gradeQuiz(module, selectedAnswers, techName)
+        val techId = tech.id.trim().ifBlank { "tech_${tech.name.lowercase().hashCode()}" }
+        val techName = tech.name.trim().ifBlank { "Technician" }
+        val firebaseUid = runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty() }
+            .getOrDefault(_linkedFirebaseUid.value).trim()
+        val expectedGen = academySessionGeneration.get()
+        // Local grading is PRACTICE ONLY and NEVER mints an authoritative certificate code.
+        val result = com.example.util.TrainingAcademyEngine.gradePracticeQuiz(module, selectedAnswers)
         val now = System.currentTimeMillis()
-        val attemptId = "att_${java.util.UUID.randomUUID().toString().take(12)}"
-        val stableId = "prog_${tenantId}_${techId}_${module.id}".replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val operationId = com.example.util.CloudAcademySyncClient.newOperationId("quiz")
+        val attemptId = "practice_${operationId.takeLast(12)}"
+        val canonicalTechId = firebaseUid.ifBlank { techId }
+        val stableId = "prog_${tenantId}_${canonicalTechId}_${module.id}".replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val initialSyncStatus = if (firebaseUid.isNotBlank()) {
+            com.example.util.CloudAcademySyncClient.SYNC_STATUS_PENDING_CLOUD
+        } else {
+            com.example.util.CloudAcademySyncClient.SYNC_STATUS_PRACTICE_COMPLETED
+        }
+
         updatePlatformUpgrades { state ->
             val existing = state.trainingProgress.find {
-                com.example.util.TrainingAcademyEngine.matchesTechnician(it, techName, techId, tenantId) && it.moduleId == module.id
+                com.example.util.TrainingAcademyEngine.matchesTechnician(it, techName, techId, tenantId, firebaseUid) &&
+                    it.moduleId == module.id
             }
+            val alreadyCertifiedInFirebase = existing != null &&
+                com.example.util.TrainingAcademyEngine.isAuthoritativelyCertified(existing)
             val updated = com.example.data.model.TechnicianTrainingProgress(
                 id = stableId,
                 tenantId = tenantId,
-                technicianId = techId,
+                technicianId = canonicalTechId,
                 technicianName = techName,
                 moduleId = module.id,
                 curriculumVersion = com.example.util.TrainingAcademyEngine.CURRICULUM_VERSION,
                 attemptId = attemptId,
                 completedLessonsCount = module.keyLessons.size,
                 bestQuizScorePercent = maxOf(existing?.bestQuizScorePercent ?: 0, result.scorePercent),
-                passed = (existing?.passed == true) || result.passed,
-                passedAtMillis = if (result.passed) now else (existing?.passedAtMillis ?: 0L),
+                // Never claim authoritative pass or issue a certificate locally before Firebase confirmation.
+                passed = alreadyCertifiedInFirebase,
+                passedAtMillis = if (alreadyCertifiedInFirebase) existing!!.passedAtMillis else 0L,
                 completedAtMillis = now,
-                certificateCode = if (result.passed) result.certificateCode else existing?.certificateCode.orEmpty(),
-                syncStatus = "PENDING_SYNC"
+                certificateCode = if (alreadyCertifiedInFirebase) existing!!.certificateCode else "",
+                syncStatus = if (alreadyCertifiedInFirebase && firebaseUid.isBlank()) {
+                    com.example.util.CloudAcademySyncClient.SYNC_STATUS_CONFIRMED_FIREBASE
+                } else {
+                    initialSyncStatus
+                }
             )
             val others = state.trainingProgress.filterNot {
-                com.example.util.TrainingAcademyEngine.matchesTechnician(it, techName, techId, tenantId) && it.moduleId == module.id
+                com.example.util.TrainingAcademyEngine.matchesTechnician(it, techName, techId, tenantId, firebaseUid) &&
+                    it.moduleId == module.id
             }
             state.copy(trainingProgress = listOf(updated) + others)
         }
-        viewModelScope.launch {
-            val msg = if (result.passed) {
-                "Passed ${module.title} (${result.scorePercent}%) • Cert ${result.certificateCode} • Pending cloud sync"
-            } else {
-                "Scored ${result.scorePercent}% on ${module.title} — ${module.passThresholdPercent}% needed to certify"
+
+        // Enqueue with immutable operationId, tenantId, original actorUid (blank if unauthenticated -> provisional only),
+        // verified local tech mapping, curriculumVersion, and creation timestamp.
+        com.example.util.CloudAcademySyncClient.PendingAcademySyncQueue.enqueueQuiz(
+            context = getApplication(),
+            tenantId = tenantId,
+            moduleId = module.id,
+            answers = selectedAnswers,
+            techId = techId,
+            techName = techName,
+            actorUid = firebaseUid,
+            operationId = operationId,
+            curriculumVersion = com.example.util.TrainingAcademyEngine.CURRICULUM_VERSION,
+            createdAtMillis = now
+        )
+
+        if (firebaseUid.isNotBlank()) {
+            viewModelScope.launch {
+                val cloudRes = com.example.util.CloudAcademySyncClient.submitQuizAttempt(
+                    context = getApplication(),
+                    tenantId = tenantId,
+                    moduleId = module.id,
+                    answers = selectedAnswers,
+                    operationId = operationId,
+                    curriculumVersion = com.example.util.TrainingAcademyEngine.CURRICULUM_VERSION,
+                    expectedActorUid = firebaseUid
+                )
+                cloudRes.onSuccess { outcome ->
+                    com.example.util.CloudAcademySyncClient.PendingAcademySyncQueue.removeQuizByOperationId(
+                        context = getApplication(),
+                        tenantId = tenantId,
+                        operationId = operationId
+                    )
+                    // Discard stale UI update if Firebase account or active tenant changed while in flight
+                    if (!isAcademySessionStillCurrent(expectedGen, tenantId, firebaseUid)) return@onSuccess
+                    updatePlatformUpgrades { state ->
+                        val existing = state.trainingProgress.find {
+                            com.example.util.TrainingAcademyEngine.matchesTechnician(
+                                it,
+                                techName,
+                                techId,
+                                tenantId,
+                                outcome.technicianId
+                            ) && it.moduleId == module.id
+                        }
+                        val alreadyCertified = existing != null &&
+                            com.example.util.TrainingAcademyEngine.isAuthoritativelyCertified(existing)
+                        val serverRecord = com.example.data.model.TechnicianTrainingProgress(
+                            id = "prog_${tenantId}_${outcome.technicianId}_${module.id}".replace(Regex("[^a-zA-Z0-9_-]"), "_"),
+                            tenantId = tenantId,
+                            technicianId = outcome.technicianId.ifBlank { canonicalTechId },
+                            technicianName = outcome.technicianName.ifBlank { techName },
+                            moduleId = module.id,
+                            curriculumVersion = outcome.curriculumVersion,
+                            attemptId = outcome.attemptId.ifBlank { attemptId },
+                            completedLessonsCount = module.keyLessons.size,
+                            bestQuizScorePercent = outcome.bestQuizScorePercent,
+                            passed = outcome.passed || outcome.alreadyCertified || alreadyCertified,
+                            passedAtMillis = when {
+                                alreadyCertified && existing!!.passedAtMillis > 0L -> existing.passedAtMillis
+                                outcome.passed || outcome.alreadyCertified -> outcome.completedAtMillis
+                                else -> 0L
+                            },
+                            completedAtMillis = outcome.completedAtMillis,
+                            certificateCode = outcome.certificateCode.ifBlank {
+                                if (alreadyCertified) existing!!.certificateCode else ""
+                            },
+                            syncStatus = com.example.util.CloudAcademySyncClient.SYNC_STATUS_CONFIRMED_FIREBASE
+                        )
+                        val others = state.trainingProgress.filterNot {
+                            com.example.util.TrainingAcademyEngine.matchesTechnician(
+                                it,
+                                techName,
+                                techId,
+                                tenantId,
+                                outcome.technicianId
+                            ) && it.moduleId == module.id
+                        }
+                        state.copy(trainingProgress = listOf(serverRecord) + others)
+                    }
+                    val cloudMsg = if (outcome.passed || outcome.alreadyCertified) {
+                        "Confirmed by Firebase: ${module.title} (${outcome.scorePercent}%) • Cert ${outcome.certificateCode}"
+                    } else {
+                        "Confirmed by Firebase: ${outcome.scorePercent}% on ${module.title} — ${outcome.passThresholdPercent}% needed to certify"
+                    }
+                    _uiEvents.emit(UiMessage(cloudMsg, isError = !(outcome.passed || outcome.alreadyCertified)))
+                }.onFailure { err ->
+                    val permanent = err is com.example.util.CloudAcademySyncClient.CloudFunctionCallException && err.isPermanentRejection
+                    if (permanent) {
+                        com.example.util.CloudAcademySyncClient.PendingAcademySyncQueue.removeQuizByOperationId(
+                            context = getApplication(),
+                            tenantId = tenantId,
+                            operationId = operationId
+                        )
+                    }
+                    if (!isAcademySessionStillCurrent(expectedGen, tenantId, firebaseUid)) return@onFailure
+                    updatePlatformUpgrades { state ->
+                        val nextProgress = state.trainingProgress.map { rec ->
+                            if (com.example.util.TrainingAcademyEngine.matchesTechnician(
+                                    rec,
+                                    techName,
+                                    techId,
+                                    tenantId,
+                                    firebaseUid
+                                ) && rec.moduleId == module.id &&
+                                !com.example.util.CloudAcademySyncClient.isFirebaseConfirmedStatus(rec.syncStatus)
+                            ) {
+                                rec.copy(
+                                    syncStatus = if (permanent) {
+                                        com.example.util.CloudAcademySyncClient.SYNC_STATUS_CLOUD_FAILED
+                                    } else {
+                                        com.example.util.CloudAcademySyncClient.SYNC_STATUS_PENDING_CLOUD
+                                    }
+                                )
+                            } else rec
+                        }
+                        state.copy(trainingProgress = nextProgress)
+                    }
+                    _uiEvents.emit(
+                        UiMessage(
+                            "Saved locally — cloud verification ${if (permanent) "failed" else "pending"}: ${err.localizedMessage ?: "offline"}",
+                            isError = true
+                        )
+                    )
+                }
             }
-            _uiEvents.emit(UiMessage(msg, isError = !result.passed))
+        } else {
+            viewModelScope.launch {
+                val msg = if (result.passed) {
+                    "Practice assessment completed (${result.scorePercent}%) — sign in with Firebase to earn an authoritative certificate"
+                } else {
+                    "Practice score: ${result.scorePercent}% on ${module.title} — ${module.passThresholdPercent}% needed to certify"
+                }
+                _uiEvents.emit(UiMessage(msg, isError = !result.passed))
+            }
         }
         return result
     }
 
     fun acknowledgeChemicalSafetyProcedure(procedureId: String, title: String) {
-        val tenantId = activeTenantId.value
+        val tenantId = activeTenantId.value.trim()
         val tech = _currentTechnician.value
-        val techId = tech.id.ifBlank { "tech_${tech.name.lowercase().hashCode()}" }
-        val techName = tech.name.ifBlank { "Technician" }
-        val key = com.example.util.TrainingAcademyEngine.safetyAckKey(
+        val techId = tech.id.trim().ifBlank { "tech_${tech.name.lowercase().hashCode()}" }
+        val techName = tech.name.trim().ifBlank { "Technician" }
+        val firebaseUid = runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty() }
+            .getOrDefault(_linkedFirebaseUid.value).trim()
+        val expectedGen = academySessionGeneration.get()
+        val operationId = com.example.util.CloudAcademySyncClient.newOperationId("sack")
+        val primaryKey = com.example.util.TrainingAcademyEngine.safetyAckKey(
+            procedureId = procedureId,
+            technicianId = firebaseUid.ifBlank { techId },
+            technicianName = techName,
+            tenantId = tenantId
+        )
+        val localTechKey = com.example.util.TrainingAcademyEngine.safetyAckKey(
             procedureId = procedureId,
             technicianId = techId,
             technicianName = techName,
@@ -6714,9 +7045,76 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         val now = System.currentTimeMillis()
         updatePlatformUpgrades { state ->
-            state.copy(safetyAcknowledgments = state.safetyAcknowledgments + (key to now))
+            state.copy(
+                safetyAcknowledgments = state.safetyAcknowledgments +
+                    (primaryKey to now) +
+                    (localTechKey to now)
+            )
         }
-        viewModelScope.launch { _uiEvents.emit(UiMessage("Safety acknowledgment logged for $title (pending sync)")) }
+        com.example.util.CloudAcademySyncClient.PendingAcademySyncQueue.enqueueSafetyAck(
+            context = getApplication(),
+            tenantId = tenantId,
+            procedureId = procedureId,
+            techId = techId,
+            techName = techName,
+            actorUid = firebaseUid,
+            operationId = operationId,
+            curriculumVersion = com.example.util.TrainingAcademyEngine.CURRICULUM_VERSION,
+            createdAtMillis = now
+        )
+
+        if (firebaseUid.isNotBlank()) {
+            viewModelScope.launch {
+                val res = com.example.util.CloudAcademySyncClient.acknowledgeSafety(
+                    context = getApplication(),
+                    tenantId = tenantId,
+                    procedureId = procedureId,
+                    operationId = operationId,
+                    curriculumVersion = com.example.util.TrainingAcademyEngine.CURRICULUM_VERSION,
+                    expectedActorUid = firebaseUid
+                )
+                res.onSuccess { outcome ->
+                    com.example.util.CloudAcademySyncClient.PendingAcademySyncQueue.removeSafetyAckByOperationId(
+                        context = getApplication(),
+                        tenantId = tenantId,
+                        operationId = operationId
+                    )
+                    if (!isAcademySessionStillCurrent(expectedGen, tenantId, firebaseUid)) return@onSuccess
+                    val serverKey = com.example.util.TrainingAcademyEngine.safetyAckKey(
+                        procedureId = procedureId,
+                        technicianId = outcome.technicianId.ifBlank { firebaseUid },
+                        technicianName = outcome.technicianName.ifBlank { techName },
+                        tenantId = tenantId
+                    )
+                    updatePlatformUpgrades { state ->
+                        state.copy(
+                            safetyAcknowledgments = state.safetyAcknowledgments + (serverKey to outcome.acknowledgedAtMillis)
+                        )
+                    }
+                    _uiEvents.emit(UiMessage("Safety acknowledgment confirmed by Firebase for $title"))
+                }.onFailure { err ->
+                    val permanent = err is com.example.util.CloudAcademySyncClient.CloudFunctionCallException && err.isPermanentRejection
+                    if (permanent) {
+                        com.example.util.CloudAcademySyncClient.PendingAcademySyncQueue.removeSafetyAckByOperationId(
+                            context = getApplication(),
+                            tenantId = tenantId,
+                            operationId = operationId
+                        )
+                    }
+                    if (!isAcademySessionStillCurrent(expectedGen, tenantId, firebaseUid)) return@onFailure
+                    _uiEvents.emit(
+                        UiMessage(
+                            "Safety acknowledgment saved locally (${if (permanent) "cloud verification failed" else "pending cloud verification"}: ${err.localizedMessage ?: "offline"})",
+                            isError = permanent
+                        )
+                    )
+                }
+            }
+        } else {
+            viewModelScope.launch {
+                _uiEvents.emit(UiMessage("Safety acknowledgment saved locally for $title — sign in with Firebase to verify"))
+            }
+        }
     }
 
     // --- Module 4: Unified Communications Center ---

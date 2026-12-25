@@ -894,7 +894,8 @@ internal object LocalWebAdminEnterpriseOpsHandler {
                                 put("passedAtMillis", p.passedAtMillis)
                                 put("completedAtMillis", p.completedAtMillis)
                                 put("certificateCode", p.certificateCode)
-                                put("syncStatus", p.syncStatus.ifBlank { "CONFIRMED_SERVER" })
+                                put("syncStatus", p.syncStatus.ifBlank { CloudAcademySyncClient.SYNC_STATUS_SAVED_LOCAL })
+                                put("authoritative", TrainingAcademyEngine.isAuthoritativelyCertified(p))
                             })
                         }
                     }
@@ -932,7 +933,10 @@ internal object LocalWebAdminEnterpriseOpsHandler {
                     jsonOk(
                         JSONObject()
                             .put("ok", true)
-                            .put("syncStatus", "CONFIRMED_SERVER")
+                            .put("syncStatus", CloudAcademySyncClient.SYNC_STATUS_SAVED_LOCAL)
+                            .put("source", "ANDROID_LAN")
+                            .put("authoritative", false)
+                            .put("provisionalLan", true)
                             .put("tenantId", tenantId)
                             .put("curriculumVersion", TrainingAcademyEngine.CURRICULUM_VERSION)
                             .put("technicianId", callerTechnicianId)
@@ -992,7 +996,8 @@ internal object LocalWebAdminEnterpriseOpsHandler {
                     jsonOk(
                         JSONObject()
                             .put("ok", true)
-                            .put("syncStatus", "CONFIRMED_SERVER")
+                            .put("syncStatus", CloudAcademySyncClient.SYNC_STATUS_SAVED_LOCAL)
+                            .put("source", "ANDROID_LAN")
                             .put("itemId", itemId)
                     )
                 }
@@ -1004,6 +1009,11 @@ internal object LocalWebAdminEnterpriseOpsHandler {
         }
     }
 
+    /**
+     * Local LAN quiz grading is strictly provisional (`SAVED_LOCAL`, `authoritative = false`).
+     * It NEVER issues authoritative certificates, NEVER claims `CONFIRMED_SERVER` / `CONFIRMED_FIREBASE`,
+     * and NEVER proxies technician submissions through the host device administrator's Firebase identity.
+     */
     private fun handleAcademySubmitQuiz(
         context: Context,
         database: PoolDatabase,
@@ -1033,15 +1043,17 @@ internal object LocalWebAdminEnterpriseOpsHandler {
         module.quiz.forEach { q ->
             if (ansObj.has(q.id)) answersMap[q.id] = ansObj.optInt(q.id, -1)
         }
-        // Always grade server-side — never trust client-provided score or certificate code.
-        val result = TrainingAcademyEngine.gradeQuiz(module, answersMap, techName)
+        // Always grade practice score server-side — never trust client score/certificate and never mint authoritative certs on LAN.
+        val result = TrainingAcademyEngine.gradePracticeQuiz(module, answersMap)
         val current = loadUpgradesState(context, database, repository)
         val existing = current.trainingProgress.find {
             TrainingAcademyEngine.matchesTechnician(it, techName, techId, tenantId) && it.moduleId == module.id
         }
+        val alreadyCertifiedInFirebase = existing != null && TrainingAcademyEngine.isAuthoritativelyCertified(existing)
         val now = System.currentTimeMillis()
-        val attemptId = "att_${java.util.UUID.randomUUID().toString().take(12)}"
+        val attemptId = "lan_practice_${java.util.UUID.randomUUID().toString().take(12)}"
         val stableId = "prog_${tenantId}_${techId}_${module.id}".replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val preservedCert = if (alreadyCertifiedInFirebase) existing!!.certificateCode else ""
         val updated = TechnicianTrainingProgress(
             id = stableId,
             tenantId = tenantId,
@@ -1052,11 +1064,15 @@ internal object LocalWebAdminEnterpriseOpsHandler {
             attemptId = attemptId,
             completedLessonsCount = module.keyLessons.size,
             bestQuizScorePercent = maxOf(existing?.bestQuizScorePercent ?: 0, result.scorePercent),
-            passed = (existing?.passed == true) || result.passed,
-            passedAtMillis = if (result.passed) now else (existing?.passedAtMillis ?: 0L),
+            passed = alreadyCertifiedInFirebase,
+            passedAtMillis = if (alreadyCertifiedInFirebase) existing!!.passedAtMillis else 0L,
             completedAtMillis = now,
-            certificateCode = if (result.passed) result.certificateCode else existing?.certificateCode.orEmpty(),
-            syncStatus = "CONFIRMED_SERVER"
+            certificateCode = preservedCert,
+            syncStatus = if (alreadyCertifiedInFirebase) {
+                CloudAcademySyncClient.SYNC_STATUS_CONFIRMED_FIREBASE
+            } else {
+                CloudAcademySyncClient.SYNC_STATUS_SAVED_LOCAL
+            }
         )
         val others = current.trainingProgress.filterNot {
             TrainingAcademyEngine.matchesTechnician(it, techName, techId, tenantId) && it.moduleId == module.id
@@ -1065,7 +1081,10 @@ internal object LocalWebAdminEnterpriseOpsHandler {
         return jsonOk(
             JSONObject()
                 .put("ok", true)
-                .put("syncStatus", "CONFIRMED_SERVER")
+                .put("syncStatus", CloudAcademySyncClient.SYNC_STATUS_SAVED_LOCAL)
+                .put("source", "ANDROID_LAN")
+                .put("authoritative", false)
+                .put("provisionalLan", true)
                 .put("tenantId", tenantId)
                 .put("technicianId", techId)
                 .put("technicianName", techName)
@@ -1077,8 +1096,19 @@ internal object LocalWebAdminEnterpriseOpsHandler {
                 .put("totalQuestions", result.totalQuestions)
                 .put("scorePercent", result.scorePercent)
                 .put("passThresholdPercent", module.passThresholdPercent)
-                .put("passed", result.passed)
-                .put("certificateCode", if (result.passed) result.certificateCode else updated.certificateCode)
+                // Authoritative pass is false on LAN; practicePassed reports study threshold result honestly.
+                .put("passed", false)
+                .put("practicePassed", result.passed)
+                .put("alreadyCertified", alreadyCertifiedInFirebase)
+                .put("certificateCode", preservedCert)
+                .put(
+                    "message",
+                    if (result.passed) {
+                        "Practice assessment saved locally on LAN (provisional). Sign in with Firebase as this technician for authoritative certification."
+                    } else {
+                        "Practice score ${result.scorePercent}% saved locally on LAN."
+                    }
+                )
         )
     }
 
@@ -1122,12 +1152,17 @@ internal object LocalWebAdminEnterpriseOpsHandler {
         return jsonOk(
             JSONObject()
                 .put("ok", true)
-                .put("syncStatus", "CONFIRMED_SERVER")
+                .put("syncStatus", CloudAcademySyncClient.SYNC_STATUS_SAVED_LOCAL)
+                .put("source", "ANDROID_LAN")
+                .put("authoritative", false)
+                .put("provisionalLan", true)
                 .put("key", key)
                 .put("tenantId", tenantId)
                 .put("technicianId", techId)
+                .put("technicianName", techName)
                 .put("procedureId", procId)
                 .put("acknowledgedAtMillis", now)
+                .put("message", "Saved locally on LAN (provisional). Sign in with Firebase to confirm cloud safety acknowledgment.")
         )
     }
 

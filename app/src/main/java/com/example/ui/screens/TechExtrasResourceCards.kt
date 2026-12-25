@@ -1207,10 +1207,11 @@ internal fun TechnicianAchievementsCard(
     shiftsLoggedCount: Int,
     notesCount: Int,
     techId: String = "",
-    tenantId: String = ""
+    tenantId: String = "",
+    linkedAuthUid: String = ""
 ) {
     val passedCount = progressList.count {
-        TrainingAcademyEngine.matchesTechnician(it, techName, techId, tenantId) && it.passed
+        TrainingAcademyEngine.matchesTechnician(it, techName, techId, tenantId, linkedAuthUid) && it.passed
     }
     val xp = remember(techName, progressList, safetyAckCount, truckChecksDone, shiftsLoggedCount, notesCount) {
         (passedCount * 150) + (safetyAckCount * 40) + (if (truckChecksDone >= truckChecksTotal) 50 else 0) + (shiftsLoggedCount * 20) + (notesCount * 10)

@@ -152,23 +152,25 @@ fun TechExtrasScreen(
     val activeChatId by viewModel.activeChatChannelId.collectAsStateWithLifecycle()
 
     val activeTenantId by viewModel.activeTenantId.collectAsStateWithLifecycle()
+    val linkedFirebaseUid by viewModel.linkedFirebaseUid.collectAsStateWithLifecycle()
     val techName = currentTech.name.ifBlank { "Technician" }
     val techId = currentTech.id
     val techKey = remember(techId, techName) { sanitizeKeyPart(techId.ifBlank { techName }) }
     val todayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
     val prefs = remember(context) { context.getSharedPreferences(EXTRAS_PREF_FILE, Context.MODE_PRIVATE) }
 
-    val readinessPct = remember(techName, techId, activeTenantId, suiteState.trainingProgress) {
-        TrainingAcademyEngine.calculateTechnicianReadinessPercent(techName, suiteState.trainingProgress, techId, activeTenantId)
+    val readinessPct = remember(techName, techId, activeTenantId, linkedFirebaseUid, suiteState.trainingProgress) {
+        TrainingAcademyEngine.calculateTechnicianReadinessPercent(techName, suiteState.trainingProgress, techId, activeTenantId, linkedFirebaseUid)
     }
-    val passedModulesCount = remember(techName, techId, activeTenantId, suiteState.trainingProgress) {
+    val passedModulesCount = remember(techName, techId, activeTenantId, linkedFirebaseUid, suiteState.trainingProgress) {
         suiteState.trainingProgress.count {
-            TrainingAcademyEngine.matchesTechnician(it, techName, techId, activeTenantId) && it.passed
+            TrainingAcademyEngine.matchesTechnician(it, techName, techId, activeTenantId, linkedFirebaseUid) &&
+                TrainingAcademyEngine.isAuthoritativelyCertified(it)
         }
     }
-    val safetyAckCount = remember(techName, techId, activeTenantId, suiteState.safetyAcknowledgments) {
+    val safetyAckCount = remember(techName, techId, activeTenantId, linkedFirebaseUid, suiteState.safetyAcknowledgments) {
         TrainingAcademyEngine.CHEMICAL_SAFETY_PROCEDURES.count { proc ->
-            TrainingAcademyEngine.hasSafetyAck(suiteState.safetyAcknowledgments, proc.id, techName, techId, activeTenantId)
+            TrainingAcademyEngine.hasSafetyAck(suiteState.safetyAcknowledgments, proc.id, techName, techId, activeTenantId, linkedFirebaseUid)
         }
     }
     val storm = suiteState.stormEvent
@@ -500,11 +502,11 @@ fun TechExtrasScreen(
                     }
 
                     item {
-                        val nextModule = remember(techName, techId, activeTenantId, suiteState.trainingProgress) {
+                        val nextModule = remember(techName, techId, activeTenantId, linkedFirebaseUid, suiteState.trainingProgress) {
                             TrainingAcademyEngine.MODULES.firstOrNull { mod ->
                                 suiteState.trainingProgress.none {
-                                    TrainingAcademyEngine.matchesTechnician(it, techName, techId, activeTenantId) &&
-                                        it.moduleId == mod.id && it.passed
+                                    TrainingAcademyEngine.matchesTechnician(it, techName, techId, activeTenantId, linkedFirebaseUid) &&
+                                        it.moduleId == mod.id && TrainingAcademyEngine.isAuthoritativelyCertified(it)
                                 }
                             }
                         }
@@ -680,7 +682,8 @@ fun TechExtrasScreen(
                             shiftsLoggedCount = shiftHistory.size,
                             notesCount = notebookEntries.size,
                             techId = techId,
-                            tenantId = activeTenantId
+                            tenantId = activeTenantId,
+                            linkedAuthUid = linkedFirebaseUid
                         )
                     }
                     item {
@@ -693,7 +696,8 @@ fun TechExtrasScreen(
                             onAcknowledgeSafety = { id, title -> viewModel.acknowledgeChemicalSafetyProcedure(id, title) },
                             initialSubTab = academyInitialSubTab,
                             currentTechnicianId = techId,
-                            tenantId = activeTenantId
+                            tenantId = activeTenantId,
+                            linkedFirebaseUid = linkedFirebaseUid
                         )
                     }
                     item {

@@ -1,6 +1,6 @@
 # AGENTS.md — Rainbow Pools CRM engineering constitution
 ## Applies to every AI Studio / coding agent session at repository root
-Baseline: version 165.0, app ID com.aistudio.poolcrm.vqrkz. This is an operational rulebook, not a feature request. Read MASTER_DIRECTIVE.md and existing PROJECT_ELEVATE.md before work. The current repository is authoritative; recheck stale findings and never undo improvements already implemented. Human owner Rob approves live and irreversible actions.
+Baseline: version 179.0, app ID com.aistudio.poolcrm.vqrkz. This is an operational rulebook, not a feature request. Read MASTER_DIRECTIVE.md and existing PROJECT_ELEVATE.md before work. The current repository is authoritative; recheck stale findings and never undo improvements already implemented. Human owner Rob approves live and irreversible actions.
 
 ## 1. Prime directives
 - Evolve the existing native Android app, local Wi-Fi admin portal, hosted web admin, customer portal and cloud independence together. Preserve production workflows, data, identity, installations and signed release compatibility.

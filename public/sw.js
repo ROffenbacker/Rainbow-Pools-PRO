@@ -1,5 +1,5 @@
 /* Rainbow Pools Admin Dashboard — Offline & Performance Service Worker */
-const SW_VERSION = "rp-dashboard-v68";
+const SW_VERSION = "rp-dashboard-v71";
 const APP_SHELL_CACHE = `${SW_VERSION}-shell`;
 const STATIC_RUNTIME_CACHE = `${SW_VERSION}-static`;
 const MAP_TILE_CACHE = `${SW_VERSION}-tiles`;

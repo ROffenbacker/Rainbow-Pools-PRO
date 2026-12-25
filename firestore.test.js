@@ -1847,3 +1847,206 @@ test("Email Outbox Relay: owner can create PENDING job, query PENDING, and trans
   await assertSucceeds(aliceCol.doc("job_1").delete());
 });
 
+test("Training Academy & Safety Acknowledgments: server-only writes for progress/attempts/safety_acknowledgments, active technician read-own isolation, admin read, and suspended/rival/unauth denial", async () => {
+  await seedMultiTenantFixtures();
+  const OTHER_TECH_UID = "rainbow_other_tech_uid";
+  const SUSPENDED_TECH_UID = "rainbow_suspended_tech_uid";
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    const base = db.collection("tenants").doc(TENANT_RAINBOW);
+
+    await base.collection("members").doc(OTHER_TECH_UID).set({
+      tenantId: TENANT_RAINBOW,
+      userId: OTHER_TECH_UID,
+      role: "FIELD_TECHNICIAN",
+      status: "ACTIVE",
+    });
+    await base.collection("members").doc(SUSPENDED_TECH_UID).set({
+      tenantId: TENANT_RAINBOW,
+      userId: SUSPENDED_TECH_UID,
+      role: "FIELD_TECHNICIAN",
+      status: "SUSPENDED",
+    });
+
+    await base.collection("academy_progress").doc("prog_tech1_lsi").set({
+      progressId: "prog_tech1_lsi",
+      tenantId: TENANT_RAINBOW,
+      technicianId: RAINBOW_TECH_UID,
+      moduleId: "mod_water_chem_lsi",
+      bestQuizScorePercent: 100,
+      passed: true,
+      syncStatus: "CONFIRMED_FIREBASE",
+    });
+    await base.collection("academy_progress").doc("prog_tech2_lsi").set({
+      progressId: "prog_tech2_lsi",
+      tenantId: TENANT_RAINBOW,
+      technicianId: OTHER_TECH_UID,
+      moduleId: "mod_water_chem_lsi",
+      bestQuizScorePercent: 80,
+      passed: true,
+      syncStatus: "CONFIRMED_FIREBASE",
+    });
+    await base.collection("academy_progress").doc("prog_suspended_lsi").set({
+      progressId: "prog_suspended_lsi",
+      tenantId: TENANT_RAINBOW,
+      technicianId: SUSPENDED_TECH_UID,
+      moduleId: "mod_water_chem_lsi",
+      bestQuizScorePercent: 100,
+      passed: true,
+      syncStatus: "CONFIRMED_FIREBASE",
+    });
+
+    await base.collection("academy_attempts").doc("att_tech1_1").set({
+      attemptId: "att_tech1_1",
+      tenantId: TENANT_RAINBOW,
+      technicianId: RAINBOW_TECH_UID,
+      moduleId: "mod_water_chem_lsi",
+      scorePercent: 100,
+      passed: true,
+    });
+    await base.collection("academy_attempts").doc("att_tech2_1").set({
+      attemptId: "att_tech2_1",
+      tenantId: TENANT_RAINBOW,
+      technicianId: OTHER_TECH_UID,
+      moduleId: "mod_water_chem_lsi",
+      scorePercent: 80,
+      passed: true,
+    });
+    await base.collection("academy_attempts").doc("att_suspended_1").set({
+      attemptId: "att_suspended_1",
+      tenantId: TENANT_RAINBOW,
+      technicianId: SUSPENDED_TECH_UID,
+      moduleId: "mod_water_chem_lsi",
+      scorePercent: 100,
+      passed: true,
+    });
+
+    await base.collection("safety_acknowledgments").doc("sack_tech1_acid").set({
+      ackId: "sack_tech1_acid",
+      tenantId: TENANT_RAINBOW,
+      technicianId: RAINBOW_TECH_UID,
+      procedureId: "safe_muriatic_acid",
+      curriculumVersion: "v2.0",
+      acknowledgedAtMillis: Date.now() - 2000,
+      acknowledgedAt: new Date(Date.now() - 2000),
+      syncStatus: "CONFIRMED_FIREBASE",
+    });
+    await base.collection("safety_acknowledgments").doc("sack_tech2_acid").set({
+      ackId: "sack_tech2_acid",
+      tenantId: TENANT_RAINBOW,
+      technicianId: OTHER_TECH_UID,
+      procedureId: "safe_muriatic_acid",
+      curriculumVersion: "v2.0",
+      acknowledgedAtMillis: Date.now() - 2000,
+      acknowledgedAt: new Date(Date.now() - 2000),
+      syncStatus: "CONFIRMED_FIREBASE",
+    });
+    await base.collection("safety_acknowledgments").doc("sack_suspended_acid").set({
+      ackId: "sack_suspended_acid",
+      tenantId: TENANT_RAINBOW,
+      technicianId: SUSPENDED_TECH_UID,
+      procedureId: "safe_muriatic_acid",
+      curriculumVersion: "v2.0",
+      acknowledgedAtMillis: Date.now() - 2000,
+      acknowledgedAt: new Date(Date.now() - 2000),
+      syncStatus: "CONFIRMED_FIREBASE",
+    });
+  });
+
+  const ownerRainbow = testEnv.authenticatedContext(RAINBOW_OWNER_UID).firestore().collection("tenants").doc(TENANT_RAINBOW);
+  const techRainbow = testEnv.authenticatedContext(RAINBOW_TECH_UID).firestore().collection("tenants").doc(TENANT_RAINBOW);
+  const suspendedRainbow = testEnv.authenticatedContext(SUSPENDED_TECH_UID).firestore().collection("tenants").doc(TENANT_RAINBOW);
+  const rivalRainbow = testEnv.authenticatedContext(SUNCOAST_OWNER_UID).firestore().collection("tenants").doc(TENANT_RAINBOW);
+  const unauthRainbow = testEnv.unauthenticatedContext().firestore().collection("tenants").doc(TENANT_RAINBOW);
+
+  // 1. Admin reads all tenant Academy records; active Tech reads ONLY own records
+  await assertSucceeds(ownerRainbow.collection("academy_progress").get());
+  await assertSucceeds(ownerRainbow.collection("academy_attempts").get());
+  await assertSucceeds(ownerRainbow.collection("safety_acknowledgments").get());
+
+  await assertSucceeds(techRainbow.collection("academy_progress").where("technicianId", "==", RAINBOW_TECH_UID).get());
+  await assertSucceeds(techRainbow.collection("academy_progress").doc("prog_tech1_lsi").get());
+  await assertSucceeds(techRainbow.collection("academy_attempts").where("technicianId", "==", RAINBOW_TECH_UID).get());
+  await assertSucceeds(techRainbow.collection("academy_attempts").doc("att_tech1_1").get());
+  await assertSucceeds(techRainbow.collection("safety_acknowledgments").where("technicianId", "==", RAINBOW_TECH_UID).get());
+  await assertSucceeds(techRainbow.collection("safety_acknowledgments").doc("sack_tech1_acid").get());
+
+  // 2. Tech CANNOT list unfiltered collections or read another tech's docs
+  await assertFails(techRainbow.collection("academy_progress").get());
+  await assertFails(techRainbow.collection("academy_progress").doc("prog_tech2_lsi").get());
+  await assertFails(techRainbow.collection("academy_attempts").get());
+  await assertFails(techRainbow.collection("academy_attempts").doc("att_tech2_1").get());
+  await assertFails(techRainbow.collection("safety_acknowledgments").get());
+  await assertFails(techRainbow.collection("safety_acknowledgments").doc("sack_tech2_acid").get());
+
+  // 3. Suspended member CANNOT read even their own Academy or safety acknowledgment records
+  await assertFails(suspendedRainbow.collection("academy_progress").doc("prog_suspended_lsi").get());
+  await assertFails(suspendedRainbow.collection("academy_progress").where("technicianId", "==", SUSPENDED_TECH_UID).get());
+  await assertFails(suspendedRainbow.collection("academy_attempts").doc("att_suspended_1").get());
+  await assertFails(suspendedRainbow.collection("safety_acknowledgments").doc("sack_suspended_acid").get());
+  await assertFails(suspendedRainbow.collection("safety_acknowledgments").where("technicianId", "==", SUSPENDED_TECH_UID).get());
+
+  // 4. Rival tenant & unauthenticated users CANNOT read any Academy or safety acknowledgment records
+  await assertFails(rivalRainbow.collection("academy_progress").get());
+  await assertFails(rivalRainbow.collection("academy_attempts").get());
+  await assertFails(rivalRainbow.collection("safety_acknowledgments").get());
+  await assertFails(unauthRainbow.collection("academy_progress").doc("prog_tech1_lsi").get());
+  await assertFails(unauthRainbow.collection("safety_acknowledgments").doc("sack_tech1_acid").get());
+
+  // 5. ALL direct client writes (create, update, delete) MUST FAIL on academy_progress, academy_attempts, and safety_acknowledgments — even for Owner/Admin!
+  const nowTs = new Date(Date.now() - 1000);
+  await assertFails(ownerRainbow.collection("academy_progress").doc("prog_forged").set({
+    progressId: "prog_forged",
+    tenantId: TENANT_RAINBOW,
+    technicianId: RAINBOW_TECH_UID,
+    passed: true,
+  }));
+  await assertFails(techRainbow.collection("academy_progress").doc("prog_tech1_lsi").update({ bestQuizScorePercent: 100 }));
+  await assertFails(ownerRainbow.collection("academy_progress").doc("prog_tech1_lsi").delete());
+
+  await assertFails(ownerRainbow.collection("academy_attempts").doc("att_forged").set({
+    attemptId: "att_forged",
+    tenantId: TENANT_RAINBOW,
+    technicianId: RAINBOW_TECH_UID,
+    scorePercent: 100,
+  }));
+  await assertFails(techRainbow.collection("academy_attempts").doc("att_tech1_1").update({ scorePercent: 100 }));
+  await assertFails(ownerRainbow.collection("academy_attempts").doc("att_tech1_1").delete());
+
+  // Safety acknowledgments MUST ALSO be Cloud Functions (Admin SDK) only — no direct client create/update/delete
+  await assertFails(techRainbow.collection("safety_acknowledgments").doc("sack_client_create").set({
+    tenantId: TENANT_RAINBOW,
+    technicianId: RAINBOW_TECH_UID,
+    procedureId: "safe_muriatic_acid",
+    acknowledgedAt: nowTs,
+  }));
+  await assertFails(ownerRainbow.collection("safety_acknowledgments").doc("sack_owner_create").set({
+    tenantId: TENANT_RAINBOW,
+    technicianId: RAINBOW_OWNER_UID,
+    procedureId: "safe_muriatic_acid",
+    acknowledgedAt: nowTs,
+  }));
+  await assertFails(techRainbow.collection("safety_acknowledgments").doc("sack_tech1_acid").update({ procedureId: "safe_truck_dot" }));
+  await assertFails(ownerRainbow.collection("safety_acknowledgments").doc("sack_tech1_acid").delete());
+  await assertFails(suspendedRainbow.collection("safety_acknowledgments").doc("sack_susp_create").set({
+    tenantId: TENANT_RAINBOW,
+    technicianId: SUSPENDED_TECH_UID,
+    procedureId: "safe_muriatic_acid",
+    acknowledgedAt: nowTs,
+  }));
+  await assertFails(rivalRainbow.collection("safety_acknowledgments").doc("sack_rival_create").set({
+    tenantId: TENANT_RAINBOW,
+    technicianId: SUNCOAST_OWNER_UID,
+    procedureId: "safe_muriatic_acid",
+    acknowledgedAt: nowTs,
+  }));
+  await assertFails(unauthRainbow.collection("safety_acknowledgments").doc("sack_unauth_create").set({
+    tenantId: TENANT_RAINBOW,
+    technicianId: RAINBOW_TECH_UID,
+    procedureId: "safe_muriatic_acid",
+    acknowledgedAt: nowTs,
+  }));
+});
+
+

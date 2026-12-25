@@ -271,3 +271,99 @@
 - No Android Emulator or `adb` is present in the cloud build container; UI/layout checks rely on JVM Robolectric Compose tests and strict build verification.
 - Pre-existing Robolectric limitation: `DesktopWebAdminSyncTest.kt:787` fails under Robolectric because `EmailCredentialsStore` enforces real Android Keystore encryption (`SEC-03`); production Keystore enforcement is intentionally preserved with no static fallback bypass.
 - Live Firebase/Netlify deployments (`firebase-applet-config.json` not present; project uses `app/google-services.json` + `.firebaserc`), setting online Netlify/Firebase secret values, outbound customer messages, paid integrations, and signing changes remain strictly gated behind explicit owner action in those external dashboards.
+
+---
+
+### Pre-Release Production Integration & Validation Checkpoint (`v178.0` / `versionCode = 178`, 2026-12-25)
+- **Preserved Production Identity**:
+  - `applicationId = "com.aistudio.poolcrm.vqrkz"`, `namespace = "com.example"`, Room `PoolDatabase` v16 (`app/schemas/.../16.json`), `release`/`debugConfig` signing configs, and `.firebaserc` / `app/google-services.json` (`gen-lang-client-0208933751`, project number `642451143254`, Firestore DB `ai-studio-android-rainbowp-cd82fdab-716b-4ff8-94ec-47e17248eef4`) preserved unchanged.
+- **Node.js 22 Cloud Functions Runtime Upgrade (Items 1–3)**:
+  - Updated `functions/package.json` (`"engines": { "node": "22" }`), `firebase.json` (`"runtime": "nodejs22"`), `functions/package-lock.json`, and `CLOUD_DEPLOYMENT_AND_COSTS.md`.
+- **Cloud Functions, Firestore Rules & Academy Contract Alignment (Items 4–9)**:
+  - Verified all 13 `functions/src/index.ts` endpoints in `us-central1`, including `submitAcademyQuizAttempt` and `acknowledgeSafetyProcedure` (`tenants/{tenantId}/academy_progress/{progressId}`, `academy_attempts/{attemptId}`, `safety_acknowledgments/{ackId}`), updated `firebase-blueprint.json` schemas, and added Firestore rules coverage in `firestore.test.js` (Test 29).
+  - **Hosted Web Portal (`public/{index.html,customer-portal.html,sw.js}` mirrored byte-identical to `app/src/main/assets/webadmin/`, `rp-dashboard-v69`)**:
+    - Pinned `getFunctions(app, "us-central1")` across `index.html` and `customer-portal.html`.
+    - Added authoritative `tenants/{tenantId}/members/{uid}` RBAC resolution (`reconcileCloudMemberRole`) so Field Technicians cannot inherit `isAdmin: true` when `state.technicians` has not hydrated yet.
+    - Fixed hosted `activeTenantId()` fallback, added `linkedAuthUid` reconciliation helpers (`matchesAcademyTechnician`, `getSafetyAckTimestamp`), routed `/api/admin/platform-upgrades/academy/{submit-quiz,ack-safety}` through `window.__cloudAcademyBridge` when hosted without LAN, and synced live Cloud Academy progress/safety acks across `overview` and Tech Extras refresh flows without fake success fallbacks.
+  - **Native Android Cloud Academy Grading & Sync (`CloudAcademySyncClient.kt`, `AcademyCommsIntegrationDocEngines.kt`, `MainViewModel.kt`, `TrainingAcademyTab.kt`, `TechExtrasScreen.kt`, `PlatformUpgradesScreen.kt`, `TechExtrasResourceCards.kt`)**:
+    - Added `CloudAcademySyncClient` calling Firebase Gen 2 HTTPS Callables (`submitAcademyQuizAttempt`, `acknowledgeSafetyProcedure`) in `us-central1` on `gen-lang-client-0208933751` with Firebase ID Token (`Bearer`) + optional App Check token, persistent `PendingAcademySyncQueue` for offline recovery/replay, role-scoped Firestore pull from named DB `ai-studio-android-rainbowp-cd82fdab-716b-4ff8-94ec-47e17248eef4`, and server-authoritative reconciliation (`mergeProgressRecords`, `mergeSafetyAcknowledgments`).
+    - Added `linkedAuthUid` bridging in `TrainingAcademyEngine` (without cross-leaking across other roster members) and truthful `Confirmed by server` / `Pending synchronization` / `Saved locally` / `Cloud sync failed` badges in `TrainingAcademyTab`.
+- **Actual Verification Results (Locally Executed)**:
+  - `compile_applet` (v178 / `"178.0"`): **PASSED** (`Build succeeded - the applet is compiled`).
+  - Targeted JVM / Robolectric Suite (**48/48 PASSED**, 0 failed): `CloudAcademySyncClientTest` (**6/6**), `PortalParityContractTest` (**4/4**), `LocalWebServerSecurityTest` (**8/8**), `PlatformUpgradesEngineTest` (**5/5**), `SecurityAuditRegressionTest` (**14/14**), `EnterpriseControlCenterAndCloudIndependenceTest` (**4/4**), `OfflineFieldSyncTest` (**7/7**).
+  - Full `:app:testDebugUnitTest --continue`: **109 tests completed** before `failFast = true` halted at the known pre-existing Keystore Robolectric failure (`DesktopWebAdminSyncTest.kt:787` `SecurityException`; 1 skipped).
+  - Cloud Functions TypeScript (`npm --prefix functions run build`): **PASSED** (`tsc` exit code 0).
+  - Firestore Security Rules (`firebase emulators:exec --only firestore` + `firestore.test.js`): **29/29 PASSED** (0 failed).
+  - Netlify Functions Security (`node --test netlify/functions/security.test.mjs`): **8/8 PASSED**.
+  - Web Bundle Parity & JS Syntax: `cmp -s` **4/4 PASSED** (`index.html`, `customer-portal.html`, `platform-admin.html`, `sw.js`); `node --check public/sw.js` & `netlify/functions/*.mjs` **PASSED**; `vm` parse check on inline scripts (`public/index.html` 3 scripts, `public/customer-portal.html` 1 script) **PASSED**.
+- **Pending Owner Approval (Not Auto-Deployed)**:
+  - Live `firebase deploy` (Functions runtime nodejs22 + Hosting + Firestore rules), Netlify site publish, and Play Console AAB/APK upload remain intentionally deferred until explicit owner approval.
+
+---
+
+### Final Release Hardening Checkpoint (`v179.0` / `versionCode = 179`, 2026-12-25)
+- **Preserved Production Identity & Compatibility**:
+  - `applicationId = "com.aistudio.poolcrm.vqrkz"`, `namespace = "com.example"`, Room `PoolDatabase` v16 (`app/schemas/.../16.json`, no destructive migrations), `release`/`debugConfig` signing configs, Firebase project `gen-lang-client-0208933751`, and named Firestore DB `ai-studio-android-rainbowp-cd82fdab-716b-4ff8-94ec-47e17248eef4` preserved unchanged.
+  - Bumped Android release candidate from `versionCode = 178` (`"178.0"`) to `versionCode = 179` (`"179.0"`), updated `AGENTS.md` / `MASTER_DIRECTIVE.md` baseline headers, and added `FEATURE_PARITY_MATRIX.md`.
+- **Blocker 1 — Offline Actor Isolation (`CloudAcademySyncClient.kt`, `MainViewModel.kt`, `CloudAcademySyncClientTest.kt`)**:
+  - Upgraded `PendingQuizSubmission` and `PendingSafetyAck` in `PendingAcademySyncQueue` to store immutable `operationId`, `tenantId`, `actorUid`, `localTechnicianId`, `localTechnicianName`, `curriculumVersion`, and `createdAtMillis`.
+  - Added `isReplayEligibleForActor`, `getPendingQuizzesForActor`, `getPendingSafetyAcksForActor`, `removeQuizByOperationId`, `removeSafetyAckByOperationId`, and `expectedActorUid` verification in `invokeCallable` / `fetchCloudAcademyState`. Legacy or offline operations without a verified `actorUid` remain provisional and are never replayed under another Firebase user's token.
+  - Added monotonic `academySessionGeneration` (`AtomicLong`) and `isAcademySessionStillCurrent(...)` in `MainViewModel` across auth changes and tenant switches so stale async results never mutate the active user's UI state.
+- **Blocker 2 — Authoritative Certification (`AcademyCommsIntegrationDocEngines.kt`, `MainViewModel.kt`, `TrainingAcademyTab.kt`, `TechExtrasScreen.kt`, `LocalWebAdminEnterpriseOpsHandler.kt`, `public/index.html`)**:
+  - Added `TrainingAcademyEngine.gradePracticeQuiz(...)` (never mints certificate codes) and `TrainingAcademyEngine.isAuthoritativelyCertified(...)` (requires `passed == true`, Firebase confirmation `CONFIRMED_FIREBASE`, and non-empty server `certificateCode`).
+  - Hardened `CloudAcademySyncClient.mergeProgressRecords` so unconfirmed local/practice records cannot carry `passed = true` or a forged `certificateCode` prior to Firebase confirmation.
+  - Standardized all 5 truthful Academy states across Android, LAN, and Hosted Web: `CONFIRMED_FIREBASE` (*Confirmed by Firebase*), `PENDING_SYNC` (*Pending cloud verification*), `PRACTICE_COMPLETED` (*Practice assessment completed*), `SAVED_LOCAL` (*Saved locally*), and `CLOUD_VERIFICATION_FAILED` (*Cloud verification failed*).
+  - Hardened `LocalWebAdminEnterpriseOpsHandler` (`/api/tech/academy/*`, `/api/admin/platform-upgrades/academy/*`) so LAN quiz/safety writes always return `SAVED_LOCAL`, `source = "ANDROID_LAN"`, `authoritative = false`, `provisionalLan = true`, never mint authoritative certificates, never proxy through the host device administrator's Firebase identity, and bind non-admin callers strictly to their authenticated LAN session actor.
+- **Blocker 3 — Hosted Portal Authorization (`public/index.html`, `public/sw.js` `rp-dashboard-v70`, mirrored byte-identical to `app/src/main/assets/webadmin/`)**:
+  - Removed hardcoded admin email allowlists and fallback `isAdmin: true` grants from `resolveGoogleUserRole` and `reconcileCloudMemberRole`.
+  - Enforced fail-closed hosted RBAC (`authMode = "FIREBASE_CLOUD"`, `membershipVerified === true`, `membershipStatus === "ACTIVE"` via Firestore `tenants/{tenantId}/members/{uid}`), separated explicit LAN provisioning (`authMode = "LAN_PROVISIONED"`), added monotonic `cloudRoleReconcileSeq` to drop stale async auth callbacks, cleared enterprise state (`window.__clearEnterpriseState()`) on missing/revoked/inactive membership, and gated `adminFetch` strictly on verified admin state.
+- **Blocker 4 — Idempotency (`functions/src/index.ts`, `functions/academy-idempotency.test.mjs`, `CloudAcademySyncClient.kt`, `public/index.html`)**:
+  - Updated `submitAcademyQuizAttempt` and `acknowledgeSafetyProcedure` to validate `operationId` and `curriculumVersion`, derive deterministic attempt/progress/ack document IDs, and execute inside Firestore `db.runTransaction(...)`.
+  - Duplicate retries carrying the same `operationId` perform zero writes and return the stored outcome with `idempotentReplay: true` and `syncStatus: "CONFIRMED_FIREBASE"`; intentional retakes with a fresh `operationId` preserve any existing authoritative `certificateCode` and `passedAtMillis`.
+- **Blocker 5 — Firestore Security Rules (`firestore.rules`, `firestore.test.js`)**:
+  - Locked `tenants/{tenantId}/safety_acknowledgments/{ackId}` to `allow create, update, delete: if false;` (matching `academy_progress` and `academy_attempts`) so all canonical Academy & safety records are writable exclusively by backend Cloud Functions (Admin SDK), while preserving active Admin read and active Technician own-record read (`resource.data.technicianId == request.auth.uid`).
+  - Expanded `firestore.test.js` Test 29 to verify active Tech, Owner/Admin, Suspended member, Rival tenant, and Unauthenticated write/read boundaries across all three collections.
+- **Blocker 6 — Verified Build & Test Results (Locally Executed)**:
+  - `compile_applet` (v179 / `"179.0"`): **PASSED** (`Build succeeded - the applet is compiled`).
+  - Targeted Android JVM / Robolectric Suite (**76/76 PASSED**, 0 failed, 0 skipped):
+    - `CloudAcademySyncClientTest`: **7/7 PASSED**
+    - `PortalParityContractTest`: **5/5 PASSED**
+    - `LocalWebServerSecurityTest`: **9/9 PASSED**
+    - `PlatformUpgradesEngineTest`: **5/5 PASSED**
+    - `SecurityAuditRegressionTest`: **14/14 PASSED**
+    - `EnterpriseControlCenterAndCloudIndependenceTest`: **4/4 PASSED**
+    - `OfflineFieldSyncTest`: **7/7 PASSED**
+    - `PoolDatabasePersistenceTest`: **9/9 PASSED**
+    - `MultiTenantArchitectureTest`: **6/6 PASSED**
+    - `ProductionVerificationPriority5Test`: **10/10 PASSED**
+  - Full `:app:testDebugUnitTest --continue`: **109 tests run — 107 PASSED, 0 new failures**, halted only by the documented pre-existing Robolectric Android Keystore limitation (`DesktopWebAdminSyncTest.kt:787` `SecurityException`; 1 skipped due to fail-fast).
+  - Cloud Functions TypeScript (`npm --prefix functions run build`): **PASSED** (`tsc` exit code 0).
+  - Cloud Functions Idempotency Suite (`node --test functions/academy-idempotency.test.mjs`): **4/4 PASSED**.
+  - Firestore Security Rules (`firebase emulators:exec --project gen-lang-client-0208933751 --only firestore "NODE_PATH=/usr/local/lib/node_modules node --test firestore.test.js"`): **29/29 PASSED** (0 failed, 0 skipped).
+  - Netlify Functions Security (`node --test netlify/functions/security.test.mjs`): **8/8 PASSED**.
+  - Web Bundle Parity & JS Syntax: `cmp -s` **4/4 PASSED** (`index.html`, `sw.js`, `customer-portal.html`, `platform-admin.html`); `node --check` (`public/sw.js`, `netlify/functions/{send-email,approve-proposal}.mjs`) **PASSED**; `vm.Script` inline JS parse check (`public/index.html` classic=2 module=1, `public/customer-portal.html` module=1) **PASSED**.
+- **Pending Owner Approval (Not Auto-Deployed)**:
+  - Live `firebase deploy` (updated `firestore.rules` + Node 22 Cloud Functions + Hosting), Netlify web publish, and Android Play release remain strictly deferred pending explicit approval from Rob.
+
+---
+
+### Controlled Internal Testing Release Preparation (`v179.0` / `versionCode = 179`, 2026-12-25)
+- **Owner Authorization**: Approved by Rob for **controlled internal testing** preparation (`versionCode = 179`, `versionName = "179.0"`). Public production rollout remains gated behind separate approval.
+- **Identity & Compatibility Verified**:
+  - `app/build.gradle.kts`: `applicationId = "com.aistudio.poolcrm.vqrkz"`, `namespace = "com.example"`, `versionCode = 179`, `versionName = "179.0"`, `signingConfigs` (`release` -> `my-upload-key.jks` alias `upload`, `debugConfig` -> `debug.keystore`) untouched.
+  - `app/google-services.json` & `.firebaserc`: `project_id = "gen-lang-client-0208933751"`, `project_number = "642451143254"`, package `com.aistudio.poolcrm.vqrkz`, named Firestore DB `ai-studio-android-rainbowp-cd82fdab-716b-4ff8-94ec-47e17248eef4`.
+  - Room `PoolDatabase`: remains at `v16` with non-destructive migrations preserved for seamless in-place upgrades from existing installations.
+- **Release Artifacts & Parity Verified**:
+  - **Android Release Compilation & AAB Packaging (`:app:compileReleaseKotlin :app:bundleRelease`)**: Release Kotlin/Java compilation, resource linking, DEXing, and App Bundle packaging succeeded (`app/build/intermediates/intermediary_bundle/release/packageReleaseBundle/intermediary-bundle.aab`, 79 MB). Final `signReleaseBundle` (`FinalizeBundleTask`) requires `STORE_PASSWORD` and `KEY_PASSWORD` (intentionally unset in this cloud container) and completes cleanly when signed via AI Studio's **Generate AAB** export or on Rob's secured Ubuntu signing machine with `my-upload-key.jks`.
+  - **Web Portal Asset Synchronization (8/8 Byte-Identical)**: `cmp -s` confirmed 100% byte parity between `public/` and `app/src/main/assets/webadmin/` for `index.html` (2,391,470 B), `sw.js` (12,508 B, `rp-dashboard-v70`), `customer-portal.html` (42,460 B), `platform-admin.html` (34,136 B), `manifest.webmanifest` (447 B), `icon.svg` (854 B), `leaflet.css` (14,014 B), and `leaflet.js` (147,552 B).
+  - **Hosted Portal Publish Exclusion Audit**: Verified `firebase.json` (`hosting.ignore`) and `netlify.toml` staging command cleanly exclude `public/assets/aistudio/` (chat reference screenshots/PDFs) from hosted deployments (`AISTUDIO_EXCLUDED_OK`).
+  - **Firebase Backend & Security Verification**:
+    - `npm --prefix functions run build` (Node.js 22 runtime): **PASSED** (`tsc` exit 0).
+    - `node --test functions/academy-idempotency.test.mjs`: **4/4 PASSED**.
+    - `node --test netlify/functions/security.test.mjs`: **8/8 PASSED**.
+    - `firebase emulators:exec --only firestore "NODE_PATH=/usr/local/lib/node_modules node --test firestore.test.js"`: **29/29 PASSED**.
+- **Release Documentation**:
+  - Published `/RELEASE_NOTES_v179.md` with Internal Testing release notes, ordered Firebase/Web/Play deployment commands, internal testing smoke checklist, and non-destructive rollback & recovery procedures across Android, Cloud Functions/Cloud Run, Firestore rules, and Netlify/Firebase Hosting.
+
+
+

@@ -3738,7 +3738,7 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChang
 import {
 getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
 collection, doc, setDoc, updateDoc, deleteDoc, getDocs, getDoc, writeBatch,
-onSnapshot, serverTimestamp
+query, where, onSnapshot, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js";
 const FIRESTORE_DB_ID = "ai-studio-android-rainbowp-cd82fdab-716b-4ff8-94ec-47e17248eef4";
@@ -3793,25 +3793,89 @@ console.warn("Firebase offline fallback:", e);
 window.__cloudAcademyBridge = (() => {
   let funcs = null;
   let activeUnsubs = [];
+  const ADMIN_ROLES = new Set(["COMPANY_OWNER", "COMPANY_ADMIN", "COMPANY_MANAGER"]);
+  const ACADEMY_CURRICULUM_VERSION = "v2.0";
   function ensureFunctions() {
     if (!app) return null;
-    if (!funcs) funcs = getFunctions(app);
+    if (!funcs) funcs = getFunctions(app, "us-central1");
     return funcs;
   }
   function isSignedInReady() {
     return Boolean(auth && auth.currentUser && db);
   }
+  function newOperationId(prefix = "op") {
+    const cleanPrefix = String(prefix || "op").replace(/[^a-zA-Z0-9]/g, "").slice(0, 12) || "op";
+    const rand = (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function")
+      ? crypto.randomUUID().replace(/-/g, "").slice(0, 20)
+      : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 14)}`;
+    return `op_${cleanPrefix}_${rand}`;
+  }
   function cleanup() {
     activeUnsubs.forEach(fn => { try { fn(); } catch {} });
     activeUnsubs = [];
   }
+  async function resolveMemberRole(tenantId) {
+    try {
+      const uid = auth && auth.currentUser ? auth.currentUser.uid : "";
+      if (!uid || !db || !tenantId) {
+        return { found: false, active: false, authorized: false, isAdmin: false, role: "", status: "UNAVAILABLE", displayName: "", technicianId: uid };
+      }
+      const snap = await getDoc(doc(db, "tenants", tenantId, "members", uid));
+      if (!snap.exists()) {
+        return { found: false, active: false, authorized: false, isAdmin: false, role: "", status: "MISSING", displayName: "", technicianId: uid };
+      }
+      const data = snap.data() || {};
+      const status = String(data.status || "").toUpperCase();
+      const active = status === "ACTIVE";
+      const role = String(data.role || "").toUpperCase();
+      return {
+        found: true,
+        active,
+        authorized: active,
+        isAdmin: active && ADMIN_ROLES.has(role),
+        role,
+        status: status || "INACTIVE",
+        displayName: String(data.displayName || data.email || auth.currentUser.displayName || ""),
+        technicianId: uid
+      };
+    } catch (err) {
+      return {
+        found: false,
+        active: false,
+        authorized: false,
+        isAdmin: false,
+        role: "",
+        status: "UNAVAILABLE",
+        displayName: "",
+        technicianId: "",
+        error: String(err?.message || "Membership lookup failed")
+      };
+    }
+  }
+  async function isTenantAdminCaller(tenantId) {
+    const info = await resolveMemberRole(tenantId);
+    return Boolean(info.found && info.active && info.isAdmin);
+  }
+  function scopedCollectionRef(tenantId, subcol, isAdmin) {
+    const colRef = collection(db, "tenants", tenantId, subcol);
+    if (isAdmin) return colRef;
+    const uid = auth && auth.currentUser ? auth.currentUser.uid : "";
+    return query(colRef, where("technicianId", "==", uid));
+  }
   async function fetchState(tenantId) {
     if (!isSignedInReady() || !tenantId) throw new Error("Sign in online to load cloud Academy records.");
+    const memberInfo = await resolveMemberRole(tenantId);
+    if (!memberInfo.found || !memberInfo.active) {
+      const err = new Error("Active tenant membership is required to access cloud training records.");
+      err.syncStatus = "CLOUD_VERIFICATION_FAILED";
+      throw err;
+    }
+    const isAdmin = Boolean(memberInfo.isAdmin);
     const [progSnap, ackSnap] = await Promise.all([
-      getDocs(collection(db, "tenants", tenantId, "academy_progress")),
-      getDocs(collection(db, "tenants", tenantId, "safety_acknowledgments"))
+      getDocs(scopedCollectionRef(tenantId, "academy_progress", isAdmin)),
+      getDocs(scopedCollectionRef(tenantId, "safety_acknowledgments", isAdmin))
     ]);
-    const trainingProgress = progSnap.docs.map(d => d.data());
+    const trainingProgress = progSnap.docs.map(d => Object.assign({ syncStatus: "CONFIRMED_FIREBASE", authoritative: true }, d.data()));
     const safetyAcknowledgments = {};
     ackSnap.docs.forEach(d => {
       const data = d.data() || {};
@@ -3822,65 +3886,97 @@ window.__cloudAcademyBridge = (() => {
     });
     return {
       ok: true,
-      syncStatus: "CONFIRMED_SERVER",
+      syncStatus: "CONFIRMED_FIREBASE",
       source: "FIREBASE_CLOUD",
+      authoritative: true,
       tenantId,
       technicianId: auth.currentUser.uid,
       trainingProgress,
       safetyAcknowledgments
     };
   }
-  async function submitQuiz(tenantId, moduleId, answers) {
+  async function submitQuiz(tenantId, moduleId, answers, operationId = "") {
     const f = ensureFunctions();
     if (!f || !isSignedInReady()) throw new Error("Sign in online to submit quizzes to Firebase Cloud.");
+    const opId = String(operationId || "").trim() || newOperationId("quiz");
     const fn = httpsCallable(f, "submitAcademyQuizAttempt");
-    const res = await fn({ tenantId, moduleId, answers });
-    return Object.assign({ ok: true, syncStatus: "CONFIRMED_SERVER", source: "FIREBASE_CLOUD" }, res.data || {});
+    const res = await fn({ tenantId, moduleId, answers, operationId: opId, curriculumVersion: ACADEMY_CURRICULUM_VERSION });
+    return Object.assign(
+      { ok: true, syncStatus: "CONFIRMED_FIREBASE", source: "FIREBASE_CLOUD", authoritative: true, operationId: opId },
+      res.data || {}
+    );
   }
-  async function ackSafety(tenantId, procedureId) {
+  async function ackSafety(tenantId, procedureId, operationId = "") {
     const f = ensureFunctions();
     if (!f || !isSignedInReady()) throw new Error("Sign in online to record safety acknowledgments in Firebase Cloud.");
+    const opId = String(operationId || "").trim() || newOperationId("sack");
     const fn = httpsCallable(f, "acknowledgeSafetyProcedure");
-    const res = await fn({ tenantId, procedureId });
-    return Object.assign({ ok: true, syncStatus: "CONFIRMED_SERVER", source: "FIREBASE_CLOUD" }, res.data || {});
+    const res = await fn({ tenantId, procedureId, operationId: opId, curriculumVersion: ACADEMY_CURRICULUM_VERSION });
+    return Object.assign(
+      { ok: true, syncStatus: "CONFIRMED_FIREBASE", source: "FIREBASE_CLOUD", authoritative: true, operationId: opId },
+      res.data || {}
+    );
+  }
+  async function invokeCloudFunction(name, payload = {}) {
+    const f = ensureFunctions();
+    if (!f || !isSignedInReady()) throw new Error("Sign in online to invoke Firebase Cloud Functions.");
+    const fn = httpsCallable(f, name);
+    const res = await fn(payload);
+    return Object.assign({ ok: true, syncStatus: "CONFIRMED_FIREBASE", source: "FIREBASE_CLOUD", authoritative: true }, res.data || {});
   }
   function subscribe(tenantId, onUpdate, onError) {
     cleanup();
     if (!isSignedInReady() || !tenantId) return cleanup;
+    let cancelled = false;
     let latestProg = [];
     let latestAcks = {};
-    const emit = () => onUpdate({
-      ok: true,
-      syncStatus: "CONFIRMED_SERVER",
-      source: "FIREBASE_CLOUD",
-      tenantId,
-      technicianId: auth.currentUser ? auth.currentUser.uid : "",
-      trainingProgress: latestProg,
-      safetyAcknowledgments: latestAcks
-    });
-    try {
-      activeUnsubs.push(onSnapshot(collection(db, "tenants", tenantId, "academy_progress"), snap => {
-        latestProg = snap.docs.map(d => d.data());
-        emit();
-      }, err => { if (onError) onError(err); }));
-      activeUnsubs.push(onSnapshot(collection(db, "tenants", tenantId, "safety_acknowledgments"), snap => {
-        const next = {};
-        snap.docs.forEach(d => {
-          const data = d.data() || {};
-          const key = (data.tenantId && data.technicianId && data.procedureId)
-            ? `${data.tenantId}::${data.technicianId}::${data.procedureId}`
-            : `${data.technicianId || data.technicianName || ""}::${data.procedureId || ""}`;
-          if (data.acknowledgedAtMillis) next[key] = Number(data.acknowledgedAtMillis);
-        });
-        latestAcks = next;
-        emit();
-      }, err => { if (onError) onError(err); }));
-    } catch (e) {
-      if (onError) onError(e);
-    }
-    return cleanup;
+    const emit = () => {
+      if (cancelled) return;
+      onUpdate({
+        ok: true,
+        syncStatus: "CONFIRMED_FIREBASE",
+        source: "FIREBASE_CLOUD",
+        authoritative: true,
+        tenantId,
+        technicianId: auth.currentUser ? auth.currentUser.uid : "",
+        trainingProgress: latestProg,
+        safetyAcknowledgments: latestAcks
+      });
+    };
+    resolveMemberRole(tenantId).then(memberInfo => {
+      if (cancelled || !isSignedInReady()) return;
+      if (!memberInfo.found || !memberInfo.active) {
+        if (onError) onError(new Error("Active tenant membership required."));
+        return;
+      }
+      const isAdmin = Boolean(memberInfo.isAdmin);
+      try {
+        activeUnsubs.push(onSnapshot(scopedCollectionRef(tenantId, "academy_progress", isAdmin), snap => {
+          latestProg = snap.docs.map(d => Object.assign({ syncStatus: "CONFIRMED_FIREBASE", authoritative: true }, d.data()));
+          emit();
+        }, err => { if (onError) onError(err); }));
+        activeUnsubs.push(onSnapshot(scopedCollectionRef(tenantId, "safety_acknowledgments", isAdmin), snap => {
+          const next = {};
+          snap.docs.forEach(d => {
+            const data = d.data() || {};
+            const key = (data.tenantId && data.technicianId && data.procedureId)
+              ? `${data.tenantId}::${data.technicianId}::${data.procedureId}`
+              : `${data.technicianId || data.technicianName || ""}::${data.procedureId || ""}`;
+            if (data.acknowledgedAtMillis) next[key] = Number(data.acknowledgedAtMillis);
+          });
+          latestAcks = next;
+          emit();
+        }, err => { if (onError) onError(err); }));
+      } catch (e) {
+        if (onError) onError(e);
+      }
+    }).catch(err => { if (onError) onError(err); });
+    return () => {
+      cancelled = true;
+      cleanup();
+    };
   }
-  return { isReady: isSignedInReady, fetchState, submitQuiz, ackSafety, subscribe, cleanup };
+  return { isReady: isSignedInReady, newOperationId, resolveMemberRole, fetchState, submitQuiz, ackSafety, invokeCloudFunction, subscribe, cleanup };
 })();
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const FOUNDING_TENANT_ID = "tenant_rainbow_pools";
@@ -4357,6 +4453,10 @@ const p = localStorage.getItem(LOCAL_TOKEN_PERSIST_KEY);
 if (p && p.trim().length >= 16) return p.trim();
 } catch {}
 return "";
+}
+function getLocalApiToken() {
+const inMemory = (state && typeof state.localApiToken === "string") ? state.localApiToken.trim() : "";
+return inMemory || loadStoredLocalApiToken();
 }
 function persistLocalApiToken(token, persist = true) {
 const clean = String(token || "").trim();
@@ -8402,6 +8502,9 @@ ${bodyHtml}
             renderAll();
             if (key === "technicians") {
               refreshLoginOverlayMetadata();
+              if (typeof window.__reconcileCloudMemberRole === "function" && state.user) {
+                window.__reconcileCloudMemberRole(state.user).catch(() => {});
+              }
             }
             if (key === "invoices" || key === "customers") {
               scheduleInvoiceIntegrityCheck();
@@ -30513,6 +30616,7 @@ const WEB_LOGIN_SESSION_META_KEY = "rainbow_pools_web_session_meta_v2";
 function saveStoredSessionMeta(meta, persistDevice) {
 const payload = JSON.stringify({
 isAdmin: Boolean(meta && meta.isAdmin),
+authMode: String((meta && meta.authMode) || "").trim(),
 operatorName: String((meta && meta.operatorName) || "").trim(),
 technicianId: String((meta && meta.technicianId) || "").trim(),
 roleLabel: String((meta && meta.roleLabel) || (meta && meta.isAdmin ? "Admin / Manager" : "Field Technician")).trim(),
@@ -30724,55 +30828,50 @@ dismissAdminPortalDoorImmediate();
 document.getElementById("admin-portal-door-overlay")?.addEventListener("click", () => {
 dismissAdminPortalDoorImmediate();
 });
+/**
+ * Fail-closed display identity extractor for Google Sign-In.
+ * NEVER grants `isAdmin: true` from client heuristics or email allowlists;
+ * authoritative hosted admin access MUST be confirmed by Firestore `tenants/{tenantId}/members/{uid}`.
+ */
 function resolveGoogleUserRole(user) {
 const email = String(user?.email || "").trim().toLowerCase();
 const displayName = String(user?.displayName || "").trim();
-const ownerEmails = new Set(
-[
-state.stripeConfig?.companyEmail,
-state.phoneSenderEmail,
-"robert.offenbacker@gmail.com"
-].map(e => String(e || "").trim().toLowerCase()).filter(Boolean)
-);
 const activeTechs = (state.technicians || []).filter(t => t && t.isActive !== false);
 const matchedByEmail = email ? activeTechs.find(t => String(t.email || "").trim().toLowerCase() === email) : null;
-if (matchedByEmail) {
-const isAdm = isAdminOrManagerTech(matchedByEmail) || ownerEmails.has(email);
+const matchedByName = !matchedByEmail && displayName
+  ? findMatchingTechnicianForLogin(activeTechs, normalizeOperatorKey(displayName))
+  : null;
+const matched = matchedByEmail || matchedByName;
 return {
-isAdmin: isAdm,
-operatorName: matchedByEmail.name || displayName || email || (isAdm ? "Admin" : "Field Technician"),
-technicianId: matchedByEmail.id || "",
-roleLabel: isAdm ? (String(matchedByEmail.role || "").toLowerCase().includes("manager") ? "Manager" : "Admin / Manager") : "Field Technician"
-};
-}
-if (email && ownerEmails.has(email)) {
-return { isAdmin: true, operatorName: displayName || email, technicianId: "", roleLabel: "Admin / Manager" };
-}
-const matchedByName = displayName ? findMatchingTechnicianForLogin(activeTechs, normalizeOperatorKey(displayName)) : null;
-if (matchedByName && !isAdminOrManagerTech(matchedByName)) {
-return {
-isAdmin: false,
-operatorName: matchedByName.name,
-technicianId: matchedByName.id || "",
-roleLabel: "Field Technician"
-};
-}
-return {
-isAdmin: true,
-operatorName: displayName || email || "Rainbow Pools Admin",
-technicianId: "",
-roleLabel: "Admin / Manager"
+  isAdmin: false,
+  authMode: "FIREBASE_CLOUD",
+  membershipStatus: "PENDING_VERIFICATION",
+  operatorName: (matched && matched.name) || displayName || email || "Field Technician",
+  technicianId: (matched && matched.id) || String(user?.uid || "").trim(),
+  roleLabel: "Verifying Membership..."
 };
 }
 function unlockWebLoginOverlay(operatorLabel, persistDevice = false, showPortalDoor = false, isAdmin = false, extraMeta = {}) {
-const resolvedIsAdmin = Boolean(isAdmin);
+const isExplicitLanMode = Boolean(
+  (state.localServer || isPrivateLanHostname() || isLocalPhoneOrigin()) &&
+  getLocalApiToken() &&
+  extraMeta.authMode !== "FIREBASE_CLOUD"
+);
+// In hosted mode, admin elevation is ONLY permitted when explicitly backed by verified ACTIVE Firestore membership.
+const resolvedIsAdmin = isExplicitLanMode
+  ? Boolean(isAdmin)
+  : Boolean(isAdmin && extraMeta.membershipVerified === true && extraMeta.membershipStatus === "ACTIVE");
 const resolvedOperator = String(operatorLabel || extraMeta.operatorName || (resolvedIsAdmin ? "Master Admin" : "Field Technician")).trim();
 const resolvedRole = String(extraMeta.roleLabel || (resolvedIsAdmin ? "Admin / Manager" : "Field Technician")).trim();
 state.session = {
 unlocked: true,
 isAdmin: resolvedIsAdmin,
+authMode: extraMeta.authMode || (isExplicitLanMode ? "LAN_PROVISIONED" : "FIREBASE_CLOUD"),
+membershipStatus: extraMeta.membershipStatus || (isExplicitLanMode ? "LAN_PROVISIONED" : "PENDING_VERIFICATION"),
+membershipVerified: Boolean(extraMeta.membershipVerified),
 operatorName: resolvedOperator,
 technicianId: String(extraMeta.technicianId || "").trim(),
+firebaseUid: String(extraMeta.firebaseUid || (auth && auth.currentUser ? auth.currentUser.uid : "")).trim(),
 roleLabel: resolvedRole
 };
 saveStoredSessionMeta(state.session, persistDevice);
@@ -31129,21 +31228,27 @@ let localServerUnreachable = false;
 let localServerHttpError = "";
 if (shouldTryLocalServerAuth) {
 let authTimer = 0;
+let authRes = null;
+let authData = null;
 try {
 const payload = pinVal.startsWith("rp_")
 ? { token: pinVal }
 : { operator: opVal, pin: pinVal };
 const authCtrl = new AbortController();
 authTimer = setTimeout(() => authCtrl.abort(), 6000);
-const authRes = await fetch("./api/auth/token", {
+authRes = await fetch("./api/auth/token", {
 method: "POST",
 headers: { "Content-Type": "application/json" },
 body: JSON.stringify(payload),
 signal: authCtrl.signal
 });
 clearTimeout(authTimer);
-const authData = await authRes.json().catch(() => null);
-if (authRes.ok && authData && authData.ok && authData.token) {
+authData = await authRes.json().catch(() => null);
+} catch {
+if (authTimer) clearTimeout(authTimer);
+localServerUnreachable = true;
+}
+if (authRes && authRes.ok && authData && authData.ok && authData.token) {
 state.localServer = true;
 state.phoneConnected = true;
 const isAdm = Boolean(authData.isAdmin);
@@ -31157,6 +31262,7 @@ persist,
 true,
 isAdm,
 {
+authMode: "LAN_PROVISIONED",
 technicianId: authData.technicianId || "",
 roleLabel: authData.role || (isAdm ? "Admin / Manager" : "Field Technician")
 }
@@ -31183,12 +31289,8 @@ errBox.classList.add("visible");
 }
 return;
 }
-if (!authRes.ok) {
+if (authRes && !authRes.ok) {
 localServerHttpError = `Phone server returned HTTP ${authRes.status}${(authData && authData.error) ? `: ${authData.error}` : ""}`;
-}
-} catch {
-if (authTimer) clearTimeout(authTimer);
-localServerUnreachable = true;
 }
 }
 const result = await verifyPortalCredentials(opVal, pinVal);
@@ -31231,13 +31333,17 @@ return;
 try {
 const cred = await signInWithPopup(auth, new GoogleAuthProvider());
 const roleInfo = resolveGoogleUserRole(cred?.user);
+// Always unlock initially with isAdmin=false until authoritative Firestore membership is verified.
 unlockWebLoginOverlay(
 roleInfo.operatorName,
 Boolean(document.getElementById("login-remember-check")?.checked),
 true,
-roleInfo.isAdmin,
-roleInfo
+false,
+Object.assign({ firebaseUid: cred?.user?.uid || "", authMode: "FIREBASE_CLOUD", membershipVerified: false }, roleInfo)
 );
+if (typeof window.__reconcileCloudMemberRole === "function" && cred?.user) {
+  await window.__reconcileCloudMemberRole(cred.user);
+}
 } catch (err) {
 if (errBox) {
 errBox.textContent = formatFirebaseAuthError(err);
@@ -32257,7 +32363,82 @@ state.authResolved = true;
 updateCountsAndHeader();
 }
 }, 2500);
+let cloudRoleReconcileSeq = 0;
+async function reconcileCloudMemberRole(user) {
+const seq = ++cloudRoleReconcileSeq;
+// Explicitly provisioned LAN-only sessions stay separate from hosted Firebase RBAC.
+const isExplicitLanMode = Boolean(state.localServer && getLocalApiToken());
+if (isExplicitLanMode) return;
+if (!user || !window.__cloudAcademyBridge || typeof window.__cloudAcademyBridge.resolveMemberRole !== "function") {
+  if (state.session && state.session.unlocked) {
+    state.session.isAdmin = false;
+    state.session.authMode = "FIREBASE_CLOUD";
+    state.session.membershipStatus = "UNAVAILABLE";
+    state.session.membershipVerified = false;
+    state.session.roleLabel = "Membership Unavailable";
+    saveStoredSessionMeta(state.session, false);
+    if (typeof window.__clearEnterpriseState === "function") window.__clearEnterpriseState();
+    applyPortalRoleAccess();
+    if (state.activeTab && !FIELD_TECH_ALLOWED_TABS.has(state.activeTab)) window.switchTab("routes");
+    renderAll(true);
+  }
+  return;
+}
+const tId = (typeof TenantWorkspaceManager !== "undefined" && TenantWorkspaceManager.activeTenantId)
+  ? TenantWorkspaceManager.activeTenantId
+  : "tenant_rainbow_pools";
+const memberInfo = await window.__cloudAcademyBridge.resolveMemberRole(tId);
+// Discard stale async results if account or tenant switched while membership lookup was in flight.
+if (seq !== cloudRoleReconcileSeq) return;
+if (!auth || !auth.currentUser || auth.currentUser.uid !== user.uid) return;
+const roleInfo = resolveGoogleUserRole(user);
+if (memberInfo && memberInfo.found && memberInfo.active) {
+  const activeIsAdm = Boolean(memberInfo.isAdmin);
+  const nextOperator = memberInfo.displayName || roleInfo.operatorName || user.displayName || user.email || (activeIsAdm ? "Admin" : "Field Technician");
+  const nextRoleLabel = activeIsAdm
+    ? (memberInfo.role === "COMPANY_MANAGER" ? "Manager" : "Admin / Manager")
+    : "Field Technician";
+  if (state.session && state.session.unlocked) {
+    state.session.isAdmin = activeIsAdm;
+    state.session.authMode = "FIREBASE_CLOUD";
+    state.session.membershipStatus = "ACTIVE";
+    state.session.membershipVerified = true;
+    state.session.operatorName = nextOperator;
+    state.session.technicianId = roleInfo.technicianId || user.uid;
+    state.session.firebaseUid = user.uid;
+    state.session.roleLabel = nextRoleLabel;
+    saveStoredSessionMeta(state.session, false);
+    applyPortalRoleAccess();
+    if (!activeIsAdm && state.activeTab && !FIELD_TECH_ALLOWED_TABS.has(state.activeTab)) {
+      window.switchTab("routes");
+    }
+    renderAll(true);
+  }
+} else if (state.session && state.session.unlocked) {
+  // FAIL CLOSED: missing, inactive, revoked, or unavailable Firestore membership NEVER grants admin privileges.
+  const deniedStatus = (memberInfo && memberInfo.status) || "MISSING";
+  state.session.isAdmin = false;
+  state.session.authMode = "FIREBASE_CLOUD";
+  state.session.membershipStatus = deniedStatus;
+  state.session.membershipVerified = false;
+  state.session.operatorName = roleInfo.operatorName || user.displayName || user.email || "Restricted User";
+  state.session.technicianId = user.uid;
+  state.session.firebaseUid = user.uid;
+  state.session.roleLabel = deniedStatus === "UNAVAILABLE"
+    ? "Membership Unavailable (Restricted)"
+    : "Restricted — No Active Membership";
+  saveStoredSessionMeta(state.session, false);
+  if (typeof window.__clearEnterpriseState === "function") window.__clearEnterpriseState();
+  applyPortalRoleAccess();
+  if (state.activeTab && !FIELD_TECH_ALLOWED_TABS.has(state.activeTab)) {
+    window.switchTab("routes");
+  }
+  renderAll(true);
+}
+}
+window.__reconcileCloudMemberRole = reconcileCloudMemberRole;
 onAuthStateChanged(auth, async user => {
+cloudRoleReconcileSeq++;
 state.authResolved = true;
 state.user = user || null;
 if (user) {
@@ -32266,10 +32447,21 @@ await flushQueuedCloudDeletes(user);
 attachCloudListeners(user);
 if (!state.session.unlocked) {
 const roleInfo = resolveGoogleUserRole(user);
-unlockWebLoginOverlay(roleInfo.operatorName, false, false, roleInfo.isAdmin, roleInfo);
+unlockWebLoginOverlay(roleInfo.operatorName, false, false, false, Object.assign({ firebaseUid: user.uid, authMode: "FIREBASE_CLOUD", membershipVerified: false }, roleInfo));
+}
+await reconcileCloudMemberRole(user);
+if (typeof window.__refreshTechAcademyOnAuth === "function" && !state.localServer) {
+  window.__refreshTechAcademyOnAuth(true).catch(() => {});
 }
 } else {
 detachCloudListeners();
+if (!state.localServer && state.session) {
+  state.session.isAdmin = false;
+  state.session.membershipStatus = "SIGNED_OUT";
+  state.session.membershipVerified = false;
+  if (typeof window.__clearEnterpriseState === "function") window.__clearEnterpriseState();
+  applyPortalRoleAccess();
+}
 }
 renderAll();
 refreshLoginOverlayMetadata();
@@ -35787,22 +35979,50 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 
         function activeTechId() {
           const s = state.session || {};
-          return String(s.technicianId || s.techId || (state.user && state.user.uid) || "").trim();
+          const uid = state.user && state.user.uid ? String(state.user.uid).trim() : "";
+          if (!isLocalPhoneConnected() && uid) return uid;
+          return String(s.technicianId || s.techId || uid || "").trim();
+        }
+
+        function activeFirebaseUid() {
+          return String((state.user && state.user.uid) || (state.session && state.session.firebaseUid) || "").trim();
         }
 
         function activeTenantId() {
-          return String(state.tenantId || (entState.techAcademyState && entState.techAcademyState.tenantId) || (entState.overview && entState.overview.tenantId) || "").trim();
+          return String(
+            (typeof TenantWorkspaceManager !== "undefined" && TenantWorkspaceManager.activeTenantId) ||
+            state.activeTenantId ||
+            state.tenantId ||
+            (entState.techAcademyState && entState.techAcademyState.tenantId) ||
+            (entState.overview && entState.overview.tenantId) ||
+            "tenant_rainbow_pools"
+          ).trim();
         }
 
-        function matchesAcademyTechnician(record, techName, techId = "", tenantId = "") {
+        function isFirebaseConfirmedSyncStatus(status) {
+          const key = String(status || "").toUpperCase();
+          return key === "CONFIRMED_FIREBASE" || key === "CONFIRMED_SERVER";
+        }
+
+        function isAuthoritativelyCertifiedProgress(record) {
+          if (!record) return false;
+          return Boolean(record.passed) &&
+            isFirebaseConfirmedSyncStatus(record.syncStatus) &&
+            Boolean(String(record.certificateCode || "").trim());
+        }
+
+        function matchesAcademyTechnician(record, techName, techId = "", tenantId = "", altTechId = "") {
           if (!record) return false;
           const wantTenant = String(tenantId || "").trim();
           const recTenant = String(record.tenantId || "").trim();
           if (wantTenant && recTenant && recTenant !== wantTenant) return false;
           const wantId = String(techId || "").trim();
+          const altId = String(altTechId || "").trim();
           const recId = String(record.technicianId || "").trim();
-          if (wantId && recId) return recId === wantId;
-          if (recId && !wantId) return false;
+          if (recId && (wantId || altId)) {
+            return (wantId && recId === wantId) || (altId && recId === altId);
+          }
+          if (recId && !wantId && !altId) return false;
           return String(record.technicianName || "").trim().toLowerCase() === String(techName || "").trim().toLowerCase();
         }
 
@@ -35815,23 +36035,27 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
           return `${String(techName || "").trim()}::${p}`;
         }
 
-        function getSafetyAckTimestamp(safetyAcks, procedureId, techName, techId = "", tenantId = "") {
+        function getSafetyAckTimestamp(safetyAcks, procedureId, techName, techId = "", tenantId = "", altTechId = "") {
           if (!safetyAcks || typeof safetyAcks !== "object") return 0;
           const p = String(procedureId || "").trim();
           const id = String(techId || "").trim();
+          const altId = String(altTechId || "").trim();
           const tn = String(tenantId || "").trim();
           if (tn && id && safetyAcks[`${tn}::${id}::${p}`]) return Number(safetyAcks[`${tn}::${id}::${p}`]);
+          if (tn && altId && safetyAcks[`${tn}::${altId}::${p}`]) return Number(safetyAcks[`${tn}::${altId}::${p}`]);
           if (id && safetyAcks[`${id}::${p}`]) return Number(safetyAcks[`${id}::${p}`]);
+          if (altId && safetyAcks[`${altId}::${p}`]) return Number(safetyAcks[`${altId}::${p}`]);
           const legacy = safetyAcks[`${String(techName || "").trim()}::${p}`];
           return legacy ? Number(legacy) : 0;
         }
 
         function syncStatusMeta(status) {
           const key = String(status || "UNAVAILABLE").toUpperCase();
-          if (key === "CONFIRMED_SERVER" || key === "SYNCED") return { cls: "good", label: "Confirmed by server" };
-          if (key === "PENDING_SYNC" || key === "PENDING") return { cls: "warn", label: "Pending synchronization" };
+          if (key === "CONFIRMED_FIREBASE" || key === "CONFIRMED_SERVER" || key === "SYNCED") return { cls: "good", label: "Confirmed by Firebase" };
+          if (key === "PENDING_SYNC" || key === "PENDING") return { cls: "warn", label: "Pending cloud verification" };
+          if (key === "PRACTICE_COMPLETED") return { cls: "info", label: "Practice assessment completed" };
           if (key === "SAVED_LOCAL" || key === "LOCAL") return { cls: "info", label: "Saved locally" };
-          if (key === "FAILED" || key === "ERROR") return { cls: "bad", label: "Failed" };
+          if (key === "CLOUD_VERIFICATION_FAILED" || key === "FAILED" || key === "ERROR") return { cls: "bad", label: "Cloud verification failed" };
           if (key === "DEMO_MODE" || key === "DEMO") return { cls: "warn", label: "Demonstration mode" };
           return { cls: "warn", label: "Unavailable" };
         }
@@ -35841,14 +36065,14 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
           return `<span class="ent-pill ${meta.cls}" data-sync-status="${esc(String(status || "UNAVAILABLE").toUpperCase())}">${esc(customLabel || meta.label)}</span>`;
         }
 
-        function calculateTechnicianXp(techName, progressList, safetyAcks, modulesList, safetyList, techId = "", tenantId = "") {
+        function calculateTechnicianXp(techName, progressList, safetyAcks, modulesList, safetyList, techId = "", tenantId = "", altTechId = "") {
           const passedIds = new Set(
             (progressList || [])
-              .filter(p => matchesAcademyTechnician(p, techName, techId, tenantId) && p.passed)
+              .filter(p => matchesAcademyTechnician(p, techName, techId, tenantId, altTechId) && isAuthoritativelyCertifiedProgress(p))
               .map(p => p.moduleId)
           );
           const moduleXp = (modulesList || []).filter(m => passedIds.has(m.id)).reduce((s, m) => s + Number(m.xpPoints || 100), 0);
-          const safetyXp = (safetyList || []).filter(sp => getSafetyAckTimestamp(safetyAcks, sp.id, techName, techId, tenantId) > 0).length * 40;
+          const safetyXp = (safetyList || []).filter(sp => getSafetyAckTimestamp(safetyAcks, sp.id, techName, techId, tenantId, altTechId) > 0).length * 40;
           return moduleXp + safetyXp;
         }
 
@@ -36131,7 +36355,7 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
               systemHealth: {
                 overallSeverity: "HEALTHY",
                 appVersionName: "Web Cloud",
-                appVersionCode: 171,
+                appVersionCode: 179,
                 roomDbSizeKb: Math.max(128, Math.round((JSON.stringify(custs).length + JSON.stringify(invs).length + JSON.stringify(reps).length) / 1024)),
                 totalRoomRecords: custs.length + invs.length + wos.length + reps.length + chems.length,
                 heapUsedMb: 42,
@@ -36163,7 +36387,7 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
               aiUsage: { todayCalls: 0, dailyCallLimit: st.aiPolicy.dailyCallLimit, monthCalls: 0, monthEstimatedSpendUsd: 0, monthlySpendLimitUsd: st.aiPolicy.monthlySpendLimitUsd, monthInputTokens: 0, monthOutputTokens: 0, actualTokenTrackedCalls: 0, todayInputTokens: 0, todayOutputTokens: 0, totalPiiRedactions: 0, photoPrivacyGuardrailCount: 0, fallbackCount: 0, failureCount: 0 },
               featureFlags: Object.assign({}, st.featureFlags, { enabledCount: st.featureFlags.items.filter(f => f.enabled).length }),
               securityPosture: { securityScorePercent: state.user ? 94 : 84, firebaseSignedIn: Boolean(state.user), biometricLockEnabled: true, hasCustomMasterPin: true, lanSslEnabled: location.protocol === "https:", lanTokenProtected: true, recommendations: state.user ? ["Rotate LAN token quarterly when pairing new shop tablets."] : ["Sign in with Google to enable real-time multi-device cloud backup."] },
-              tenantGovernance: { companyName: (state.stripeConfig && state.stripeConfig.companyName) || "Rainbow Pools", tenantId: state.activeTenantId || "tenant_rainbow_pools", subscriptionTier: "COMMERCIAL_ENTERPRISE", subscriptionStatus: "ACTIVE", activeCustomers: activeCusts.length, maxCustomers: 10000, activeTechnicians: techs.filter(t => t.isActive !== false).length, maxTechnicians: 100, authorizedWorkspaceCount: 1 },
+              tenantGovernance: { companyName: (state.stripeConfig && state.stripeConfig.companyName) || "Rainbow Pools", tenantId: activeTenantId(), subscriptionTier: "COMMERCIAL_ENTERPRISE", subscriptionStatus: "ACTIVE", activeCustomers: activeCusts.length, maxCustomers: 10000, activeTechnicians: techs.filter(t => t.isActive !== false).length, maxTechnicians: 100, authorizedWorkspaceCount: 1 },
               cloudDependencies: [
                 { component: "Tenant Data & Sync", currentState: "Firestore + IndexedDB", targetState: "Firebase Multi-Tenant", status: "Cloud Live", worksWhenAndroidOffline: true },
                 { component: "Enterprise Suite & Academy", currentState: "Cloud/Browser Store + LAN", targetState: "Dual-Mode Sync", status: "Upgraded", worksWhenAndroidOffline: true },
@@ -36234,7 +36458,12 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
               inspections: st.inspections,
               correctiveActions: st.correctiveActions,
               operatorCertifications: st.operatorCertifications,
-              trainingProgress: st.trainingProgress,
+              trainingProgress: (entState.techAcademyState && Array.isArray(entState.techAcademyState.trainingProgress) && entState.techAcademyState.trainingProgress.length)
+                ? entState.techAcademyState.trainingProgress
+                : st.trainingProgress,
+              safetyAcknowledgments: (entState.techAcademyState && entState.techAcademyState.safetyAcknowledgments && typeof entState.techAcademyState.safetyAcknowledgments === "object")
+                ? entState.techAcademyState.safetyAcknowledgments
+                : (st.safetyAcknowledgments || {}),
               commMessages: st.commMessages,
               appointmentRequests: st.appointmentRequests,
               commConsents: st.commConsents,
@@ -36391,10 +36620,20 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
             return { ok: false, syncStatus: "UNAVAILABLE", error: "Unavailable — connect to the Android server to create a real compliance repair work order." };
           }
           if (path === "/api/admin/platform-upgrades/academy/submit-quiz" || path === "/api/tech/academy/submit-quiz") {
-            return { ok: false, syncStatus: "UNAVAILABLE", error: "Unavailable — quizzes must be graded and certified by the server. Connect to the Android server to submit." };
+            const bridge = window.__cloudAcademyBridge;
+            const tId = activeTenantId();
+            if (bridge && typeof bridge.isReady === "function" && bridge.isReady() && tId) {
+              return bridge.submitQuiz(tId, body.moduleId, body.answers || {}, body.operationId || "");
+            }
+            return { ok: false, syncStatus: "UNAVAILABLE", error: "Unavailable — quizzes must be graded and certified by Firebase. Sign in online or connect to the Android server to submit." };
           }
           if (path === "/api/admin/platform-upgrades/academy/ack-safety" || path === "/api/tech/academy/ack-safety") {
-            return { ok: false, syncStatus: "UNAVAILABLE", error: "Unavailable — connect to the Android server to record a verified safety acknowledgment." };
+            const bridge = window.__cloudAcademyBridge;
+            const tId = activeTenantId();
+            if (bridge && typeof bridge.isReady === "function" && bridge.isReady() && tId) {
+              return bridge.ackSafety(tId, body.procedureId, body.operationId || "");
+            }
+            return { ok: false, syncStatus: "UNAVAILABLE", error: "Unavailable — sign in online or connect to the Android server to record a verified safety acknowledgment." };
           }
           if (path === "/api/admin/platform-upgrades/comms/log-message") {
             const cust = (state.customers || []).find(c => c.id === body.customerId);
@@ -36482,6 +36721,11 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
         }
 
         async function adminFetch(path, options = {}) {
+          if (String(path || "").startsWith("/api/admin/") && !isWebAdminSession()) {
+            const err = new Error("Forbidden — active Admin or Manager authorization required.");
+            err.syncStatus = "CLOUD_VERIFICATION_FAILED";
+            throw err;
+          }
           if (!isLocalPhoneConnected()) {
             const fallback = await handleLocalAdminApi(path, options.body || {}, Boolean(options.raw));
             if (fallback && fallback.ok === false) {
@@ -36521,10 +36765,12 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
               return bridge.fetchState(tId);
             }
             if (path === "/api/tech/academy/submit-quiz") {
-              return bridge.submitQuiz(tId, body.moduleId, body.answers || {});
+              const opId = body.operationId || (typeof bridge.newOperationId === "function" ? bridge.newOperationId("quiz") : "");
+              return bridge.submitQuiz(tId, body.moduleId, body.answers || {}, opId);
             }
             if (path === "/api/tech/academy/ack-safety") {
-              return bridge.ackSafety(tId, body.procedureId);
+              const opId = body.operationId || (typeof bridge.newOperationId === "function" ? bridge.newOperationId("sack") : "");
+              return bridge.ackSafety(tId, body.procedureId, opId);
             }
             const err = new Error("Unavailable — storm checklists require an active Android LAN server connection.");
             err.syncStatus = "UNAVAILABLE";
@@ -36545,10 +36791,11 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
           const data = await res.json().catch(() => ({}));
           if (!res.ok || data.ok === false) {
             const err = new Error(data.error || `Training request failed (${res.status})`);
-            err.syncStatus = data.syncStatus || "FAILED";
+            err.syncStatus = data.syncStatus || "CLOUD_VERIFICATION_FAILED";
             throw err;
           }
-          return Object.assign({ syncStatus: "CONFIRMED_SERVER", source: "ANDROID_LAN" }, data);
+          // LAN responses are explicitly local/provisional unless backed by Firebase Cloud Functions.
+          return Object.assign({ syncStatus: "SAVED_LOCAL", source: "ANDROID_LAN", authoritative: false }, data);
         }
 
         async function refreshTechAcademyState(force = false) {
@@ -36568,23 +36815,26 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
           try {
             const data = await techAcademyFetch("/api/tech/academy/state");
             entState.techAcademyState = data;
-            entState.techAcademySyncStatus = data.syncStatus || "CONFIRMED_SERVER";
+            entState.techAcademySyncStatus = data.syncStatus || (canCloud ? "CONFIRMED_FIREBASE" : "SAVED_LOCAL");
             entState.techAcademyLoadedAt = Date.now();
             if (canCloud && typeof bridge.subscribe === "function") {
               bridge.subscribe(tId, liveData => {
                 entState.techAcademyState = liveData;
-                entState.techAcademySyncStatus = "CONFIRMED_SERVER";
+                entState.techAcademySyncStatus = "CONFIRMED_FIREBASE";
                 if (state.activeTab === "extras") renderTechExtrasTab();
+                if (state.activeTab === "platformsuite") renderPlatformSuiteTab();
               }, () => {});
             }
           } catch (err) {
-            entState.techAcademySyncStatus = err.syncStatus || "FAILED";
+            entState.techAcademySyncStatus = err.syncStatus || "CLOUD_VERIFICATION_FAILED";
             entState.techAcademyError = err.message || "Unable to reach training backend.";
           } finally {
             entState.techAcademyLoading = false;
             if (state.activeTab === "extras") renderTechExtrasTab();
+            if (state.activeTab === "platformsuite") renderPlatformSuiteTab();
           }
         }
+        window.__refreshTechAcademyOnAuth = force => refreshTechAcademyState(force);
 
         function updateEnterpriseBadgesAndNotifs() {
           const ov = entState.overview;
@@ -37760,7 +38010,10 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
                 <div style="margin-top:8px;"><button type="button" class="btn btn-xs btn-primary" data-acad-ack="${esc(s.id)}">Acknowledge Procedure</button></div>
               </div>`).join("")}</div>` : ""}
               ${sub === "progress" ? `<div class="card"><div class="ent-table-wrap"><table class="ent-table"><thead><tr><th>Technician</th><th>Module</th><th>Best Score</th><th>Status</th><th>Sync</th><th>Certificate</th></tr></thead><tbody>
-                ${progress.map(p => `<tr><td><strong>${esc(p.technicianName)}</strong>${p.technicianId ? `<div class="ent-item-meta">ID: <code>${esc(p.technicianId)}</code></div>` : ""}</td><td>${esc(p.moduleId)}</td><td>${Number(p.bestQuizScorePercent || 0)}%</td><td>${sevPill(p.passed ? "PASSED" : "PENDING", p.passed ? "Certified" : "In Progress")}</td><td>${syncStatusBadge(p.syncStatus || (entState.overview ? "CONFIRMED_SERVER" : "SAVED_LOCAL"))}</td><td><code>${esc(p.certificateCode || "—")}</code></td></tr>`).join("") || `<tr><td colspan="6">No quiz completions recorded yet.</td></tr>`}
+                ${progress.map(p => {
+                  const certOk = isAuthoritativelyCertifiedProgress(p);
+                  return `<tr><td><strong>${esc(p.technicianName)}</strong>${p.technicianId ? `<div class="ent-item-meta">ID: <code>${esc(p.technicianId)}</code></div>` : ""}</td><td>${esc(p.moduleId)}</td><td>${Number(p.bestQuizScorePercent || 0)}%</td><td>${sevPill(certOk ? "PASSED" : "PENDING", certOk ? "Certified" : "Practice / Provisional")}</td><td>${syncStatusBadge(p.syncStatus || "SAVED_LOCAL")}</td><td><code>${esc(certOk ? p.certificateCode : "—")}</code></td></tr>`;
+                }).join("") || `<tr><td colspan="6">No quiz completions recorded yet.</td></tr>`}
               </tbody></table></div></div>` : ""}
             `;
           } else if (entState.suiteSubtab === "comms") {
@@ -38054,25 +38307,42 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
           }));
           root.querySelectorAll("[data-acad-quiz-form]").forEach(form => form.addEventListener("submit", async e => {
             e.preventDefault();
+            const submitBtn = form.querySelector("button[type='submit']");
+            if (submitBtn && submitBtn.disabled) return;
+            if (submitBtn) submitBtn.disabled = true;
             const moduleId = form.getAttribute("data-acad-quiz-form");
             const answers = {};
             const fd = new FormData(form);
             for (const [k, v] of fd.entries()) {
               if (k.startsWith("q_")) answers[k.slice(2)] = Number(v);
             }
+            const opId = window.__cloudAcademyBridge && typeof window.__cloudAcademyBridge.newOperationId === "function"
+              ? window.__cloudAcademyBridge.newOperationId("quiz")
+              : `op_quiz_${Date.now()}`;
             try {
-              const r = await techAcademyFetch("/api/tech/academy/submit-quiz", { method: "POST", body: { moduleId, answers } });
-              toast(r.passed ? `Confirmed by server — Passed ${r.scorePercent}%! Certificate: ${r.certificateCode}` : `Scored ${r.scorePercent}% — ${r.passThresholdPercent || 80}% needed to certify.`, !r.passed);
+              const r = await techAcademyFetch("/api/tech/academy/submit-quiz", { method: "POST", body: { moduleId, answers, operationId: opId } });
+              const isFirebaseAuth = r.authoritative !== false && isFirebaseConfirmedSyncStatus(r.syncStatus);
+              if (isFirebaseAuth) {
+                toast(r.passed ? `Confirmed by Firebase — Passed ${r.scorePercent}%! Certificate: ${r.certificateCode}` : `Confirmed by Firebase — Scored ${r.scorePercent}% (${r.passThresholdPercent || 80}% needed to certify).`, !r.passed);
+              } else {
+                toast(r.message || `Practice score ${r.scorePercent}% saved locally on LAN (provisional — sign in with Firebase for authoritative certification).`, !r.practicePassed);
+              }
               entState.activeQuizModuleId = "";
               await Promise.all([refreshOverview(true), refreshTechAcademyState(true)]);
-            } catch (err) { toast(err.message, true); }
+            } catch (err) { toast(err.message, true); } finally { if (submitBtn) submitBtn.disabled = false; }
           }));
           root.querySelectorAll("[data-acad-ack]").forEach(b => b.addEventListener("click", async () => {
+            if (b.disabled) return;
+            b.disabled = true;
+            const opId = window.__cloudAcademyBridge && typeof window.__cloudAcademyBridge.newOperationId === "function"
+              ? window.__cloudAcademyBridge.newOperationId("sack")
+              : `op_sack_${Date.now()}`;
             try {
-              await techAcademyFetch("/api/tech/academy/ack-safety", { method: "POST", body: { procedureId: b.getAttribute("data-acad-ack") } });
-              toast("Safety procedure acknowledgment confirmed by server.");
+              const r = await techAcademyFetch("/api/tech/academy/ack-safety", { method: "POST", body: { procedureId: b.getAttribute("data-acad-ack"), operationId: opId } });
+              const isFirebaseAuth = r.authoritative !== false && isFirebaseConfirmedSyncStatus(r.syncStatus);
+              toast(isFirebaseAuth ? "Safety procedure acknowledgment confirmed by Firebase." : (r.message || "Safety acknowledgment saved locally on LAN (provisional)."));
               await Promise.all([refreshOverview(true), refreshTechAcademyState(true)]);
-            } catch (err) { toast(err.message, true); }
+            } catch (err) { toast(err.message, true); } finally { b.disabled = false; }
           }));
           root.querySelector("#btn-comms-toggle-msg")?.addEventListener("click", () => { entState.showNewMsgForm = !entState.showNewMsgForm; renderPlatformSuiteTab(); });
           root.querySelector("#btn-comms-toggle-appt")?.addEventListener("click", () => { entState.showNewApptForm = !entState.showNewApptForm; renderPlatformSuiteTab(); });
@@ -38401,14 +38671,15 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
             : ((ov.platformUpgrades && Array.isArray(ov.platformUpgrades.documents)) ? ov.platformUpgrades.documents : st.documents);
           const techDocs = allDocs.filter(d => d.category === "SAFETY_DATA_SHEET" || d.category === "EMPLOYEE_DOCUMENT" || (isWebAdminSession() && d.category === "WARRANTY"));
 
-          const passedIds = new Set(progress.filter(p => matchesAcademyTechnician(p, techName, techId, tenantId) && p.passed).map(p => p.moduleId));
+          const selfUid = activeFirebaseUid();
+          const passedIds = new Set(progress.filter(p => matchesAcademyTechnician(p, techName, techId, tenantId, selfUid) && isAuthoritativelyCertifiedProgress(p)).map(p => p.moduleId));
           const readinessPct = modules.length ? Math.round((passedIds.size / modules.length) * 100) : 100;
           const coreCount = modules.filter(m => !String(m.track || "").toLowerCase().includes("advanced")).length;
           const advCount = modules.length - coreCount;
-          const xp = calculateTechnicianXp(techName, progress, safetyAcks, modules, safety, techId, tenantId);
+          const xp = calculateTechnicianXp(techName, progress, safetyAcks, modules, safety, techId, tenantId, selfUid);
           const tier = computeCareerTier(xp);
           const tierPct = Math.min(100, Math.round((xp / Math.max(1, tier.nextXp)) * 100));
-          const safetyAckCount = safety.filter(s => getSafetyAckTimestamp(safetyAcks, s.id, techName, techId, tenantId) > 0).length;
+          const safetyAckCount = safety.filter(s => getSafetyAckTimestamp(safetyAcks, s.id, techName, techId, tenantId, selfUid) > 0).length;
           const truckChecked = loadTruckCheckedSet(techName);
           const truckPct = Math.round((truckChecked.size / TRUCK_PREFLIGHT_ITEMS.length) * 100);
           const eodChecked = p3LoadEodSet(techName);
@@ -38834,7 +39105,8 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
                 <div class="ent-card-grid">${filteredMods.map(m => {
                   const quizQs = Array.isArray(m.quiz) ? m.quiz : ((ov.trainingQuizQuestions && ov.trainingQuizQuestions[m.id]) || []);
                   const passed = passedIds.has(m.id);
-                  const prog = progress.find(p => p.moduleId === m.id && matchesAcademyTechnician(p, techName, techId, tenantId));
+                  const prog = progress.find(p => p.moduleId === m.id && matchesAcademyTechnician(p, techName, techId, tenantId, selfUid));
+                  const progCertified = isAuthoritativelyCertifiedProgress(prog);
                   const isOpen = entState.activeQuizModuleId === m.id;
                   const isAdv = String(m.track || "").toLowerCase().includes("advanced");
                   const passPct = Number(m.passThresholdPercent || 80);
@@ -38843,7 +39115,7 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
                     <div class="ent-item-title">${esc(m.title)} ${passed ? sevPill("PASSED", "Certified") : sevPill(isAdv ? "WARNING" : "INFO", isAdv ? `Advanced • ${passPct}%` : `${m.durationMinutes || 20} min`)}</div>
                     <div class="ent-item-meta"><strong>${esc(m.track || "Core Foundation")}</strong> &bull; ${esc(m.category)} &bull; ${quizQs.length} Qs &bull; Pass ${passPct}% &bull; <strong>+${xpVal} XP</strong>${prog ? ` &bull; Best: <strong>${Number(prog.bestQuizScorePercent || 0)}%</strong>` : ""}<br/>${esc(m.summary || "")}</div>
                     <ul style="margin:4px 0 0 18px;padding:0;font-size:12px;color:var(--slate-700);line-height:1.5;">${(m.keyLessons || []).map(l => `<li>${esc(l)}</li>`).join("")}</ul>
-                    ${prog ? `<div class="ent-item-meta" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">${prog.certificateCode ? `<span style="color:#059669;font-weight:700;">Certificate: <code>${esc(prog.certificateCode)}</code></span>` : ""} ${syncStatusBadge(prog.syncStatus || academySyncStatus)}</div>` : ""}
+                    ${prog ? `<div class="ent-item-meta" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">${progCertified ? `<span style="color:#059669;font-weight:700;">Certificate: <code>${esc(prog.certificateCode)}</code></span>` : ""} ${syncStatusBadge(prog.syncStatus || academySyncStatus)}</div>` : ""}
                     <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
                       ${quizQs.length ? `<button type="button" class="btn btn-xs btn-primary" data-ex-open-quiz="${esc(m.id)}">${isOpen ? "Hide Quiz" : (passed ? "Retake Quiz" : (isAdv ? "Start Advanced Exam" : "Take Certification Quiz"))}</button>` : ""}
                       ${m.videoUrl ? `<a class="btn btn-xs btn-cyan" href="${esc(m.videoUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">&#9654; Watch Video (${esc(m.videoChannel || "YouTube")})</a>` : ""}
@@ -38919,9 +39191,9 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
                   </div>
                 </div>` : ""}
               ${sub === "safety" ? `<div class="ent-card-grid">${safety.map(s => {
-                const ackTs = getSafetyAckTimestamp(safetyAcks, s.id, techName, techId, tenantId);
+                const ackTs = getSafetyAckTimestamp(safetyAcks, s.id, techName, techId, tenantId, selfUid);
                 return `<div class="ent-item-card">
-                  <div class="ent-item-title">${esc(s.title)} ${ackTs ? syncStatusBadge(academySyncStatus, "Acknowledged") : sevPill("WARNING", "Ack Required")}</div>
+                  <div class="ent-item-title">${esc(s.title)} ${ackTs ? syncStatusBadge(academySyncStatus, isFirebaseConfirmedSyncStatus(academySyncStatus) ? "Confirmed by Firebase" : "Saved locally") : sevPill("WARNING", "Ack Required")}</div>
                   <div class="ent-item-meta"><strong>Hazard:</strong> ${esc(s.hazardClass)}<br/><strong>Required PPE:</strong> ${esc(s.requiredPpe)}</div>
                   <ul style="margin:4px 0 0 18px;padding:0;font-size:12px;color:var(--slate-700);">${(s.handlingSteps || []).map(h => `<li>${esc(h)}</li>`).join("")}</ul>
                   <div class="ent-item-meta"><strong>Emergency:</strong> ${esc(s.emergencyResponse)}</div>
@@ -38929,10 +39201,11 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
                 </div>`;
               }).join("")}</div>` : ""}
               ${sub === "certs" ? `<div class="card"><div class="ent-table-wrap"><table class="ent-table"><thead><tr><th>Module</th><th>Best Score</th><th>Status</th><th>Sync</th><th>Certificate Code</th></tr></thead><tbody>
-                ${progress.filter(p => matchesAcademyTechnician(p, techName, techId, tenantId)).map(p => {
+                ${progress.filter(p => matchesAcademyTechnician(p, techName, techId, tenantId, selfUid)).map(p => {
                   const mod = modules.find(m => m.id === p.moduleId);
-                  return `<tr><td><strong>${esc(mod ? mod.title : p.moduleId)}</strong></td><td>${Number(p.bestQuizScorePercent || 0)}%</td><td>${sevPill(p.passed ? "PASSED" : "PENDING", p.passed ? "Certified" : "In Progress")}</td><td>${syncStatusBadge(p.syncStatus || academySyncStatus)}</td><td><code>${esc(p.certificateCode || "—")}</code></td></tr>`;
-                }).join("") || `<tr><td colspan="5">Complete any Core (80%) or Advanced (85%) exam to earn your server-verified certificate &amp; XP.</td></tr>`}
+                  const certOk = isAuthoritativelyCertifiedProgress(p);
+                  return `<tr><td><strong>${esc(mod ? mod.title : p.moduleId)}</strong></td><td>${Number(p.bestQuizScorePercent || 0)}%</td><td>${sevPill(certOk ? "PASSED" : "PENDING", certOk ? "Certified" : "Practice / Provisional")}</td><td>${syncStatusBadge(p.syncStatus || academySyncStatus)}</td><td><code>${esc(certOk ? p.certificateCode : "—")}</code></td></tr>`;
+                }).join("") || `<tr><td colspan="5">Complete any Core (80%) or Advanced (85%) exam while signed in with Firebase to earn an authoritative certificate &amp; XP.</td></tr>`}
               </tbody></table></div></div>` : ""}
             `;
           } else {
@@ -39283,28 +39556,45 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
           }));
           root.querySelectorAll("[data-ex-quiz-form]").forEach(form => form.addEventListener("submit", async e => {
             e.preventDefault();
+            const submitBtn = form.querySelector("button[type='submit']");
+            if (submitBtn && submitBtn.disabled) return;
+            if (submitBtn) submitBtn.disabled = true;
             const moduleId = form.getAttribute("data-ex-quiz-form");
             const mod = modules.find(m => m.id === moduleId);
             const needPct = Number((mod && mod.passThresholdPercent) || 80);
             const answers = {};
             const fd = new FormData(form);
             for (const [k, v] of fd.entries()) { if (k.startsWith("q_")) answers[k.slice(2)] = Number(v); }
+            const opId = window.__cloudAcademyBridge && typeof window.__cloudAcademyBridge.newOperationId === "function"
+              ? window.__cloudAcademyBridge.newOperationId("quiz")
+              : `op_quiz_${Date.now()}`;
             try {
-              const r = await techAcademyFetch("/api/tech/academy/submit-quiz", { method: "POST", body: { moduleId, answers } });
-              toast(r.passed ? `Confirmed by server — Passed ${r.scorePercent}%! Certificate: ${r.certificateCode}` : `Scored ${r.scorePercent}% — ${r.passThresholdPercent || needPct}% needed to certify.`, !r.passed);
+              const r = await techAcademyFetch("/api/tech/academy/submit-quiz", { method: "POST", body: { moduleId, answers, operationId: opId } });
+              const isFirebaseAuth = r.authoritative !== false && isFirebaseConfirmedSyncStatus(r.syncStatus);
+              if (isFirebaseAuth) {
+                toast(r.passed ? `Confirmed by Firebase — Passed ${r.scorePercent}%! Certificate: ${r.certificateCode}` : `Confirmed by Firebase — Scored ${r.scorePercent}% (${r.passThresholdPercent || needPct}% needed to certify).`, !r.passed);
+              } else {
+                toast(r.message || `Practice score ${r.scorePercent}% saved locally on LAN (provisional — sign in with Firebase for authoritative certification).`, !r.practicePassed);
+              }
               entState.activeQuizModuleId = "";
               await refreshTechAcademyState(true);
               if (entState.overview) await refreshOverview(true);
               renderTechExtrasTab();
-            } catch (err) { toast(err.message, true); }
+            } catch (err) { toast(err.message, true); } finally { if (submitBtn) submitBtn.disabled = false; }
           }));
           root.querySelectorAll("[data-ex-ack]").forEach(b => b.addEventListener("click", async () => {
+            if (b.disabled) return;
+            b.disabled = true;
+            const opId = window.__cloudAcademyBridge && typeof window.__cloudAcademyBridge.newOperationId === "function"
+              ? window.__cloudAcademyBridge.newOperationId("sack")
+              : `op_sack_${Date.now()}`;
             try {
-              await techAcademyFetch("/api/tech/academy/ack-safety", { method: "POST", body: { procedureId: b.getAttribute("data-ex-ack") } });
-              toast("Safety procedure acknowledgment confirmed by server (+40 XP)!");
+              const r = await techAcademyFetch("/api/tech/academy/ack-safety", { method: "POST", body: { procedureId: b.getAttribute("data-ex-ack"), operationId: opId } });
+              const isFirebaseAuth = r.authoritative !== false && isFirebaseConfirmedSyncStatus(r.syncStatus);
+              toast(isFirebaseAuth ? "Safety procedure acknowledgment confirmed by Firebase (+40 XP)!" : (r.message || "Safety acknowledgment saved locally on LAN (provisional)."));
               await refreshTechAcademyState(true);
               renderTechExtrasTab();
-            } catch (err) { toast(err.message, true); }
+            } catch (err) { toast(err.message, true); } finally { b.disabled = false; }
           }));
 
           // Safety & Sync events
@@ -39388,6 +39678,10 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 
         async function refreshOverview(force = false) {
           if (!isLocalPhoneConnected()) {
+            const bridge = window.__cloudAcademyBridge;
+            if (bridge && typeof bridge.isReady === "function" && bridge.isReady() && activeTenantId()) {
+              await refreshTechAcademyState(force);
+            }
             if (state.activeTab === "enterprise") renderEnterpriseControlTab();
             if (state.activeTab === "platformsuite") renderPlatformSuiteTab();
             if (state.activeTab === "extras") renderTechExtrasTab();

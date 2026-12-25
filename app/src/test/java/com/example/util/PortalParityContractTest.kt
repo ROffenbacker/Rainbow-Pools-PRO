@@ -116,4 +116,39 @@ class PortalParityContractTest {
             clearCalls >= 2
         )
     }
+
+    @Test
+    fun hosted_portal_enforces_fail_closed_rbac_and_authoritative_academy_contract() {
+        val html = projectFile("app/src/main/assets/webadmin/index.html").readText()
+
+        // 1. Hosted mode must NEVER grant admin privileges via client email allowlist or fallback
+        val resolveFnRegex = Regex("""function resolveGoogleUserRole\([\s\S]*?\n\}""")
+        val resolveFn = resolveFnRegex.find(html)?.value ?: error("resolveGoogleUserRole not found in portal HTML")
+        assertTrue(
+            "resolveGoogleUserRole must not hardcode isAdmin: true in client JS",
+            !resolveFn.contains("isAdmin: true") && !resolveFn.contains("robert.offenbacker")
+        )
+
+        // 2. Fail-closed cloud membership verification & monotonic reconciliation sequence must be present
+        val requiredHardeningMarkers = listOf(
+            "function getLocalApiToken()",
+            "authMode: \"LAN_PROVISIONED\"",
+            "let cloudRoleReconcileSeq = 0;",
+            "state.session.membershipVerified = false;",
+            "state.session.membershipVerified = true;",
+            "state.session.authMode = \"FIREBASE_CLOUD\";",
+            "\"LAN_PROVISIONED\"",
+            "function isAuthoritativelyCertifiedProgress(",
+            "CONFIRMED_FIREBASE",
+            "PRACTICE_COMPLETED",
+            "CLOUD_VERIFICATION_FAILED",
+            "Confirmed by Firebase",
+            "Pending cloud verification",
+            "Practice assessment completed",
+            "Cloud verification failed",
+            "operationId"
+        )
+        val missing = requiredHardeningMarkers.filterNot { html.contains(it) }
+        assertTrue("Missing v179 hosted RBAC / Academy hardening markers in portal HTML: $missing", missing.isEmpty())
+    }
 }

@@ -1,6 +1,6 @@
 # RAINBOW POOLS CRM — MASTER DIRECTIVE
 ## Project Elevate 2027 | Enterprise engineering, security and product maturation
-**Baseline: version 165.0 (versionCode 165) | 20 December 2026**
+**Baseline: version 179.0 (versionCode 179) | 25 December 2026 (hardened from v165.0 / v178.0)**
 
 ### 1. Mission
 Act as the principal engineering team for Rainbow Pools CRM: Android/Kotlin, local Wi-Fi web administration, hosted operations portal, customer portal, Firebase, Room, dispatch, messaging, AI and white-label SaaS. Mature the actual working product into a premium, reliable platform for small and medium residential and commercial pool companies. Preserve the existing product, not replace it. Prioritize security, data integrity and daily dispatch, then polish the user experience. Read root AGENTS.md and this directive in full before editing. Use PROJECT_ELEVATE.md as the existing implementation log; append verified status instead of treating prior claims as proof.

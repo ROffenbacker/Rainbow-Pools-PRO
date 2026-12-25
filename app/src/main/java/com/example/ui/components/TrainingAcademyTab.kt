@@ -78,6 +78,7 @@ fun TrainingAcademyTab(
     initialSubTab: String = "MODULES",
     currentTechnicianId: String = "",
     tenantId: String = "",
+    linkedFirebaseUid: String = "",
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -104,14 +105,17 @@ fun TrainingAcademyTab(
         }
     }
 
-    val techReadiness = remember(currentTechnicianName, currentTechnicianId, tenantId, progressList) {
-        TrainingAcademyEngine.calculateTechnicianReadinessPercent(currentTechnicianName, progressList, currentTechnicianId, tenantId)
+    val techReadiness = remember(currentTechnicianName, currentTechnicianId, tenantId, linkedFirebaseUid, progressList) {
+        TrainingAcademyEngine.calculateTechnicianReadinessPercent(currentTechnicianName, progressList, currentTechnicianId, tenantId, linkedFirebaseUid)
     }
-    val passedCount = remember(currentTechnicianName, currentTechnicianId, tenantId, progressList) {
-        progressList.count { TrainingAcademyEngine.matchesTechnician(it, currentTechnicianName, currentTechnicianId, tenantId) && it.passed }
+    val passedCount = remember(currentTechnicianName, currentTechnicianId, tenantId, linkedFirebaseUid, progressList) {
+        progressList.count {
+            TrainingAcademyEngine.matchesTechnician(it, currentTechnicianName, currentTechnicianId, tenantId, linkedFirebaseUid) &&
+                TrainingAcademyEngine.isAuthoritativelyCertified(it)
+        }
     }
-    val techXp = remember(currentTechnicianName, currentTechnicianId, tenantId, progressList, safetyAcknowledgments) {
-        TrainingAcademyEngine.calculateTechnicianXp(currentTechnicianName, progressList, safetyAcknowledgments, currentTechnicianId, tenantId)
+    val techXp = remember(currentTechnicianName, currentTechnicianId, tenantId, linkedFirebaseUid, progressList, safetyAcknowledgments) {
+        TrainingAcademyEngine.calculateTechnicianXp(currentTechnicianName, progressList, safetyAcknowledgments, currentTechnicianId, tenantId, linkedFirebaseUid)
     }
     val careerTier = remember(techXp) { TrainingAcademyEngine.computeCareerTier(techXp) }
     val tierProgress = remember(careerTier) {
@@ -255,18 +259,19 @@ fun TrainingAcademyTab(
 
                 filteredModules.forEach { module ->
                     val existing = progressList.find {
-                        TrainingAcademyEngine.matchesTechnician(it, currentTechnicianName, currentTechnicianId, tenantId) && it.moduleId == module.id
+                        TrainingAcademyEngine.matchesTechnician(it, currentTechnicianName, currentTechnicianId, tenantId, linkedFirebaseUid) && it.moduleId == module.id
                     }
                     val expanded = activeModuleId == module.id
                     val isAdvanced = module.track.contains("Advanced", ignoreCase = true)
-                    val accentColor = if (existing?.passed == true) AcademyGreen else if (isAdvanced) AcademyIndigo else AcademyBlue
+                    val isCertified = existing != null && TrainingAcademyEngine.isAuthoritativelyCertified(existing)
+                    val accentColor = if (isCertified) AcademyGreen else if (isAdvanced) AcademyIndigo else AcademyBlue
                     val selectedAnswers = remember(module.id) { mutableStateMapOf<String, Int>() }
                     var lastResult by remember(module.id) { mutableStateOf<QuizGradingResult?>(null) }
 
                     Card(
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.2.dp, accentColor.copy(alpha = if (existing?.passed == true || isAdvanced) 0.55f else 0.25f)),
+                        border = BorderStroke(1.2.dp, accentColor.copy(alpha = if (isCertified || isAdvanced) 0.55f else 0.25f)),
                         modifier = Modifier.fillMaxWidth().testTag("academy_module_${module.id}")
                     ) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -289,14 +294,41 @@ fun TrainingAcademyTab(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                if (existing?.passed == true) {
+                                if (isCertified && existing != null) {
                                     Surface(shape = RoundedCornerShape(8.dp), color = AcademyGreen.copy(alpha = 0.14f)) {
                                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)) {
-                                            Icon(Icons.Default.Verified, contentDescription = null, tint = AcademyGreen, modifier = Modifier.size(13.dp))
+                                            Icon(Icons.Default.Verified, contentDescription = "Confirmed by Firebase", tint = AcademyGreen, modifier = Modifier.size(13.dp))
                                             Spacer(modifier = Modifier.width(3.dp))
                                             Text("${existing.bestQuizScorePercent}%", color = AcademyGreen, fontWeight = FontWeight.Black, fontSize = 11.sp)
                                         }
                                     }
+                                }
+                            }
+                            if (existing != null) {
+                                val (syncLabel, syncColor) = when (existing.syncStatus) {
+                                    com.example.util.CloudAcademySyncClient.SYNC_STATUS_CONFIRMED_FIREBASE,
+                                    com.example.util.CloudAcademySyncClient.LEGACY_CONFIRMED_SERVER ->
+                                        "Confirmed by Firebase" to AcademyGreen
+                                    com.example.util.CloudAcademySyncClient.SYNC_STATUS_PENDING_CLOUD ->
+                                        "Pending cloud verification" to AcademyBlue
+                                    com.example.util.CloudAcademySyncClient.SYNC_STATUS_PRACTICE_COMPLETED ->
+                                        "Practice assessment completed" to AcademyAmber
+                                    com.example.util.CloudAcademySyncClient.SYNC_STATUS_CLOUD_FAILED,
+                                    "FAILED" ->
+                                        "Cloud verification failed" to Color(0xFFDC2626)
+                                    else -> "Saved locally" to AcademyAmber
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = syncColor.copy(alpha = 0.12f)
+                                ) {
+                                    Text(
+                                        text = syncLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = syncColor,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
                                 }
                             }
                             Text(module.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -323,7 +355,7 @@ fun TrainingAcademyTab(
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             ) {
                                 Text(
-                                    text = if (expanded) "Hide Lesson & Assessment" else if (existing?.passed == true) "Review & Retake (${existing.certificateCode})" else if (isAdvanced) "Open Study Guide & Advanced Exam" else "Open Lesson & Take Quiz",
+                                    text = if (expanded) "Hide Lesson & Assessment" else if (isCertified && existing != null) "Review & Retake (${existing.certificateCode})" else if (isAdvanced) "Open Study Guide & Advanced Exam" else "Open Lesson & Take Quiz",
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -387,19 +419,34 @@ fun TrainingAcademyTab(
                                 }
 
                                 lastResult?.let { res ->
-                                    val c = if (res.passed) AcademyGreen else AcademyAmber
+                                    val bannerColor = when {
+                                        isCertified -> AcademyGreen
+                                        existing?.syncStatus == com.example.util.CloudAcademySyncClient.SYNC_STATUS_CLOUD_FAILED ||
+                                            existing?.syncStatus == "FAILED" -> Color(0xFFDC2626)
+                                        res.passed && linkedFirebaseUid.isNotBlank() -> AcademyBlue
+                                        else -> AcademyAmber
+                                    }
+                                    val bannerText = when {
+                                        isCertified && existing != null ->
+                                            "Confirmed by Firebase (${existing.bestQuizScorePercent}%) • +${module.xpPoints} XP • Cert #${existing.certificateCode}"
+                                        existing?.syncStatus == com.example.util.CloudAcademySyncClient.SYNC_STATUS_CLOUD_FAILED ||
+                                            existing?.syncStatus == "FAILED" ->
+                                            "Practice score: ${res.scorePercent}% (${res.correctCount}/${res.totalQuestions}) — Cloud verification failed. Check tenant membership and retry."
+                                        res.passed && linkedFirebaseUid.isNotBlank() ->
+                                            "Practice score: ${res.scorePercent}% (${res.correctCount}/${res.totalQuestions}) — Pending cloud verification by Firebase for authoritative certificate."
+                                        res.passed ->
+                                            "Practice assessment completed (${res.scorePercent}% — ${res.correctCount}/${res.totalQuestions}). Sign in with Firebase to earn an authoritative certificate."
+                                        else ->
+                                            "Practice score: ${res.scorePercent}% (${res.correctCount}/${res.totalQuestions}). Review explanations above and retake to reach ${module.passThresholdPercent}%."
+                                    }
                                     Surface(
                                         shape = RoundedCornerShape(10.dp),
-                                        color = c.copy(alpha = 0.12f),
+                                        color = bannerColor.copy(alpha = 0.12f),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Text(
-                                            text = if (res.passed) {
-                                                "CERTIFIED (${res.scorePercent}% — ${res.correctCount}/${res.totalQuestions}) • +${module.xpPoints} XP • Cert #${res.certificateCode}"
-                                            } else {
-                                                "Score: ${res.scorePercent}% (${res.correctCount}/${res.totalQuestions}). Review explanations above and retake to reach ${module.passThresholdPercent}%."
-                                            },
-                                            color = c,
+                                            text = bannerText,
+                                            color = bannerColor,
                                             fontWeight = FontWeight.Bold,
                                             style = MaterialTheme.typography.bodySmall,
                                             modifier = Modifier.padding(10.dp)
@@ -564,7 +611,14 @@ fun TrainingAcademyTab(
 
             "SAFETY" -> {
                 TrainingAcademyEngine.CHEMICAL_SAFETY_PROCEDURES.forEach { proc ->
-                    val acknowledged = TrainingAcademyEngine.hasSafetyAck(safetyAcknowledgments, proc.id, currentTechnicianName, currentTechnicianId, tenantId)
+                    val acknowledged = TrainingAcademyEngine.hasSafetyAck(
+                        safetyAcknowledgments,
+                        proc.id,
+                        currentTechnicianName,
+                        currentTechnicianId,
+                        tenantId,
+                        linkedFirebaseUid
+                    )
                     Card(
                         shape = RoundedCornerShape(14.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -615,10 +669,19 @@ fun TrainingAcademyTab(
                         .distinctBy { (id, name) -> id.ifBlank { name.lowercase() } }
                 }
                 roster.forEach { (tId, name) ->
-                    val pct = TrainingAcademyEngine.calculateTechnicianReadinessPercent(name, progressList, tId, tenantId)
-                    val xp = TrainingAcademyEngine.calculateTechnicianXp(name, progressList, safetyAcknowledgments, tId, tenantId)
+                    val rosterUid = if (
+                        (tId.isNotBlank() && tId == currentTechnicianId) ||
+                        (tId.isBlank() && name.equals(currentTechnicianName, ignoreCase = true))
+                    ) {
+                        linkedFirebaseUid
+                    } else ""
+                    val pct = TrainingAcademyEngine.calculateTechnicianReadinessPercent(name, progressList, tId, tenantId, rosterUid)
+                    val xp = TrainingAcademyEngine.calculateTechnicianXp(name, progressList, safetyAcknowledgments, tId, tenantId, rosterUid)
                     val tier = TrainingAcademyEngine.computeCareerTier(xp)
-                    val earned = progressList.filter { TrainingAcademyEngine.matchesTechnician(it, name, tId, tenantId) && it.passed }
+                    val earned = progressList.filter {
+                        TrainingAcademyEngine.matchesTechnician(it, name, tId, tenantId, rosterUid) &&
+                            TrainingAcademyEngine.isAuthoritativelyCertified(it)
+                    }
                     Card(
                         shape = RoundedCornerShape(14.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

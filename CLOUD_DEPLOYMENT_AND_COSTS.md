@@ -48,7 +48,7 @@ Rainbow Pools CRM operates across three synchronized planes so that **Web Admini
 ### Prerequisites
 - **Google Cloud / Firebase Project** upgraded to the **Blaze (Pay-as-you-go)** plan (required for Cloud Functions Gen 2, Cloud Scheduler, and outbound Twilio/Email HTTPS relays; Spark free quotas still apply every month before billing starts).
 - **Named Firestore Database**: `ai-studio-android-rainbowp-cd82fdab-716b-4ff8-94ec-47e17248eef4` (configured in `firebase.json` and `functions/src/index.ts`).
-- **Node.js 20+** and **Firebase CLI (`firebase-tools`)** authenticated with Owner/Editor permissions on the target Firebase project.
+- **Node.js 22+** and **Firebase CLI (`firebase-tools`)** authenticated with Owner/Editor permissions on the target Firebase project.
 
 ### Server-Side Environment Variables (Cloud Functions)
 Configure notification relay credentials strictly on the server via Firebase Functions Secrets / environment variables (never in client code, Firestore, or `public/`):
