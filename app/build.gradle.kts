@@ -18,8 +18,8 @@ android {
     applicationId = "com.aistudio.poolcrm.vqrkz"
     minSdk = 24
     targetSdk = 36
-    versionCode = 183
-    versionName = "183.0"
+    versionCode = 188
+    versionName = "188.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     val envProps = Properties().apply {

@@ -38734,18 +38734,78 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
         function p3WriteJson(key, val) {
           try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
         }
+        function p3SlugPart(raw) {
+          return String(raw || "").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "");
+        }
+        function p3TechKeyCandidates(techName) {
+          const tn = p3SlugPart(activeTenantId() || "no_tenant") || "no_tenant";
+          const s = state.session || {};
+          const rawIds = [
+            activeTechId(),
+            s.technicianId,
+            s.techId,
+            activeFirebaseUid(),
+            techName,
+            s.operatorName
+          ];
+          const seen = new Set();
+          const out = [];
+          rawIds.forEach(r => {
+            const slug = p3SlugPart(r);
+            if (!slug) return;
+            const k = `${tn}__${slug}`;
+            if (!seen.has(k)) { seen.add(k); out.push(k); }
+          });
+          if (!out.length) out.push(`${tn}__tech`);
+          return out;
+        }
         function p3TechKey(techName) {
-          const tn = String(activeTenantId() || "no_tenant").toLowerCase().replace(/[^a-z0-9_-]+/g, "_");
-          const id = String(activeTechId() || techName || "tech").toLowerCase().replace(/[^a-z0-9_-]+/g, "_");
-          return `${tn}__${id}`;
+          const tn = p3SlugPart(activeTenantId() || "no_tenant") || "no_tenant";
+          const s = state.session || {};
+          const stableId = p3SlugPart(s.firebaseUid || activeFirebaseUid() || s.technicianId || s.techId || activeTechId() || techName || "tech") || "tech";
+          return `${tn}__${stableId}`;
         }
         function p3ScopedPartsKey() {
-          const tn = String(activeTenantId() || "no_tenant").toLowerCase().replace(/[^a-z0-9_-]+/g, "_");
+          const tn = p3SlugPart(activeTenantId() || "no_tenant") || "no_tenant";
           return `${P3_PARTS_REQ_KEY}__${tn}`;
         }
         function p3LoadShift(techName) {
           const all = p3ReadJson(P3_SHIFT_STORE_KEY, {});
-          return all[p3TechKey(techName)] || { active: null, history: [] };
+          const canonical = p3TechKey(techName);
+          const candidates = p3TechKeyCandidates(techName);
+          if (!candidates.includes(canonical)) candidates.unshift(canonical);
+          let bestActive = null;
+          const histById = new Map();
+          let migrated = false;
+          candidates.forEach(k => {
+            const rec = all[k];
+            if (!rec || typeof rec !== "object") return;
+            if (rec.active && Number(rec.active.clockInMs) > 0) {
+              if (!bestActive || Number(rec.active.clockInMs) > Number(bestActive.clockInMs)) {
+                bestActive = rec.active;
+                if (k !== canonical) migrated = true;
+              }
+            }
+            if (Array.isArray(rec.history)) {
+              rec.history.forEach(sh => {
+                if (!sh || !Number(sh.clockInMs)) return;
+                const shId = String(sh.id || `sh_${sh.clockInMs}_${sh.clockOutMs || 0}`);
+                if (!histById.has(shId)) {
+                  histById.set(shId, sh);
+                  if (k !== canonical) migrated = true;
+                }
+              });
+            }
+          });
+          const mergedHistory = Array.from(histById.values())
+            .sort((a, b) => Number(b.clockInMs || 0) - Number(a.clockInMs || 0))
+            .slice(0, 14);
+          const result = { active: bestActive, history: mergedHistory };
+          if (migrated && (bestActive || mergedHistory.length > 0)) {
+            all[canonical] = result;
+            p3WriteJson(P3_SHIFT_STORE_KEY, all);
+          }
+          return result;
         }
         function p3SaveShift(techName, data) {
           const all = p3ReadJson(P3_SHIFT_STORE_KEY, {});
@@ -38754,8 +38814,13 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
         }
         function p3LoadEodSet(techName) {
           const all = p3ReadJson(P3_EOD_STORE_KEY, {});
-          const k = `${p3TechKey(techName)}::${getTodayIso()}`;
-          return new Set(Array.isArray(all[k]) ? all[k] : []);
+          const day = getTodayIso();
+          const merged = new Set();
+          p3TechKeyCandidates(techName).forEach(tk => {
+            const arr = all[`${tk}::${day}`];
+            if (Array.isArray(arr)) arr.forEach(v => merged.add(v));
+          });
+          return merged;
         }
         function p3SaveEodSet(techName, setObj) {
           const all = p3ReadJson(P3_EOD_STORE_KEY, {});
@@ -38765,8 +38830,18 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
         }
         function p3LoadNotes(techName) {
           const all = p3ReadJson(P3_NOTES_STORE_KEY, {});
-          const list = all[p3TechKey(techName)];
-          return Array.isArray(list) ? list : [];
+          const seen = new Set();
+          const out = [];
+          p3TechKeyCandidates(techName).forEach(tk => {
+            const list = all[tk];
+            if (!Array.isArray(list)) return;
+            list.forEach(n => {
+              if (!n) return;
+              const nid = String(n.id || `${n.createdAt || ""}_${n.title || ""}`);
+              if (!seen.has(nid)) { seen.add(nid); out.push(n); }
+            });
+          });
+          return out.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
         }
         function p3SaveNotes(techName, list) {
           const all = p3ReadJson(P3_NOTES_STORE_KEY, {});
@@ -39543,7 +39618,14 @@ const safeSrcDoc = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 
           // Shift clock events
           root.querySelector("#btn-p3-clock-in")?.addEventListener("click", () => {
-            shiftData.active = { clockInMs: Date.now(), breakStartMs: 0, breakAccumMs: 0 };
+            shiftData.active = {
+              clockInMs: Date.now(),
+              breakStartMs: 0,
+              breakAccumMs: 0,
+              techName: String(techName || ""),
+              techId: String(activeTechId() || ""),
+              firebaseUid: String(activeFirebaseUid() || "")
+            };
             p3SaveShift(techName, shiftData);
             toast("Shift started! Have a safe route.");
             renderTechExtrasTab();

@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -61,11 +63,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -287,6 +291,7 @@ fun DailyRouteMapCard(
     fillMaxHeight: Boolean = false
 ) {
     val context = LocalContext.current
+    val isDark = com.example.ui.theme.LocalIsDarkTheme.current
     val scope = rememberCoroutineScope()
     val startLatLng = remember(startLat, startLon) {
         val safeLat = startLat.takeIf { it.isFinite() && it != 0.0 } ?: DEPOT_LAT_LNG.latitude
@@ -611,136 +616,192 @@ fun DailyRouteMapCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(if (fillMaxHeight) 14.dp else 18.dp),
+        shape = RoundedCornerShape(if (fillMaxHeight) 16.dp else 18.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
-        shadowElevation = 3.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+        shadowElevation = if (isDark) 0.dp else 2.dp,
         modifier = modifier
             .fillMaxWidth()
             .testTag("daily_route_map_card")
     ) {
         Column(modifier = if (fillMaxHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
-            // Map Header Controls Bar
-            Row(
+            // Map Header Controls Bar (2-tier clean layout so titles never clip on 360dp phones)
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFFF0F7FC))
-                    .padding(horizontal = if (fillMaxHeight) 10.dp else 12.dp, vertical = if (fillMaxHeight) 5.dp else 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.30f else 0.42f))
             ) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 4.dp, top = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(if (fillMaxHeight) 28.dp else 32.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Map,
-                                contentDescription = "Route Map",
-                                tint = Color.White,
-                                modifier = Modifier.size(if (fillMaxHeight) 16.dp else 18.dp)
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Map,
+                                    contentDescription = "Route Map",
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = when {
+                                    showAllActiveStops -> "All Active Routes Map"
+                                    !schedulingTitle.isNullOrBlank() -> schedulingTitle
+                                    else -> "$selectedDay Route Map"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val subtitleText = when {
+                                activeStops.isEmpty() && showAllActiveStops && displayedStops.isNotEmpty() ->
+                                    "No $selectedDay stops • Showing all ${displayedStops.size} active pools"
+                                displayedStops.isEmpty() && allActiveMarkers.isEmpty() -> "No stops scheduled"
+                                !showAllActiveStops && allActiveMarkers.size > validStopCoords.size ->
+                                    "${displayedStops.size} day stops • ${allActiveMarkers.size} active pools • $mapModeSubtitle"
+                                else -> "${displayedStops.size} stop markers • $mapModeSubtitle"
+                            }
+                            Text(
+                                text = subtitleText,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
-                        Text(
-                            text = when {
-                                showAllActiveStops -> "All Active Routes Map"
-                                !schedulingTitle.isNullOrBlank() -> schedulingTitle
-                                else -> "$selectedDay Route Map"
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(0.dp)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                if (useFallbackVectorMap) {
+                                    fallbackFocusLatLng = null
+                                    fallbackResetSignal += 1
+                                } else {
+                                    fitCameraToStops(cameraPositionState, mapWidthPx, mapHeightPx)
+                                }
                             },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF0B2562),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        val subtitleText = when {
-                            activeStops.isEmpty() && showAllActiveStops && displayedStops.isNotEmpty() ->
-                                "No $selectedDay stops • Showing all ${displayedStops.size} active pools"
-                            displayedStops.isEmpty() && allActiveMarkers.isEmpty() -> "No stops scheduled"
-                            !showAllActiveStops && allActiveMarkers.size > validStopCoords.size ->
-                                "${displayedStops.size} day stops • ${allActiveMarkers.size} active pools • $mapModeSubtitle"
-                            else -> "${displayedStops.size} stop markers • $mapModeSubtitle"
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ZoomOutMap,
+                                contentDescription = "Fit All Stops",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
-                        Text(
-                            text = subtitleText,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                            color = Color(0xFF0288D1),
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+
+                        IconButton(
+                            onClick = { showFullscreenMap = true },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("expand_route_map_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Fullscreen,
+                                contentDescription = "Expand Map",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
 
-                // Compact Map Tool Buttons
+                // Compact Map Layer & Scope Pills Row (scrollable, 48dp accessible touch targets without double padding)
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp)
                 ) {
-                    // Scope toggle when allCustomers is available and differs from day stops
                     if (activeAllCustomers.isNotEmpty() && activeAllCustomers.size != stops.size) {
                         Surface(
                             onClick = { showAllActiveStops = !showAllActiveStops },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (showAllActiveStops) Color(0xFF0284C7) else Color.White,
-                            border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (showAllActiveStops) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (showAllActiveStops) Color.Transparent else MaterialTheme.colorScheme.outlineVariant
+                            ),
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .height(32.dp)
                                 .testTag("map_scope_toggle_button")
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 8.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp)
                             ) {
                                 Text(
                                     text = if (showAllActiveStops) "All (${activeAllCustomers.size})" else "Day (${stops.size})",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontFeatureSettings = "tnum"),
                                     fontWeight = FontWeight.Bold,
-                                    color = if (showAllActiveStops) Color.White else Color(0xFF0B2562)
+                                    color = if (showAllActiveStops) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
                     }
 
-                    // Satellite / Hybrid / Street Toggle (Defaults to Satellite)
                     Surface(
                         onClick = nextMapType,
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (isSatelliteView) Color(0xFF0B2562) else Color.White,
-                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                        shape = RoundedCornerShape(9.dp),
+                        color = if (isSatelliteView) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isSatelliteView) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
+                        ),
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .height(32.dp)
                             .testTag("map_type_toggle_button")
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 8.dp)
+                            modifier = Modifier.padding(horizontal = 10.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Layers,
                                 contentDescription = "Toggle Satellite",
-                                tint = if (isSatelliteView) Color.White else Color(0xFF0B2562),
+                                tint = if (isSatelliteView) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(14.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
                             Text(
                                 text = mapToggleChipText,
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                 fontWeight = FontWeight.Bold,
-                                color = if (isSatelliteView) Color.White else Color(0xFF0B2562)
+                                color = if (isSatelliteView) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
 
-                    // Allow instant switching between Google Maps SDK and Satellite Tiles if Google Maps is blank
                     if (canAttemptGoogleSdk) {
                         Surface(
                             onClick = {
@@ -749,72 +810,32 @@ fun DailyRouteMapCard(
                                     isMapLoaded = false
                                 }
                             },
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color.White,
-                            border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                            shape = RoundedCornerShape(9.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .height(32.dp)
                                 .testTag("map_render_mode_button")
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 7.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp)
                             ) {
                                 Text(
                                     text = if (preferBuiltInTileMap) "SDK" else "Tiles",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF0B2562)
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
                     }
-
-                    // Re-center / Fit All Stops
-                    Surface(
-                        onClick = {
-                            if (useFallbackVectorMap) {
-                                fallbackFocusLatLng = null
-                                fallbackResetSignal += 1
-                            } else {
-                                fitCameraToStops(cameraPositionState, mapWidthPx, mapHeightPx)
-                            }
-                        },
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color.White,
-                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.ZoomOutMap,
-                                contentDescription = "Fit All Stops",
-                                tint = Color(0xFF0B2562),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-
-                    // Fullscreen Expand Map Button
-                    Surface(
-                        onClick = { showFullscreenMap = true },
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color.White,
-                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
-                        modifier = Modifier
-                            .size(32.dp)
-                            .testTag("expand_route_map_button")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Fullscreen,
-                                contentDescription = "Expand Map",
-                                tint = Color(0xFF0B2562),
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
-                    }
                 }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             }
 
             // Embedded Route Map (Live GoogleMap SDK, or Tile-Backed Geo-Projected Map)
@@ -825,7 +846,7 @@ fun DailyRouteMapCard(
             } else {
                 Modifier
                     .fillMaxWidth()
-                    .height(440.dp)
+                    .height(360.dp)
             }
             Box(
                 modifier = mapBoxModifier
@@ -973,29 +994,29 @@ fun DailyRouteMapCard(
             if (displayedStops.isNotEmpty()) {
                 val etaSummary = routeEtaResult
                 val overallTrafficColor = when {
-                    etaSummary == null -> Color(0xFF0284C7)
-                    !etaSummary.source.isLiveTraffic -> Color(0xFF0284C7)
-                    etaSummary.totalTrafficDelayMinutes >= 10 -> Color(0xFFDC2626)
-                    etaSummary.totalTrafficDelayMinutes >= 4 -> Color(0xFFD97706)
-                    else -> Color(0xFF16A34A)
+                    etaSummary == null -> MaterialTheme.colorScheme.primary
+                    !etaSummary.source.isLiveTraffic -> MaterialTheme.colorScheme.primary
+                    etaSummary.totalTrafficDelayMinutes >= 10 -> if (isDark) Color(0xFFF87171) else Color(0xFFDC2626)
+                    etaSummary.totalTrafficDelayMinutes >= 4 -> if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
+                    else -> if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
                 }
+                val liveGpsBg = if (isDark) Color(0xFF0E2F1E) else Color(0xFFDCFCE7)
+                val liveGpsFg = if (isDark) Color(0xFF4ADE80) else Color(0xFF15803D)
+                val optActiveBg = MaterialTheme.colorScheme.primaryContainer
+                val optActiveFg = MaterialTheme.colorScheme.onPrimaryContainer
+
                 Surface(
-                    color = Color(0xFFF1F5F9),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.30f else 0.42f),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("map_route_summary_bar")
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                horizontal = if (fillMaxHeight) 10.dp else 12.dp,
-                                vertical = if (fillMaxHeight) 5.dp else 8.dp
-                            ),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1006,7 +1027,7 @@ fun DailyRouteMapCard(
                                 if (isLoadingEtas) {
                                     CircularProgressIndicator(
                                         strokeWidth = 2.dp,
-                                        color = Color(0xFF0284C7),
+                                        color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(13.dp)
                                     )
                                 } else {
@@ -1017,7 +1038,7 @@ fun DailyRouteMapCard(
                                             .background(overallTrafficColor)
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
                                 val etaHeadline = when {
                                     isLoadingEtas -> stringResource(R.string.route_eta_calculating)
                                     etaSummary != null && etaSummary.orderedStopEtas.isNotEmpty() -> {
@@ -1042,9 +1063,9 @@ fun DailyRouteMapCard(
                                 }
                                 Text(
                                     text = etaHeadline,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp, fontFeatureSettings = "tnum"),
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF0B2562),
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.testTag("map_eta_summary_text")
@@ -1054,7 +1075,7 @@ fun DailyRouteMapCard(
                             Spacer(modifier = Modifier.width(6.dp))
 
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (!hasLocationPermission) {
@@ -1068,138 +1089,155 @@ fun DailyRouteMapCard(
                                             )
                                         },
                                         shape = RoundedCornerShape(8.dp),
-                                        color = Color(0xFFE0F2FE),
-                                        border = BorderStroke(1.dp, Color(0xFF0284C7).copy(alpha = 0.45f)),
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
                                         modifier = Modifier
+                                            .minimumInteractiveComponentSize()
                                             .height(28.dp)
                                             .testTag("map_enable_gps_eta_button")
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(horizontal = 7.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.GpsFixed,
-                                                contentDescription = stringResource(R.string.route_eta_use_gps),
-                                                tint = Color(0xFF0369A1),
-                                                modifier = Modifier.size(12.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(3.dp))
-                                            Text(
-                                                text = stringResource(R.string.route_eta_use_gps),
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color(0xFF0369A1)
-                                            )
-                                        }
-                                    }
-                                } else {
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = if (etaOriginIsLiveGps) Color(0xFFDCFCE7) else Color.White,
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (etaOriginIsLiveGps) Color(0xFF16A34A).copy(alpha = 0.4f) else Color(0xFFCBD5E1)
-                                        ),
-                                        modifier = Modifier.height(26.dp)
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(horizontal = 6.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.GpsFixed,
-                                                contentDescription = etaOriginLabel,
-                                                tint = if (etaOriginIsLiveGps) Color(0xFF15803D) else Color(0xFF475569),
-                                                modifier = Modifier.size(11.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(3.dp))
-                                            Text(
-                                                text = if (etaOriginIsLiveGps) "GPS" else "Depot",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (etaOriginIsLiveGps) Color(0xFF15803D) else Color(0xFF334155)
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Surface(
-                                    onClick = { etaRefreshCounter += 1 },
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = Color.White,
-                                    border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .testTag("map_refresh_eta_button")
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Default.Refresh,
-                                            contentDescription = stringResource(R.string.route_eta_refresh),
-                                            tint = Color(0xFF0B2562),
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                }
-
-                                if (hasOptimizationOpportunity && !showAllActiveStops) {
-                                    Surface(
-                                        onClick = { showOptimizedPreview = !showOptimizedPreview },
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = if (showOptimizedPreview) Color(0xFFE0F2FE) else Color.White,
-                                        border = BorderStroke(1.dp, if (showOptimizedPreview) Color(0xFF0284C7) else Color(0xFFCBD5E1)),
-                                        modifier = Modifier
-                                            .height(28.dp)
-                                            .testTag("map_preview_optimized_button")
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(horizontal = 7.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.AltRoute,
-                                                contentDescription = "Toggle Optimized Path",
-                                                tint = if (showOptimizedPreview) Color(0xFF0284C7) else Color(0xFF64748B),
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(3.dp))
-                                            Text(
-                                                text = if (showOptimizedPreview) "Opt Path On" else "Opt Path",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (showOptimizedPreview) Color(0xFF0284C7) else Color(0xFF334155)
-                                            )
-                                        }
-                                    }
-                                }
-
-                                if (hasOptimizationOpportunity && onOptimizeRoute != null && !showAllActiveStops) {
-                                    Surface(
-                                        onClick = onOptimizeRoute,
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = Color(0xFF0B2562),
-                                        modifier = Modifier
-                                            .height(28.dp)
-                                            .testTag("map_optimize_route_button")
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             modifier = Modifier.padding(horizontal = 8.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Default.AltRoute,
-                                                contentDescription = "Optimize Route",
-                                                tint = Color(0xFFF5BD02),
-                                                modifier = Modifier.size(13.dp)
+                                                imageVector = Icons.Default.GpsFixed,
+                                                contentDescription = stringResource(R.string.route_eta_use_gps),
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = stringResource(R.string.route_eta_use_gps),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (etaOriginIsLiveGps) liveGpsBg else MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (etaOriginIsLiveGps) liveGpsFg.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant
+                                        ),
+                                        modifier = Modifier.height(26.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 7.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.GpsFixed,
+                                                contentDescription = etaOriginLabel,
+                                                tint = if (etaOriginIsLiveGps) liveGpsFg else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(11.dp)
                                             )
                                             Spacer(modifier = Modifier.width(3.dp))
                                             Text(
+                                                text = if (etaOriginIsLiveGps) "GPS" else "Depot",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (etaOriginIsLiveGps) liveGpsFg else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                }
+
+                                IconButton(
+                                    onClick = { etaRefreshCounter += 1 },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("map_refresh_eta_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = stringResource(R.string.route_eta_refresh),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (hasOptimizationOpportunity && !showAllActiveStops) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 12.dp)
+                            ) {
+                                Surface(
+                                    onClick = { showOptimizedPreview = !showOptimizedPreview },
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = if (showOptimizedPreview) optActiveBg else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (showOptimizedPreview) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant
+                                    ),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .height(30.dp)
+                                        .testTag("map_preview_optimized_button")
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AltRoute,
+                                            contentDescription = "Toggle Optimized Path",
+                                            tint = if (showOptimizedPreview) optActiveFg else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = if (showOptimizedPreview) "Opt Path On" else "Opt Path",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (showOptimizedPreview) optActiveFg else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+
+                                if (onOptimizeRoute != null) {
+                                    Surface(
+                                        onClick = onOptimizeRoute,
+                                        shape = RoundedCornerShape(9.dp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .height(30.dp)
+                                            .testTag("map_optimize_route_button")
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 10.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.AltRoute,
+                                                contentDescription = "Optimize Route",
+                                                tint = Color(0xFFF5BD02),
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
                                                 text = "-${routeOptimization.savingsDistanceMiles} mi",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontFeatureSettings = "tnum"),
                                                 fontWeight = FontWeight.ExtraBold,
-                                                color = Color.White,
-                                                maxLines = 1
+                                                color = MaterialTheme.colorScheme.onPrimary,
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         }
                                     }
@@ -1212,105 +1250,111 @@ fun DailyRouteMapCard(
 
             // Stop Quick-Jump Strip with Live Traffic ETAs (1-tap camera pan to any marker)
             if (displayedStops.isNotEmpty()) {
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFFF8FAFC))
-                        .padding(
-                            horizontal = if (fillMaxHeight) 8.dp else 10.dp,
-                            vertical = if (fillMaxHeight) 4.dp else 8.dp
-                        ),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    itemsIndexed(displayedStops) { index, cust ->
-                        val isSelected = selectedStop?.id == cust.id
-                        val isCompleted = cust.id in completedCustomerIds
-                        val stopEta = stopEtasByCustomerId[cust.id]
-                        val theme = getCustomerVisualTheme(
-                            cust,
-                            com.example.ui.theme.LocalIsDarkTheme.current,
-                            com.example.ui.theme.LocalAppThemeMode.current
-                        )
-                        val chipStopNum = stopNumberByCustomerId[cust.id] ?: cust.stopOrder.takeIf { it > 0 } ?: (index + 1)
-                        val chipDay = resolveServiceDay(cust, selectedDay).take(3)
-                        Surface(
-                            onClick = {
-                                selectedStopIdState = if (isSelected) null else cust.id
-                                val target = allActiveMarkers.find { it.customer.id == cust.id }?.latLng
-                                    ?: validStopCoords.find { it.first.id == cust.id }?.second
-                                if (target != null) {
-                                    if (useFallbackVectorMap) {
-                                        fallbackFocusLatLng = target
-                                    } else {
-                                        scope.launch {
-                                            cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(target, 15f))
+                val doneBg = if (isDark) Color(0xFF0E2F1E) else Color(0xFFECFDF5)
+                val doneFg = if (isDark) Color(0xFF4ADE80) else Color(0xFF059669)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(horizontal = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        itemsIndexed(displayedStops) { index, cust ->
+                            val isSelected = selectedStop?.id == cust.id
+                            val isCompleted = cust.id in completedCustomerIds
+                            val stopEta = stopEtasByCustomerId[cust.id]
+                            val theme = getCustomerVisualTheme(
+                                cust,
+                                isDark,
+                                com.example.ui.theme.LocalAppThemeMode.current
+                            )
+                            val chipStopNum = stopNumberByCustomerId[cust.id] ?: cust.stopOrder.takeIf { it > 0 } ?: (index + 1)
+                            val chipDay = resolveServiceDay(cust, selectedDay).take(3)
+                            Surface(
+                                onClick = {
+                                    selectedStopIdState = if (isSelected) null else cust.id
+                                    val target = allActiveMarkers.find { it.customer.id == cust.id }?.latLng
+                                        ?: validStopCoords.find { it.first.id == cust.id }?.second
+                                    if (target != null) {
+                                        if (useFallbackVectorMap) {
+                                            fallbackFocusLatLng = target
+                                        } else {
+                                            scope.launch {
+                                                cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(target, 15f))
+                                            }
                                         }
                                     }
-                                }
-                            },
-                            shape = RoundedCornerShape(20.dp),
-                            color = when {
-                                isSelected -> theme.primaryColor
-                                isCompleted -> Color(0xFFECFDF5)
-                                else -> Color.White
-                            },
-                            border = BorderStroke(
-                                1.dp,
-                                when {
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                color = when {
                                     isSelected -> theme.primaryColor
-                                    isCompleted -> Color(0xFF10B981).copy(alpha = 0.55f)
-                                    else -> Color(0xFFCBD5E1)
-                                }
-                            ),
-                            modifier = Modifier
-                                .height(if (fillMaxHeight) 30.dp else 32.dp)
-                                .testTag("map_stop_eta_chip_${cust.id}")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 10.dp)
+                                    isCompleted -> doneBg
+                                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.55f else 0.45f)
+                                },
+                                border = BorderStroke(
+                                    1.dp,
+                                    when {
+                                        isSelected -> theme.primaryColor
+                                        isCompleted -> doneFg.copy(alpha = 0.45f)
+                                        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .height(34.dp)
+                                    .testTag("map_stop_eta_chip_${cust.id}")
                             ) {
-                                Text(
-                                    text = if (showAllActiveStops) "$chipDay #$chipStopNum" else "#$chipStopNum",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                    fontWeight = FontWeight.Black,
-                                    color = if (isSelected) Color.White else if (isCompleted) Color(0xFF059669) else theme.primaryColor
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = cust.name.split(" ").firstOrNull() ?: cust.name,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isSelected) Color.White else Color(0xFF1E293B),
-                                    maxLines = 1
-                                )
-                                if (isCompleted) {
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Icon(
-                                        imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = stringResource(R.string.route_eta_done),
-                                        tint = if (isSelected) Color.White else Color(0xFF059669),
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                } else if (stopEta != null) {
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                if (isSelected) Color(0xFFFDE047)
-                                                else trafficAccentColor(stopEta.trafficCondition)
-                                            )
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                ) {
                                     Text(
-                                        text = stopEta.formattedEta,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = if (isSelected) Color(0xFFE0F2FE) else Color(0xFF0369A1),
-                                        maxLines = 1
+                                        text = if (showAllActiveStops) "$chipDay #$chipStopNum" else "#$chipStopNum",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp, fontFeatureSettings = "tnum"),
+                                        fontWeight = FontWeight.Black,
+                                        color = if (isSelected) Color.White else if (isCompleted) doneFg else theme.primaryColor
                                     )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = cust.name.split(" ").firstOrNull() ?: cust.name,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    if (isCompleted) {
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = stringResource(R.string.route_eta_done),
+                                            tint = if (isSelected) Color.White else doneFg,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    } else if (stopEta != null) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (isSelected) Color(0xFFFDE047)
+                                                    else trafficAccentColor(stopEta.trafficCondition)
+                                                )
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = stopEta.formattedEta,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontFeatureSettings = "tnum"),
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (isSelected) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1392,7 +1436,7 @@ fun DailyRouteMapCard(
                 }
 
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Fullscreen Top Bar
+                    // Fullscreen Top Bar (cleanly avoids overflow on 360dp phones)
                     Surface(
                         color = com.example.ui.theme.resolveCardHeroGradientColors(
                             com.example.ui.theme.LocalAppThemeMode.current,
@@ -1400,45 +1444,112 @@ fun DailyRouteMapCard(
                         ).first(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Map, contentDescription = null, tint = Color(0xFF38BDF8))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column {
-                                    Text(
-                                        text = if (showAllActiveStops) "All Active Dispatch Map" else "$selectedDay Dispatch Map",
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
-                                    Text(
-                                        text = if (allActiveMarkers.size > displayedStops.size) {
-                                            "${allActiveMarkers.size} Active Pool Markers • Tap any pin for details"
-                                        } else {
-                                            "${displayedStops.size} Pool Stops • Tap any pin for details"
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.Map, contentDescription = null, tint = Color(0xFF38BDF8))
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (showAllActiveStops) "All Active Dispatch Map" else "$selectedDay Dispatch Map",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = if (allActiveMarkers.size > displayedStops.size) {
+                                                "${allActiveMarkers.size} Active Pool Markers • Tap any pin"
+                                            } else {
+                                                "${displayedStops.size} Pool Stops • Tap any pin"
+                                            },
+                                            color = Color(0xFFBAE6FD),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = {
+                                            if (useFallbackVectorMap) {
+                                                fallbackFocusLatLng = null
+                                                fullResetSignal += 1
+                                            } else {
+                                                fitCameraToStops(fullCameraState, fullMapWidthPx, fullMapHeightPx)
+                                            }
                                         },
-                                        color = Color(0xFFBAE6FD),
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Icon(Icons.Default.MyLocation, contentDescription = "Fit Bounds", tint = Color.White)
+                                    }
+
+                                    IconButton(
+                                        onClick = { showFullscreenMap = false },
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = "Close Fullscreen", tint = Color.White)
+                                    }
                                 }
                             }
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(start = 14.dp, end = 14.dp, bottom = 10.dp)
+                            ) {
+                                Surface(
+                                    onClick = nextMapType,
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = Color.White.copy(alpha = 0.16f),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .height(34.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 10.dp)
+                                    ) {
+                                        Icon(Icons.Default.Layers, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = mapModeSubtitle,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+
                                 if (hasOptimizationOpportunity && onOptimizeRoute != null && !showAllActiveStops) {
                                     Surface(
                                         onClick = onOptimizeRoute,
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = Color(0xFFF5BD02)
+                                        shape = RoundedCornerShape(9.dp),
+                                        color = Color(0xFFF5BD02),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .height(34.dp)
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                                            modifier = Modifier.padding(horizontal = 10.dp)
                                         ) {
                                             Icon(Icons.Default.AltRoute, contentDescription = null, tint = Color(0xFF0B2562), modifier = Modifier.size(15.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
@@ -1446,51 +1557,12 @@ fun DailyRouteMapCard(
                                                 text = "Optimize (-${routeOptimization.savingsDistanceMiles} mi)",
                                                 color = Color(0xFF0B2562),
                                                 fontWeight = FontWeight.ExtraBold,
-                                                fontSize = 11.sp
+                                                fontSize = 11.5.sp,
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         }
                                     }
-                                }
-
-                                Surface(
-                                    onClick = nextMapType,
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = Color.White.copy(alpha = 0.16f)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                    ) {
-                                        Icon(Icons.Default.Layers, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = mapModeSubtitle,
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp
-                                        )
-                                    }
-                                }
-
-                            IconButton(
-                                    onClick = {
-                                        if (useFallbackVectorMap) {
-                                            fallbackFocusLatLng = null
-                                            fullResetSignal += 1
-                                        } else {
-                                            fitCameraToStops(fullCameraState, fullMapWidthPx, fullMapHeightPx)
-                                        }
-                                    },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(Icons.Default.MyLocation, contentDescription = "Fit Bounds", tint = Color.White)
-                                }
-
-                                IconButton(
-                                    onClick = { showFullscreenMap = false },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(Icons.Default.Close, contentDescription = "Close Fullscreen", tint = Color.White)
                                 }
                             }
                         }
@@ -2401,18 +2473,19 @@ private fun InteractiveRouteFallbackCanvas(
             }
         }
 
-        // Anchored Marker Popup displaying Service Day, Stop Number & Traffic ETA
+        // Anchored Marker Popup displaying Service Day, Stop Number & Traffic ETA (theme-aware)
+        val isPopupDark = com.example.ui.theme.LocalIsDarkTheme.current
         val selectedProjectedMarker = projectedMarkers.find { it.first.customer.id == selectedStopId }
         if (selectedProjectedMarker != null) {
             val (selMarker, selPos) = selectedProjectedMarker
             if (selPos.x in -48f..(widthPx + 48f) && selPos.y in -48f..(heightPx + 48f)) {
                 val selStopEta = stopEtasByCustomerId[selMarker.customer.id]
                 val selCompleted = selMarker.customer.id in completedCustomerIds
-                val popupWidthDp = 232.dp
+                val popupWidthDp = 236.dp
                 val popupWidthPx = with(density) { popupWidthDp.toPx() }
-                val popupEstHeightPx = with(density) { 104.dp.toPx() }
-                val marginPx = with(density) { 8.dp.toPx() }
-                val topClearancePx = with(density) { 42.dp.toPx() }
+                val popupEstHeightPx = with(density) { 108.dp.toPx() }
+                val marginPx = with(density) { 10.dp.toPx() }
+                val topClearancePx = with(density) { 46.dp.toPx() }
                 val rawLeft = selPos.x - (popupWidthPx / 2f)
                 val clampedLeft = rawLeft.coerceIn(marginPx, (widthPx - popupWidthPx - marginPx).coerceAtLeast(marginPx))
                 val preferredTop = selPos.y - popupEstHeightPx - with(density) { 24.dp.toPx() }
@@ -2424,16 +2497,16 @@ private fun InteractiveRouteFallbackCanvas(
                 val accent = dayAccentColor(selMarker.serviceDay)
 
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFAFFFFFF),
-                    border = BorderStroke(1.5.dp, accent),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    border = BorderStroke(1.5.dp, accent.copy(alpha = 0.75f)),
                     shadowElevation = 8.dp,
                     modifier = Modifier
                         .offset { IntOffset(clampedLeft.roundToInt(), clampedTop.roundToInt()) }
                         .width(popupWidthDp)
                         .testTag("map_marker_popup_${selMarker.customer.id}")
                 ) {
-                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                    Column(modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -2441,47 +2514,50 @@ private fun InteractiveRouteFallbackCanvas(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
-                                color = accent.copy(alpha = 0.14f),
+                                color = accent.copy(alpha = if (isPopupDark) 0.24f else 0.14f),
                                 border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
                             ) {
                                 Text(
                                     text = "${selMarker.serviceDay} • Stop #${selMarker.stopNumber}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontFeatureSettings = "tnum"),
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = accent,
+                                    color = if (isPopupDark) Color.White else accent,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
                             IconButton(
                                 onClick = onDismissSelection,
                                 modifier = Modifier
-                                    .size(22.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .size(28.dp)
                                     .testTag("map_marker_popup_dismiss")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = "Dismiss popup",
-                                    tint = Color(0xFF64748B),
-                                    modifier = Modifier.size(14.dp)
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.height(3.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = "#${selMarker.stopNumber} ${selMarker.customer.name}",
-                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp),
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF0B2562),
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(end = 6.dp)
                         )
                         if (selMarker.customer.address.isNotBlank()) {
                             Text(
                                 text = selMarker.customer.address,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                color = Color(0xFF475569),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(end = 6.dp)
                             )
                         }
                         if (selCompleted) {
@@ -2489,7 +2565,7 @@ private fun InteractiveRouteFallbackCanvas(
                             Text(
                                 text = "✓ Completed today",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                color = Color(0xFF059669),
+                                color = if (isPopupDark) Color(0xFF4ADE80) else Color(0xFF059669),
                                 fontWeight = FontWeight.Bold
                             )
                         } else if (selStopEta != null) {
@@ -2506,14 +2582,14 @@ private fun InteractiveRouteFallbackCanvas(
                                 )
                                 Text(
                                     text = "ETA ${selStopEta.formattedEta} • ${selStopEta.legDriveMinutes}m",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontFeatureSettings = "tnum"),
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = Color(0xFF0B2562),
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1
                                 )
                                 Surface(
                                     shape = RoundedCornerShape(4.dp),
-                                    color = trafficAccentColor(selStopEta.trafficCondition).copy(alpha = 0.14f)
+                                    color = trafficAccentColor(selStopEta.trafficCondition).copy(alpha = 0.16f)
                                 ) {
                                     Text(
                                         text = trafficShortLabel(selStopEta),
@@ -2530,25 +2606,31 @@ private fun InteractiveRouteFallbackCanvas(
             }
         }
 
-        // Top-left Mode & Zoom Level Badges
+        // Top-left Mode & Zoom Level Badges (padded to never collide with zoom stack)
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(10.dp)
+                .padding(start = 10.dp, top = 10.dp, end = 66.dp)
         ) {
             Surface(
                 shape = RoundedCornerShape(8.dp),
-                color = if (isSatelliteView) Color(0xCC0B1F4D) else Color(0xE6FFFFFF),
-                border = BorderStroke(1.dp, if (isSatelliteView) Color(0x557DD3FC) else Color(0xFFCBD5E1))
+                color = if (isSatelliteView) Color(0xCC0B1F4D) else MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                border = BorderStroke(
+                    1.dp,
+                    if (isSatelliteView) Color(0x557DD3FC) else MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier.weight(1f, fill = false)
             ) {
                 Text(
                     text = if (isSatelliteView) "SATELLITE ROUTE PLOT" else "STREET ROUTE PLOT",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     fontWeight = FontWeight.ExtraBold,
-                    color = if (isSatelliteView) Color(0xFF7DD3FC) else Color(0xFF0B2562),
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    color = if (isSatelliteView) Color(0xFF7DD3FC) else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                 )
             }
             Surface(
@@ -2558,72 +2640,82 @@ private fun InteractiveRouteFallbackCanvas(
             ) {
                 Text(
                     text = "Z${"%.1f".format(Locale.US, clampedZoom)}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
+                    maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .padding(horizontal = 7.dp, vertical = 5.dp)
                         .testTag("map_zoom_level_badge")
                 )
             }
         }
 
-        // Compact + / - / Fit Zoom Controls (top-right, supports full zoom out to 3.0)
-        Column(
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-            horizontalAlignment = Alignment.End,
+        // Unified Glass Zoom Control Stack (top-right, 48dp accessible touch targets)
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.93f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
+            shadowElevation = 4.dp,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(10.dp)
         ) {
-            Surface(
-                onClick = { exactZoom = (exactZoom + 1.0).coerceIn(3.0, 19.5) },
-                enabled = clampedZoom < 19.4,
-                shape = RoundedCornerShape(8.dp),
-                color = if (clampedZoom < 19.4) Color(0xEEFFFFFF) else Color(0x99FFFFFF),
-                border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
-                modifier = Modifier.size(34.dp).testTag("map_zoom_in_button")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                IconButton(
+                    onClick = { exactZoom = (exactZoom + 1.0).coerceIn(3.0, 19.5) },
+                    enabled = clampedZoom < 19.4,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("map_zoom_in_button")
+                ) {
                     Icon(
-                        Icons.Default.Add,
+                        imageVector = Icons.Default.Add,
                         contentDescription = "Zoom In",
-                        tint = if (clampedZoom < 19.4) Color(0xFF0B2562) else Color(0xFF94A3B8),
-                        modifier = Modifier.size(18.dp)
+                        tint = if (clampedZoom < 19.4) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                        modifier = Modifier.size(20.dp)
                     )
                 }
-            }
-            Surface(
-                onClick = { exactZoom = (exactZoom - 1.0).coerceIn(3.0, 19.5) },
-                enabled = clampedZoom > 3.1,
-                shape = RoundedCornerShape(8.dp),
-                color = if (clampedZoom > 3.1) Color(0xEEFFFFFF) else Color(0x99FFFFFF),
-                border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
-                modifier = Modifier.size(34.dp).testTag("map_zoom_out_button")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                    modifier = Modifier.width(32.dp)
+                )
+                IconButton(
+                    onClick = { exactZoom = (exactZoom - 1.0).coerceIn(3.0, 19.5) },
+                    enabled = clampedZoom > 3.1,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("map_zoom_out_button")
+                ) {
                     Icon(
-                        Icons.Default.Remove,
+                        imageVector = Icons.Default.Remove,
                         contentDescription = "Zoom Out",
-                        tint = if (clampedZoom > 3.1) Color(0xFF0B2562) else Color(0xFF94A3B8),
-                        modifier = Modifier.size(18.dp)
+                        tint = if (clampedZoom > 3.1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                        modifier = Modifier.size(20.dp)
                     )
                 }
-            }
-            Surface(
-                onClick = {
-                    exactZoom = fitZoom
-                    viewCenterWorldX = fitCenterWorldX
-                    viewCenterWorldY = fitCenterWorldY
-                    onResetView?.invoke()
-                },
-                shape = RoundedCornerShape(8.dp),
-                color = Color(0xEEFFFFFF),
-                border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
-                modifier = Modifier.size(34.dp).testTag("map_fit_all_button")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.ZoomOutMap, contentDescription = "Fit Route", tint = Color(0xFF0B2562), modifier = Modifier.size(16.dp))
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                    modifier = Modifier.width(32.dp)
+                )
+                IconButton(
+                    onClick = {
+                        exactZoom = fitZoom
+                        viewCenterWorldX = fitCenterWorldX
+                        viewCenterWorldY = fitCenterWorldY
+                        onResetView?.invoke()
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("map_fit_all_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ZoomOutMap,
+                        contentDescription = "Fit Route",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }
@@ -3135,18 +3227,18 @@ private fun SelectedStopDetailDrawer(
 
                     IconButton(
                         onClick = onDismiss,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close stop details",
-                            tint = Color(0xFF64748B),
-                            modifier = Modifier.size(18.dp)
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(9.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -3177,150 +3269,161 @@ private fun SelectedStopDetailDrawer(
                                 }
                             }
                         },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(38.dp)
+                            .height(48.dp)
                     ) {
-                        Icon(Icons.Default.Navigation, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("Navigate", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.Default.Navigation, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Navigate", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
 
                     Button(
                         onClick = onStartService,
                         colors = ButtonDefaults.buttonColors(containerColor = theme.primaryColor),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .weight(1.15f)
-                            .height(38.dp)
+                            .height(48.dp)
                     ) {
-                        Icon(Icons.Default.Assignment, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("Service Pool", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.Default.Assignment, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Service Pool", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
 
-            if (showSchedulingControls) {
-                Spacer(modifier = Modifier.height(7.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (onMoveStopUp != null) {
-                        Surface(
-                            onClick = onMoveStopUp,
-                            enabled = stopZeroIdx > 0,
-                            shape = RoundedCornerShape(9.dp),
-                            color = if (stopZeroIdx > 0) Color(0xFFF1F5F9) else Color(0xFFF8FAFC),
-                            border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                                .testTag("map_move_stop_up")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier.padding(horizontal = 6.dp)
+                if (showSchedulingControls) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (onMoveStopUp != null) {
+                            Surface(
+                                onClick = onMoveStopUp,
+                                enabled = stopZeroIdx > 0,
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (stopZeroIdx > 0) {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+                                },
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .height(44.dp)
+                                    .testTag("map_move_stop_up")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.ArrowUpward,
-                                    contentDescription = "Move stop earlier",
-                                    tint = if (stopZeroIdx > 0) Color(0xFF0B2562) else Color(0xFF94A3B8),
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "Earlier",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (stopZeroIdx > 0) Color(0xFF0B2562) else Color(0xFF94A3B8),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowUpward,
+                                        contentDescription = "Move stop earlier",
+                                        tint = if (stopZeroIdx > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Earlier",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (stopZeroIdx > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
-                    }
-                    if (onMoveStopDown != null) {
-                        val canMoveDown = stopZeroIdx < totalDisplayedStops - 1
-                        Surface(
-                            onClick = onMoveStopDown,
-                            enabled = canMoveDown,
-                            shape = RoundedCornerShape(9.dp),
-                            color = if (canMoveDown) Color(0xFFF1F5F9) else Color(0xFFF8FAFC),
-                            border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                                .testTag("map_move_stop_down")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier.padding(horizontal = 6.dp)
+                        if (onMoveStopDown != null) {
+                            val canMoveDown = stopZeroIdx < totalDisplayedStops - 1
+                            Surface(
+                                onClick = onMoveStopDown,
+                                enabled = canMoveDown,
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (canMoveDown) {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+                                },
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .height(44.dp)
+                                    .testTag("map_move_stop_down")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.ArrowDownward,
-                                    contentDescription = "Move stop later",
-                                    tint = if (canMoveDown) Color(0xFF0B2562) else Color(0xFF94A3B8),
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "Later",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (canMoveDown) Color(0xFF0B2562) else Color(0xFF94A3B8),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowDownward,
+                                        contentDescription = "Move stop later",
+                                        tint = if (canMoveDown) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Later",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (canMoveDown) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
-                    }
-                    if (onReassignDay != null) {
-                        Surface(
-                            onClick = onReassignDay,
-                            shape = RoundedCornerShape(9.dp),
-                            color = Color(0xFFE0F2FE),
-                            border = BorderStroke(1.dp, Color(0xFF0284C7).copy(alpha = 0.4f)),
-                            modifier = Modifier
-                                .weight(1.15f)
-                                .height(36.dp)
-                                .testTag("map_reassign_day")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier.padding(horizontal = 6.dp)
+                        if (onReassignDay != null) {
+                            Surface(
+                                onClick = onReassignDay,
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                                modifier = Modifier
+                                    .weight(1.15f)
+                                    .minimumInteractiveComponentSize()
+                                    .height(44.dp)
+                                    .testTag("map_reassign_day")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.CalendarToday,
-                                    contentDescription = "Reassign Day or Tech",
-                                    tint = Color(0xFF0369A1),
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "Reassign",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF0369A1),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CalendarToday,
+                                        contentDescription = "Reassign Day or Tech",
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Reassign",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
-        }
         }
     }
 }

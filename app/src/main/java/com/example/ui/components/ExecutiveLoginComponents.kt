@@ -28,11 +28,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.AdminPanelSettings
-import androidx.compose.material.icons.filled.Backspace
 import androidx.compose.material.icons.filled.Engineering
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -68,6 +69,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -79,36 +81,34 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 internal object ExecutiveLoginPalette {
-    val DeepNavyTop = Color(0xFF030B1A)
-    val DeepNavyMid = Color(0xFF071731)
-    val DeepNavyBottom = Color(0xFF0B2246)
-    val GlassSurface = Color(0xFF0D203D)
-    val GlassTray = Color(0xFF08152B)
+    val DeepNavyTop = Color(0xFF040D1E)
+    val DeepNavyMid = Color(0xFF081A36)
+    val DeepNavyBottom = Color(0xFF0B2347)
+    val GlassSurface = Color(0xFF0F2442)
+    val GlassTray = Color(0xFF08162C)
     val OceanCyan = Color(0xFF38BDF8)
     val OceanAzure = Color(0xFF0284C7)
     val SovereignGold = Color(0xFFF5BD02)
     val SovereignAmber = Color(0xFFD97706)
     val CrispWhite = Color(0xFFF8FAFC)
     val SlateLight = Color(0xFFCBD5E1)
-    val SlateMuted = Color(0xFF8FA3BF)
+    val SlateMuted = Color(0xFF94A3B8)
     val SlateDim = Color(0xFF64748B)
-    val HairlineBorder = Color(0x22FFFFFF)
+    val HairlineBorder = Color(0x1EFFFFFF)
     val ErrorCoral = Color(0xFFF87171)
     val EmeraldLive = Color(0xFF10B981)
 }
 
-private data class KeypadSpec(val key: String, val letters: String = "")
-
-private val EXECUTIVE_KEYPAD_ROWS: List<List<KeypadSpec>> = listOf(
-    listOf(KeypadSpec("1", ""), KeypadSpec("2", "ABC"), KeypadSpec("3", "DEF")),
-    listOf(KeypadSpec("4", "GHI"), KeypadSpec("5", "JKL"), KeypadSpec("6", "MNO")),
-    listOf(KeypadSpec("7", "PQRS"), KeypadSpec("8", "TUV"), KeypadSpec("9", "WXYZ")),
-    listOf(KeypadSpec("Clear"), KeypadSpec("0", "+"), KeypadSpec("Delete"))
+private val EXECUTIVE_KEYPAD_ROWS: List<List<String>> = listOf(
+    listOf("1", "2", "3"),
+    listOf("4", "5", "6"),
+    listOf("7", "8", "9"),
+    listOf("Clear", "0", "Delete")
 )
 
 /**
- * Full-bleed atmospheric deep-ocean architectural backdrop with subtle caustic light rays
- * and ambient accent glow that responds smoothly to the active portal (Cyan vs Sovereign Gold).
+ * Full-bleed atmospheric deep-ocean backdrop with subtle ambient glow
+ * that shifts smoothly between Cyan (Field Tech) and Sovereign Gold (Admin).
  */
 fun Modifier.executiveOceanBackdrop(accentGlow: Color): Modifier = this.drawBehind {
     drawRect(
@@ -120,38 +120,23 @@ fun Modifier.executiveOceanBackdrop(accentGlow: Color): Modifier = this.drawBehi
             )
         )
     )
-    // Primary top-center luminous aura behind the company crest
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                accentGlow.copy(alpha = 0.22f),
-                accentGlow.copy(alpha = 0.06f),
+                accentGlow.copy(alpha = 0.16f),
+                accentGlow.copy(alpha = 0.04f),
                 Color.Transparent
             ),
-            center = Offset(size.width * 0.5f, size.height * 0.14f),
-            radius = size.width * 0.78f
+            center = Offset(size.width * 0.5f, size.height * 0.12f),
+            radius = size.width * 0.72f
         ),
-        radius = size.width * 0.78f,
-        center = Offset(size.width * 0.5f, size.height * 0.14f)
+        radius = size.width * 0.72f,
+        center = Offset(size.width * 0.5f, size.height * 0.12f)
     )
-    // Secondary warm champagne off-axis highlight for depth
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                ExecutiveLoginPalette.SovereignGold.copy(alpha = 0.07f),
-                Color.Transparent
-            ),
-            center = Offset(size.width * 0.88f, size.height * 0.84f),
-            radius = size.width * 0.65f
-        ),
-        radius = size.width * 0.65f,
-        center = Offset(size.width * 0.88f, size.height * 0.84f)
-    )
-    // Whisper-thin architectural concentric arcs framing the brand emblem
-    val arcCenter = Offset(size.width * 0.5f, size.height * 0.13f)
-    listOf(0.36f, 0.54f, 0.74f).forEachIndexed { idx, factor ->
+    val arcCenter = Offset(size.width * 0.5f, size.height * 0.11f)
+    listOf(0.32f, 0.52f).forEachIndexed { idx, factor ->
         drawCircle(
-            color = Color.White.copy(alpha = if (idx == 0) 0.055f else 0.03f),
+            color = Color.White.copy(alpha = if (idx == 0) 0.045f else 0.025f),
             radius = size.width * factor,
             center = arcCenter,
             style = Stroke(width = 1.dp.toPx())
@@ -164,28 +149,29 @@ fun ExecutiveBrandCrest(
     companyName: String,
     activeStatusBadge: String?,
     accentColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     val animatedAccent by animateColorAsState(
         targetValue = accentColor,
         animationSpec = tween(durationMillis = 260),
         label = "brand_crest_accent"
     )
+    val logoSize = if (compact) 54.dp else 64.dp
+    val outerGlowSize = if (compact) 64.dp else 74.dp
+
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 2.dp),
+        modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Dual-ring illuminated emblem medallion
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(80.dp)
+                .size(outerGlowSize)
                 .background(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            animatedAccent.copy(alpha = 0.30f),
+                            animatedAccent.copy(alpha = 0.28f),
                             Color.Transparent
                         )
                     ),
@@ -195,51 +181,44 @@ fun ExecutiveBrandCrest(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(70.dp)
+                    .size(logoSize + 4.dp)
                     .clip(CircleShape)
                     .background(ExecutiveLoginPalette.DeepNavyTop)
                     .border(
-                        width = 1.75.dp,
-                        brush = Brush.sweepGradient(
-                            colors = listOf(
-                                ExecutiveLoginPalette.OceanCyan,
-                                ExecutiveLoginPalette.SovereignGold,
-                                Color.White.copy(alpha = 0.85f),
-                                ExecutiveLoginPalette.OceanCyan
-                            )
-                        ),
+                        width = 1.5.dp,
+                        color = animatedAccent.copy(alpha = 0.75f),
                         shape = CircleShape
                     )
-                    .padding(3.dp)
+                    .padding(2.dp)
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.rainbow_pools_brand_logo_1794217019344),
                     contentDescription = companyName,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(64.dp)
+                        .size(logoSize)
                         .clip(CircleShape)
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(if (compact) 8.dp else 10.dp))
 
         Text(
             text = companyName,
             fontFamily = BrandDisplayFontFamily,
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 22.sp,
-            lineHeight = 27.sp,
-            letterSpacing = (-0.4).sp,
+            fontSize = if (compact) 19.sp else 21.sp,
+            lineHeight = if (compact) 23.sp else 26.sp,
+            letterSpacing = (-0.3).sp,
             color = ExecutiveLoginPalette.CrispWhite,
             textAlign = TextAlign.Center,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 8.dp)
         )
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(3.dp))
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -247,31 +226,32 @@ fun ExecutiveBrandCrest(
         ) {
             Box(
                 modifier = Modifier
-                    .width(16.dp)
+                    .width(14.dp)
                     .height(1.dp)
-                    .background(animatedAccent.copy(alpha = 0.55f))
+                    .background(animatedAccent.copy(alpha = 0.5f))
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(7.dp))
             Text(
-                text = "FIELD SERVICE & ROUTE DISPATCH",
+                text = "FIELD SERVICE & DISPATCH",
                 fontFamily = BrandBodyFontFamily,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 10.sp,
-                letterSpacing = 1.8.sp,
-                color = animatedAccent.copy(alpha = 0.92f),
-                maxLines = 1
+                fontSize = 9.5.sp,
+                letterSpacing = 1.5.sp,
+                color = animatedAccent.copy(alpha = 0.90f),
+                maxLines = 1,
+                softWrap = false
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(7.dp))
             Box(
                 modifier = Modifier
-                    .width(16.dp)
+                    .width(14.dp)
                     .height(1.dp)
-                    .background(animatedAccent.copy(alpha = 0.55f))
+                    .background(animatedAccent.copy(alpha = 0.5f))
             )
         }
 
         if (!activeStatusBadge.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Surface(
                 color = ExecutiveLoginPalette.EmeraldLive.copy(alpha = 0.14f),
                 shape = RoundedCornerShape(999.dp),
@@ -279,7 +259,7 @@ fun ExecutiveBrandCrest(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -291,7 +271,7 @@ fun ExecutiveBrandCrest(
                     Text(
                         text = activeStatusBadge,
                         fontFamily = BrandBodyFontFamily,
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color(0xFFA7F3D0),
                         maxLines = 1,
@@ -310,8 +290,8 @@ fun ExecutiveWorkspaceSegmentedSwitch(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = ExecutiveLoginPalette.GlassTray.copy(alpha = 0.88f),
+        shape = RoundedCornerShape(16.dp),
+        color = ExecutiveLoginPalette.GlassTray.copy(alpha = 0.92f),
         border = BorderStroke(1.dp, ExecutiveLoginPalette.HairlineBorder),
         shadowElevation = 0.dp,
         modifier = modifier
@@ -321,8 +301,8 @@ fun ExecutiveWorkspaceSegmentedSwitch(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(5.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             WorkspaceSegmentTile(
                 title = "Field Tech",
@@ -330,7 +310,7 @@ fun ExecutiveWorkspaceSegmentedSwitch(
                 icon = Icons.Default.Engineering,
                 selected = selectedPortal == 0,
                 activeAccent = ExecutiveLoginPalette.OceanCyan,
-                activeGradient = listOf(Color(0xFF0C3566), Color(0xFF0B508A)),
+                activeGradient = listOf(Color(0xFF0C3B6E), Color(0xFF0A4E86)),
                 onClick = { onSelectPortal(0) },
                 modifier = Modifier
                     .weight(1f)
@@ -342,8 +322,7 @@ fun ExecutiveWorkspaceSegmentedSwitch(
                 icon = Icons.Default.AdminPanelSettings,
                 selected = selectedPortal == 1,
                 activeAccent = ExecutiveLoginPalette.SovereignGold,
-                activeGradient = listOf(Color(0xFF2B2212), Color(0xFF1A2540)),
-                badgeText = "ADMIN",
+                activeGradient = listOf(Color(0xFF2E2411), Color(0xFF1A2844)),
                 onClick = { onSelectPortal(1) },
                 modifier = Modifier
                     .weight(1f)
@@ -362,12 +341,11 @@ private fun WorkspaceSegmentTile(
     activeAccent: Color,
     activeGradient: List<Color>,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    badgeText: String? = null
+    modifier: Modifier = Modifier
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val borderColor by animateColorAsState(
-        targetValue = if (selected) activeAccent.copy(alpha = 0.72f) else Color.Transparent,
+        targetValue = if (selected) activeAccent.copy(alpha = 0.68f) else Color.Transparent,
         animationSpec = tween(220),
         label = "segment_border"
     )
@@ -383,75 +361,47 @@ private fun WorkspaceSegmentTile(
     )
 
     val bgModifier = if (selected) {
-        Modifier.background(Brush.linearGradient(activeGradient), RoundedCornerShape(15.dp))
+        Modifier.background(Brush.linearGradient(activeGradient), RoundedCornerShape(12.dp))
     } else {
-        Modifier.background(Color.Transparent, RoundedCornerShape(15.dp))
+        Modifier.background(Color.Transparent, RoundedCornerShape(12.dp))
     }
 
-    Box(
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .heightIn(min = 66.dp)
-            .clip(RoundedCornerShape(15.dp))
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(12.dp))
             .then(bgModifier)
-            .border(1.dp, borderColor, RoundedCornerShape(15.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(bounded = true, color = activeAccent),
                 role = Role.Tab,
                 onClick = onClick
             )
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(iconContainerColor)
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-                if (badgeText != null) {
-                    Surface(
-                        color = if (selected) {
-                            ExecutiveLoginPalette.SovereignGold
-                        } else {
-                            ExecutiveLoginPalette.SovereignGold.copy(alpha = 0.18f)
-                        },
-                        shape = RoundedCornerShape(5.dp)
-                    ) {
-                        Text(
-                            text = badgeText,
-                            fontFamily = BrandBodyFontFamily,
-                            fontSize = 8.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.8.sp,
-                            color = if (selected) Color(0xFF0B1F42) else ExecutiveLoginPalette.SovereignGold,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(7.dp))
-
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(30.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(iconContainerColor)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(9.dp))
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 fontFamily = BrandDisplayFontFamily,
-                fontSize = 14.5.sp,
+                fontSize = 13.5.sp,
+                lineHeight = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (selected) ExecutiveLoginPalette.CrispWhite else ExecutiveLoginPalette.SlateLight,
                 maxLines = 1,
@@ -460,9 +410,10 @@ private fun WorkspaceSegmentTile(
             Text(
                 text = subtitle,
                 fontFamily = BrandBodyFontFamily,
-                fontSize = 11.sp,
+                fontSize = 10.5.sp,
+                lineHeight = 13.sp,
                 fontWeight = FontWeight.Medium,
-                color = if (selected) activeAccent.copy(alpha = 0.90f) else ExecutiveLoginPalette.SlateDim,
+                color = if (selected) activeAccent.copy(alpha = 0.92f) else ExecutiveLoginPalette.SlateDim,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -473,15 +424,15 @@ private fun WorkspaceSegmentTile(
 @Composable
 fun ExecutivePinVaultSection(
     resetNonce: Int,
-    subtitle: String,
+    subtitle: String?,
     accentColor: Color,
-    onSubmitPin: suspend (String) -> String?
+    onSubmitPin: suspend (String) -> String?,
+    compact: Boolean = false
 ) {
     val coroutineScope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val latestOnSubmitPin by rememberUpdatedState(onSubmitPin)
 
-    // Local state keeps keypad taps instantaneous without recomposing the parent screen
     var localPin by remember { mutableStateOf("") }
     var localError by remember { mutableStateOf<String?>(null) }
     var errorShakeNonce by remember { mutableIntStateOf(0) }
@@ -536,21 +487,20 @@ fun ExecutivePinVaultSection(
     }
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 2.dp, bottom = 4.dp),
+        modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = subtitle,
-            fontFamily = BrandBodyFontFamily,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            color = ExecutiveLoginPalette.SlateMuted,
-            textAlign = TextAlign.Center
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                text = subtitle,
+                fontFamily = BrandBodyFontFamily,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = ExecutiveLoginPalette.SlateMuted,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(if (compact) 8.dp else 12.dp))
+        }
 
         ExecutivePinDotsRow(
             filledCount = localPin.length,
@@ -568,24 +518,24 @@ fun ExecutivePinVaultSection(
                 color = ExecutiveLoginPalette.ErrorCoral.copy(alpha = 0.14f),
                 shape = RoundedCornerShape(10.dp),
                 border = BorderStroke(1.dp, ExecutiveLoginPalette.ErrorCoral.copy(alpha = 0.35f)),
-                modifier = Modifier.padding(top = 12.dp)
+                modifier = Modifier.padding(top = 8.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.ErrorOutline,
                         contentDescription = null,
                         tint = ExecutiveLoginPalette.ErrorCoral,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = localError.orEmpty(),
                         fontFamily = BrandBodyFontFamily,
                         color = Color(0xFFFECACA),
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center
                     )
@@ -593,10 +543,12 @@ fun ExecutivePinVaultSection(
             }
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(if (compact) 14.dp else 20.dp))
 
         ExecutivePinKeypadGrid(
             accentColor = accentColor,
+            keyHeight = if (compact) 52.dp else 58.dp,
+            rowSpacing = if (compact) 8.dp else 10.dp,
             onKeyClick = handleKeyPress
         )
     }
@@ -626,14 +578,14 @@ private fun ExecutivePinDotsRow(
     )
 
     Row(
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.offset { IntOffset(shakeOffset.value.roundToInt(), 0) }
     ) {
         for (i in 0 until 4) {
             val isFilled = i < filledCount
             val dotScale by animateFloatAsState(
-                targetValue = if (isFilled) 1.12f else 1f,
+                targetValue = if (isFilled) 1.15f else 1f,
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioMediumBouncy,
                     stiffness = Spring.StiffnessMedium
@@ -642,7 +594,7 @@ private fun ExecutivePinDotsRow(
             )
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(22.dp)
             ) {
                 if (isFilled || hasError) {
                     Box(
@@ -672,7 +624,7 @@ private fun ExecutivePinDotsRow(
                             color = when {
                                 hasError -> ExecutiveLoginPalette.ErrorCoral
                                 isFilled -> animatedAccent
-                                else -> Color.White.copy(alpha = 0.34f)
+                                else -> Color.White.copy(alpha = 0.36f)
                             },
                             shape = CircleShape
                         )
@@ -685,19 +637,29 @@ private fun ExecutivePinDotsRow(
 @Composable
 private fun ExecutivePinKeypadGrid(
     accentColor: Color,
+    keyHeight: Dp,
+    rowSpacing: Dp,
     onKeyClick: (String) -> Unit
 ) {
     Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        verticalArrangement = Arrangement.spacedBy(rowSpacing),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 336.dp)
     ) {
         EXECUTIVE_KEYPAD_ROWS.forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                row.forEach { spec ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                row.forEach { keyLabel ->
                     ExecutiveKeypadButton(
-                        spec = spec,
+                        keyLabel = keyLabel,
                         accentColor = accentColor,
-                        onKeyClick = onKeyClick
+                        keyHeight = keyHeight,
+                        onKeyClick = onKeyClick,
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
@@ -707,57 +669,58 @@ private fun ExecutivePinKeypadGrid(
 
 @Composable
 private fun ExecutiveKeypadButton(
-    spec: KeypadSpec,
+    keyLabel: String,
     accentColor: Color,
-    onKeyClick: (String) -> Unit
+    keyHeight: Dp,
+    onKeyClick: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val isUtility = spec.key == "Clear" || spec.key == "Delete"
+    val isUtility = keyLabel == "Clear" || keyLabel == "Delete"
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.92f else 1f,
+        targetValue = if (isPressed) 0.94f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessHigh),
-        label = "key_scale_${spec.key}"
+        label = "key_scale_$keyLabel"
     )
+    val keyShape = RoundedCornerShape(16.dp)
 
     val containerColor = when {
-        isPressed -> accentColor.copy(alpha = 0.26f)
-        isUtility -> Color.White.copy(alpha = 0.03f)
-        else -> Color.White.copy(alpha = 0.075f)
+        isPressed -> accentColor.copy(alpha = 0.22f)
+        isUtility -> Color.Transparent
+        else -> Color.White.copy(alpha = 0.065f)
     }
-    val borderBrush = if (isPressed) {
-        Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.85f), accentColor.copy(alpha = 0.35f)))
-    } else if (isUtility) {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.09f), Color.White.copy(alpha = 0.02f)))
-    } else {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.05f)))
+    val borderColor = when {
+        isPressed -> accentColor.copy(alpha = 0.65f)
+        isUtility -> Color.Transparent
+        else -> Color.White.copy(alpha = 0.11f)
     }
 
-    val onPress = remember(spec.key, onKeyClick) { { onKeyClick(spec.key) } }
+    val onPress = remember(keyLabel, onKeyClick) { { onKeyClick(keyLabel) } }
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(68.dp)
+        modifier = modifier
+            .height(keyHeight)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(CircleShape)
+            .clip(keyShape)
             .background(containerColor)
-            .border(1.dp, borderBrush, CircleShape)
+            .border(1.dp, borderColor, keyShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(bounded = true, color = accentColor),
                 role = Role.Button,
                 onClick = onPress
             )
-            .testTag("pin_key_${spec.key.lowercase()}")
+            .testTag("pin_key_${keyLabel.lowercase()}")
     ) {
-        when (spec.key) {
+        when (keyLabel) {
             "Delete" -> {
                 Icon(
-                    imageVector = Icons.Default.Backspace,
+                    imageVector = Icons.AutoMirrored.Filled.Backspace,
                     contentDescription = "Delete",
                     tint = if (isPressed) ExecutiveLoginPalette.CrispWhite else ExecutiveLoginPalette.SlateLight,
                     modifier = Modifier.size(21.dp)
@@ -767,33 +730,20 @@ private fun ExecutiveKeypadButton(
                 Text(
                     text = "Clear",
                     fontFamily = BrandBodyFontFamily,
-                    fontSize = 12.5.sp,
+                    fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (isPressed) ExecutiveLoginPalette.CrispWhite else ExecutiveLoginPalette.SlateMuted
                 )
             }
             else -> {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = spec.key,
-                        fontFamily = BrandDisplayFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 25.sp,
-                        lineHeight = 27.sp,
-                        color = ExecutiveLoginPalette.CrispWhite
-                    )
-                    if (spec.letters.isNotEmpty()) {
-                        Text(
-                            text = spec.letters,
-                            fontFamily = BrandBodyFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 8.5.sp,
-                            lineHeight = 10.sp,
-                            letterSpacing = 1.4.sp,
-                            color = if (isPressed) accentColor else ExecutiveLoginPalette.SlateDim
-                        )
-                    }
-                }
+                Text(
+                    text = keyLabel,
+                    fontFamily = BrandDisplayFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 24.sp,
+                    color = ExecutiveLoginPalette.CrispWhite,
+                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+                )
             }
         }
     }
@@ -807,7 +757,7 @@ fun ExecutiveSecurityFooter(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 4.dp),
+            .padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {

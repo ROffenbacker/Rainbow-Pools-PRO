@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.RouteStatusNote
 import com.example.data.model.RouteStatusNoteJsonCodec
+import com.example.ui.theme.LocalIsDarkTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -68,6 +70,7 @@ fun RouteStatusNotesCard(
     defaultExpandedList: Boolean = isAdminView,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIsDarkTheme.current
     val dayNotes = remember(notes, selectedDay) {
         notes.filter {
             it.dayOfWeek.trim().equals(selectedDay.trim(), ignoreCase = true) ||
@@ -174,14 +177,13 @@ fun RouteStatusNotesCard(
                                 if (listExpanded) showTagRow = true
                             },
                             modifier = Modifier
-                                .size(32.dp)
                                 .testTag(if (isAdminView) "admin_route_notes_toggle" else "route_map_notes_toggle")
                         ) {
                             Icon(
                                 imageVector = if (listExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                                 contentDescription = if (listExpanded) "Hide route notes" else "Show route notes",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -265,7 +267,7 @@ fun RouteStatusNotesCard(
                                 selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
                             ),
                             modifier = Modifier
-                                .height(30.dp)
+                                .minimumInteractiveComponentSize()
                                 .testTag("route_note_tag_$tag")
                         )
                     }
@@ -289,15 +291,15 @@ fun RouteStatusNotesCard(
                         val visibleNotes = if (isAdminView) dayNotes else dayNotes.take(4)
                         visibleNotes.forEach { note ->
                             val tagBg = when (note.statusTag.lowercase(Locale.US)) {
-                                "on track" -> Color(0xFFDCFCE7)
-                                "delay", "weather", "access issue" -> Color(0xFFFEF3C7)
-                                "low stock" -> Color(0xFFFEE2E2)
+                                "on track" -> if (isDark) Color(0xFF0E2F1E) else Color(0xFFDCFCE7)
+                                "delay", "weather", "access issue" -> if (isDark) Color(0xFF3A2A0A) else Color(0xFFFEF3C7)
+                                "low stock" -> if (isDark) Color(0xFF3F1316) else Color(0xFFFEE2E2)
                                 else -> MaterialTheme.colorScheme.primaryContainer
                             }
                             val tagFg = when (note.statusTag.lowercase(Locale.US)) {
-                                "on track" -> Color(0xFF166534)
-                                "delay", "weather", "access issue" -> Color(0xFF92400E)
-                                "low stock" -> Color(0xFF991B1B)
+                                "on track" -> if (isDark) Color(0xFF4ADE80) else Color(0xFF166534)
+                                "delay", "weather", "access issue" -> if (isDark) Color(0xFFFBBF24) else Color(0xFF92400E)
+                                "low stock" -> if (isDark) Color(0xFFFCA5A5) else Color(0xFF991B1B)
                                 else -> MaterialTheme.colorScheme.onPrimaryContainer
                             }
                             Surface(
@@ -364,28 +366,30 @@ fun RouteStatusNotesCard(
 
                                     if (onToggleResolved != null) {
                                         IconButton(
-                                            onClick = { onToggleResolved(note.id) },
-                                            modifier = Modifier.size(36.dp)
+                                            onClick = { onToggleResolved(note.id) }
                                         ) {
                                             Icon(
                                                 imageVector = if (note.isResolved) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
                                                 contentDescription = if (note.isResolved) "Reopen route note" else "Mark route note resolved",
-                                                tint = if (note.isResolved) Color(0xFF16A34A) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(18.dp)
+                                                tint = if (note.isResolved) {
+                                                    if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                modifier = Modifier.size(20.dp)
                                             )
                                         }
                                     }
 
                                     if (onDeleteNote != null) {
                                         IconButton(
-                                            onClick = { onDeleteNote(note.id) },
-                                            modifier = Modifier.size(36.dp)
+                                            onClick = { onDeleteNote(note.id) }
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.DeleteOutline,
                                                 contentDescription = "Delete route note",
                                                 tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
-                                                modifier = Modifier.size(18.dp)
+                                                modifier = Modifier.size(20.dp)
                                             )
                                         }
                                     }

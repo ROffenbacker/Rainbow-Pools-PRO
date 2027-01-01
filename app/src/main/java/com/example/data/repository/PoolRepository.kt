@@ -1041,43 +1041,76 @@ class PoolRepository(
             errorMessage = "Sign in with Google first to run Rainbow Pools cloud backfill."
         )
 
+        var failingPath = "tenants/$foundingId/members/${user.uid}"
         return try {
             val db = getFirestore()
             val uid = user.uid
             val now = System.currentTimeMillis()
             if (!dryRun) {
-                // Ensure founding tenant root & owner membership exist before copying subcollections
+                // Check self membership first: firestore.rules allows `get` on own member doc,
+                // whereas `tenants/{id}.get()` requires isActiveMember() and causes a catch-22 PERMISSION_DENIED.
                 val tenantRef = db.collection("tenants").document(foundingId)
-                if (!tenantRef.get().awaitResult().exists()) {
-                    tenantRef.set(
-                        mapOf(
-                            "id" to foundingId,
-                            "name" to com.example.data.model.TenantConstants.FOUNDING_COMPANY_NAME,
-                            "ownerUid" to uid,
-                            "createdAt" to now,
-                            "updatedAt" to now
-                        ),
-                        SetOptions.merge()
-                    ).awaitResult()
+                val memberRef = tenantRef.collection("members").document(uid)
+                val existingMember = memberRef.get().awaitResult()
+                val adminRoles = setOf(
+                    com.example.data.model.TenantRole.COMPANY_OWNER.name,
+                    com.example.data.model.TenantRole.COMPANY_ADMIN.name,
+                    com.example.data.model.TenantRole.COMPANY_MANAGER.name
+                )
+                val existingStatus = existingMember.getString("status").orEmpty()
+                val existingRole = existingMember.getString("role").orEmpty()
+                val hasActiveAdmin = existingMember.exists() &&
+                    existingStatus == "ACTIVE" &&
+                    existingRole in adminRoles
+
+                if (!hasActiveAdmin) {
+                    if (existingMember.exists()) {
+                        return com.example.util.TenantFirestoreRouter.FoundingBackfillReport(
+                            tenantId = foundingId,
+                            dryRun = dryRun,
+                            errorMessage = "Member tenants/$foundingId/members/$uid has status='$existingStatus' role='$existingRole' — must be ACTIVE owner/admin."
+                        )
+                    }
+                    val ownerMemberPayload = mapOf(
+                        "tenantId" to foundingId,
+                        "userId" to uid,
+                        "email" to (user.email ?: ""),
+                        "displayName" to (user.displayName ?: "Rainbow Pools Owner"),
+                        "role" to com.example.data.model.TenantRole.COMPANY_OWNER.name,
+                        "status" to "ACTIVE",
+                        "updatedAt" to now
+                    )
+                    // 1) Try creating the member doc directly first (succeeds when tenant root already exists with ownerUid == uid).
+                    val createdDirectly = try {
+                        memberRef.set(ownerMemberPayload).awaitResult()
+                        true
+                    } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Direct owner member create deferred (will create tenant root if missing): ${e.message}")
+                        false
+                    }
+                    if (!createdDirectly) {
+                        // 2) Tenant root does not exist yet — create it (matches allow create rule) then create owner member doc.
+                        failingPath = "tenants/$foundingId"
+                        tenantRef.set(
+                            mapOf(
+                                "id" to foundingId,
+                                "name" to com.example.data.model.TenantConstants.FOUNDING_COMPANY_NAME,
+                                "ownerUid" to uid,
+                                "createdAt" to now,
+                                "updatedAt" to now
+                            )
+                        ).awaitResult()
+                        failingPath = "tenants/$foundingId/members/$uid"
+                        memberRef.set(ownerMemberPayload).awaitResult()
+                    }
                 }
-                db.collection("tenants").document(foundingId)
-                    .collection("members").document(uid)
-                    .set(
-                        mapOf(
-                            "tenantId" to foundingId,
-                            "userId" to uid,
-                            "email" to (user.email ?: ""),
-                            "displayName" to (user.displayName ?: "Rainbow Pools Owner"),
-                            "role" to com.example.data.model.TenantRole.COMPANY_OWNER.name,
-                            "status" to "ACTIVE",
-                            "updatedAt" to now
-                        ),
-                        SetOptions.merge()
-                    ).awaitResult()
             }
 
             val summaries = mutableListOf<com.example.util.TenantFirestoreRouter.BackfillCollectionSummary>()
             for (collection in com.example.util.TenantFirestoreRouter.OPERATIONAL_COLLECTIONS) {
+                failingPath = "users/$uid/$collection"
                 val sourceSnap = db.collection("users").document(uid).collection(collection).get().awaitResult()
                 val targetCol = db.collection("tenants").document(foundingId).collection(collection)
                 var copied = 0
@@ -1090,6 +1123,7 @@ class PoolRepository(
                         data.remove("appPassword")
                         data.remove("emailPassword")
                         if (data.containsKey("secretKey")) data["secretKey"] = ""
+                        failingPath = "tenants/$foundingId/$collection/${doc.id}"
                         targetCol.document(doc.id).set(data, SetOptions.merge()).awaitResult()
                         copied++
                     }
@@ -1122,11 +1156,12 @@ class PoolRepository(
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, "tenants/$foundingId")
+            handleFirestoreError(e, OperationType.WRITE, failingPath)
+            val baseMsg = e.message ?: "Backfill failed"
             com.example.util.TenantFirestoreRouter.FoundingBackfillReport(
                 tenantId = foundingId,
                 dryRun = dryRun,
-                errorMessage = e.message ?: "Backfill failed"
+                errorMessage = "$baseMsg (path: $failingPath)"
             )
         }
     }
